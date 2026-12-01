@@ -12,6 +12,7 @@ import type { Project } from '../../core/project.ts';
 import { checkDoneWhen, closeParts, handoffView, listRecords, readRecord, sectionParts, type TaskRecord, taskIdOf, writeRecord } from '../../core/task-record.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
+import { jsonOption, printJson, taskDetailJson, taskJson } from '../json.ts';
 import { requireProject } from '../project.ts';
 import { raise, report } from '../raise.ts';
 
@@ -94,17 +95,26 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			return 0;
 		},
 		async show(args, io) {
-			const { values } = parseCommandArgs(args, { ...taskOption, handoff: { type: 'boolean' } });
+			const { values } = parseCommandArgs(args, { ...taskOption, ...jsonOption, handoff: { type: 'boolean' } });
+			if (values.handoff && values.json) throw new UsageError('--handoff is text; give --handoff or --json');
 			const project = requireProject(io);
 			const id = taskId(project, values.task);
 			const record = readRecord(project.root, id);
 			if (!record) throw new KalfaError(`no Task Record '${id}'`);
+			if (values.json) {
+				printJson(io, { task: taskDetailJson(record) });
+				return 0;
+			}
 			io.out(values.handoff ? handoffView(record) : `${record.path}\n\n${readFileSync(record.path, 'utf8').trimEnd()}`);
 			return 0;
 		},
 		async list(args, io) {
-			parseCommandArgs(args, {});
+			const { values } = parseCommandArgs(args, jsonOption);
 			const records = listRecords(requireProject(io).root);
+			if (values.json) {
+				printJson(io, { tasks: records.map(taskJson) });
+				return 0;
+			}
 			if (!records.length) io.out('no Task Records');
 			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${r.header.goal}`);
 			return 0;
@@ -113,7 +123,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 
 	return {
 		summary: 'Start, close, mark reconciled, show or list the Task Records of this repository',
-		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff] [--task <id>]\n       kalfa task list',
+		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;

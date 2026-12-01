@@ -5,6 +5,7 @@
 import { layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
+import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type Layer, memoryHome } from '../../src/core/memory/home.ts';
@@ -31,6 +32,19 @@ function findItem(io: Io, id: string, layer: string | undefined): { layer: Layer
 	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project`);
 	return found[0]!;
 }
+
+const itemJson = (layer: Layer, { id, header }: DeferredItem): DeferredJson => ({
+	id,
+	layer: layer.name,
+	key: layer.name === 'project' ? layer.label : undefined,
+	status: header.status,
+	summary: header.summary,
+	created: header.created,
+	condition: header.condition,
+	closed: header.closed,
+});
+
+const itemDetailJson = (layer: Layer, item: DeferredItem): DeferredDetailJson => ({ ...itemJson(layer, item), body: item.body });
 
 /** Takes an open item off the list, with the reason in its commit. */
 async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'open'>, reasonNeeded: boolean): Promise<number> {
@@ -71,12 +85,21 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 
 	async list(args, io) {
 		moduleHere(io);
-		const { values } = parseCommandArgs(args, { ...layerOption, all: { type: 'boolean' } });
+		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, all: { type: 'boolean' } });
+		const wanted = (item: DeferredItem) => values.all === true || item.header.status === 'open';
+		if (values.json) {
+			const scans = layersFor(io, layerName(values.layer)).map((layer) => ({ layer, ...scanDeferred(layer) }));
+			printJson(io, {
+				items: scans.flatMap(({ layer, items }) => items.filter(wanted).map((item) => itemJson(layer, item))),
+				problems: scans.flatMap(({ problems }) => problems),
+			});
+			return 0;
+		}
 		let shown = 0;
 		for (const layer of layersFor(io, layerName(values.layer))) {
 			const { items, problems } = scanDeferred(layer);
 			for (const problem of problems) io.err(`kalfa defer: left out: ${problem}`);
-			const listed = values.all ? items : items.filter((i) => i.header.status === 'open');
+			const listed = items.filter(wanted);
 			if (!listed.length) continue;
 			io.out(`${layer.label}:`);
 			for (const item of listed) io.out(values.all && item.header.status !== 'open' ? `${itemLine(item)}  [${item.header.status} ${item.header.closed ?? ''}]`.trimEnd() : itemLine(item));
@@ -88,10 +111,14 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 
 	async show(args, io) {
 		moduleHere(io);
-		const { values, positionals } = parseCommandArgs(args, layerOption, true);
+		const { values, positionals } = parseCommandArgs(args, { ...layerOption, ...jsonOption }, true);
 		const [id, ...extra] = positionals;
 		if (!id || extra.length) throw new UsageError('give the id of one deferred item');
 		const { layer, item } = findItem(io, id, values.layer);
+		if (values.json) {
+			printJson(io, { item: itemDetailJson(layer, item) });
+			return 0;
+		}
 		io.out(`${id} (${layer.label})\n\n${renderItem(item).trimEnd()}`);
 		return 0;
 	},
@@ -105,8 +132,8 @@ export function deferCommand(): Command {
 		summary: 'plans Module: the deferred list, work the Operator has not taken on (private, in the Memory home)',
 		usage: [
 			'kalfa defer add --layer project|personal --summary "<what>" [--when "<what brings it back>"] [--id <id>]   (body on stdin: why, and the source)',
-			'       kalfa defer list [--layer …] [--all]',
-			'       kalfa defer show <id> [--layer …]',
+			'       kalfa defer list [--layer …] [--all] [--json]',
+			'       kalfa defer show <id> [--layer …] [--json]',
 			'       kalfa defer take <id> ["<the Plan or Task it became>"] [--layer …]',
 			'       kalfa defer drop <id> "<why it will not be done>" [--layer …]',
 		].join('\n'),
