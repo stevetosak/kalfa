@@ -56,6 +56,41 @@ test('defer add writes one item file in the layer\'s deferred folder, not a Memo
 	assert.match((await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'x', '--id', 'Bad Id'])).error ?? '', /lower-case/);
 });
 
+test('defer list and show --json pin the contract of src/cli/json.ts', async () => {
+	const { repo, env } = machine();
+	const json = async (...args: string[]) => {
+		const { code, out, err, error } = await defer(repo, env, [...args, '--json']);
+		assert.deepEqual({ code, err, error, lines: out.split('\n').length }, { code: 0, err: '', error: undefined, lines: 1 });
+		return JSON.parse(out) as { schema: number };
+	};
+	assert.deepEqual(await json('list'), { schema: 1, items: [], problems: [] });
+
+	await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'Quiz feature'], 'Why: later.\nSource: the Operator.');
+	await defer(repo, env, ['add', '--layer', 'project', '--summary', 'DNS writes', '--when', 'a second domain is needed']);
+	await defer(repo, env, ['add', '--layer', 'project', '--summary', 'Fork the parser']);
+	await defer(repo, env, ['drop', 'fork-the-parser', 'fixed upstream']);
+	const day = new Date().toLocaleDateString('sv-SE');
+	const quiz = { id: 'quiz-feature', layer: 'personal', status: 'open', summary: 'Quiz feature', created: day };
+	const dns = { id: 'dns-writes', layer: 'project', key: KEY, status: 'open', summary: 'DNS writes', created: day, condition: 'a second domain is needed' };
+	const fork = { id: 'fork-the-parser', layer: 'project', key: KEY, status: 'dropped', summary: 'Fork the parser', created: day, closed: day };
+
+	assert.deepEqual(await json('list'), { schema: 1, items: [quiz, dns], problems: [] });
+	assert.deepEqual(await json('list', '--all'), { schema: 1, items: [quiz, dns, fork], problems: [] });
+	assert.deepEqual(await json('list', '--layer', 'project'), { schema: 1, items: [dns], problems: [] });
+	assert.deepEqual(await json('show', 'quiz-feature'), { schema: 1, item: { ...quiz, body: 'Why: later.\nSource: the Operator.' } });
+	assert.deepEqual(await json('show', 'dns-writes'), { schema: 1, item: { ...dns, body: '' } });
+
+	writeFileSync(itemPath(projectLayerOfKey(memoryHome(env), KEY), 'broken'), 'no header\n');
+	const { items, problems } = (await json('list')) as unknown as { items: unknown[]; problems: string[] };
+	assert.deepEqual(items, [quiz, dns], 'a broken file does not hide the others');
+	assert.equal(problems.length, 1);
+	assert.match(problems[0]!, /broken\.md: a deferred item starts with a --- YAML header ---$/);
+
+	const missing = await defer(repo, env, ['show', 'nope', '--json']);
+	assert.deepEqual({ code: missing.code, out: missing.out }, { code: 1, out: '' });
+	assert.match(missing.error ?? '', /no deferred item 'nope'/);
+});
+
 test('defer list shows open items of both layers; take and drop leave the list and keep the file', async () => {
 	const { repo, env } = machine();
 	await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'Quiz feature']);

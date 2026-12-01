@@ -1,0 +1,167 @@
+// The JSON that `--json` prints, for other programs: one document on one line,
+// with the number of its shape. Every shape is here, because another program's
+// code depends on it: a new field keeps the number; a field that goes away or
+// changes its meaning raises it. An absent value has no key. Text output is
+// for people and may change at any time.
+import { statSync } from 'node:fs';
+import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
+import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
+import type { Io } from './io.ts';
+
+export const JSON_SCHEMA = 1;
+
+export const jsonOption = { json: { type: 'boolean' } } as const;
+
+/** Prints one JSON document. */
+export function printJson(io: Io, document: Record<string, unknown>): void {
+	io.out(JSON.stringify({ schema: JSON_SCHEMA, ...document }));
+}
+
+/** Parts in the order they were written; an object would lose it in some readers. */
+export interface PartJson {
+	name: string;
+	text: string;
+}
+
+/** `kalfa task list --json`: `{ schema, tasks: TaskJson[] }`. */
+export interface TaskJson {
+	id: string;
+	goal: string;
+	status: 'open' | 'closed';
+	branch?: string;
+	/** The Plan's path from the repository root. */
+	plan?: string;
+	doneWhen?: string;
+	started: string;
+	closed?: string;
+	reconciled?: string;
+	/** The absolute path of the Task Record, in the main checkout. */
+	record: string;
+	/** When the Task Record was last written, ISO 8601 in UTC. */
+	updated: string;
+	sectionTitles: string[];
+	/** The first line of the Next part: the close's, else the last Section's. */
+	next?: string;
+}
+
+/** `kalfa task show --json`: `{ schema, task: TaskDetailJson }`. */
+export interface TaskDetailJson extends TaskJson {
+	sections: { title: string; parts: PartJson[] }[];
+	/** The closing parts. */
+	close?: PartJson[];
+}
+
+export interface StepJson {
+	state: StepState;
+	text: string;
+	label: string;
+	/** Line in the file (1-based). */
+	line: number;
+	subItems: StepJson[];
+}
+
+/** The first open step of a Plan or a part, and its first open sub-item. */
+export interface NextStepJson {
+	label: string;
+	line: number;
+	subItem?: { label: string; line: number };
+}
+
+export interface PlanPartJson {
+	/** The `##` heading; none for the steps above the first one. */
+	group?: string;
+	line: number;
+	doneWhen?: string;
+	progress: Progress;
+	next?: NextStepJson;
+}
+
+/** `kalfa plan list --json`: `{ schema, plans: PlanJson[], problems: string[] }`. */
+export interface PlanJson {
+	path: string;
+	title: string;
+	status: PlanStatus;
+	progress: Progress;
+	next?: NextStepJson;
+	parts: PlanPartJson[];
+}
+
+/** `kalfa plan show --json`: `{ schema, plan: PlanDetailJson }`, with every step, not only the open ones. */
+export interface PlanDetailJson extends PlanJson {
+	parts: (PlanPartJson & { steps: StepJson[] })[];
+}
+
+/** `kalfa defer list --json`: `{ schema, items: DeferredJson[], problems: string[] }`. */
+export interface DeferredJson {
+	id: string;
+	layer: 'personal' | 'project';
+	/** The project key; the Personal layer has none. */
+	key?: string;
+	status: 'open' | 'taken' | 'dropped';
+	summary: string;
+	created: string;
+	/** What brings it back: only reported, it never starts the work. */
+	condition?: string;
+	closed?: string;
+}
+
+/** `kalfa defer show --json`: `{ schema, item: DeferredDetailJson }`. */
+export interface DeferredDetailJson extends DeferredJson {
+	/** Markdown. */
+	body: string;
+}
+
+const partsJson = (parts: Parts): PartJson[] => [...parts].map(([name, text]) => ({ name, text }));
+
+export function taskJson(record: TaskRecord): TaskJson {
+	const { id, path, header, sections } = record;
+	return {
+		id,
+		goal: header.goal,
+		status: header.status,
+		branch: header.branch,
+		plan: header.plan,
+		doneWhen: header['done-when'],
+		started: header.started,
+		closed: header.closed,
+		reconciled: header.reconciled,
+		record: path,
+		updated: statSync(path).mtime.toISOString(),
+		sectionTitles: sections.map((s) => s.title),
+		next: nextLine(record),
+	};
+}
+
+export function taskDetailJson(record: TaskRecord): TaskDetailJson {
+	return {
+		...taskJson(record),
+		sections: record.sections.map(({ title, parts }) => ({ title, parts: partsJson(parts) })),
+		close: record.close && partsJson(record.close),
+	};
+}
+
+const stepJson = ({ state, text, label, line, subItems }: PlanStep): StepJson => ({ state, text, label, line, subItems: subItems.map(stepJson) });
+
+function nextStepJson(steps: PlanStep[]): NextStepJson | undefined {
+	const [next] = openAnywhere(steps);
+	if (!next) return undefined;
+	const [sub] = openAnywhere(next.subItems);
+	return { label: next.label, line: next.line, subItem: sub && { label: sub.label, line: sub.line } };
+}
+
+const planPartJson = ({ group, line, doneWhen, steps }: PlanPart): PlanPartJson => ({ group, line, doneWhen, progress: progressOf(steps), next: nextStepJson(steps) });
+
+export function planJson(plan: Plan): PlanJson {
+	return {
+		path: plan.path,
+		title: plan.title,
+		status: plan.status,
+		progress: progressOf(plan.steps),
+		next: nextStepJson(plan.steps),
+		parts: plan.parts.map(planPartJson),
+	};
+}
+
+export function planDetailJson(plan: Plan): PlanDetailJson {
+	return { ...planJson(plan), parts: plan.parts.map((part) => ({ ...planPartJson(part), steps: part.steps.map(stepJson) })) };
+}

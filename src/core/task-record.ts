@@ -215,6 +215,12 @@ const firstLine = (text: string | undefined) => text?.split('\n').find((line) =>
 /** The first line of the last Section's Next part; `undefined` before the first Section. */
 export const nextStep = (record: TaskRecord): string | undefined => record.sections.at(-1)?.parts.get('Next')?.split('\n')[0];
 
+/** The Next part that tells where the Task stands: the close's, else the last Section's. */
+const nextPart = (record: TaskRecord): string | undefined => record.close?.get('Next') ?? record.sections.at(-1)?.parts.get('Next');
+
+/** The first line of the Next part that tells where the Task stands; `undefined` before one is written. */
+export const nextLine = (record: TaskRecord): string | undefined => firstLine(nextPart(record));
+
 /** The few lines the Operator reads after /clear: what was done, where the work stands, what is next. */
 export function briefView(record: TaskRecord): string {
 	const { header, sections } = record;
@@ -225,7 +231,7 @@ export function briefView(record: TaskRecord): string {
 		...(header['done-when'] ? [`  Done when: ${header['done-when']}`] : []),
 		`  Done: ${sections.length ? sections.map((s) => s.title).join('; ') : 'no Section closed yet'}`,
 		...(state ? [`  State: ${state}`] : []),
-		`  Next: ${firstLine(record.close?.get('Next') ?? last?.parts.get('Next')) ?? 'not recorded'}`,
+		`  Next: ${nextLine(record) ?? 'not recorded'}`,
 	].join('\n');
 }
 
@@ -240,8 +246,7 @@ export function handoffView(record: TaskRecord): string {
 	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, last.parts.get('Found')!);
 	const remember = sections.flatMap((s) => (s.parts.get(REMEMBER_PART) ? [s.parts.get(REMEMBER_PART)!] : []));
 	if (remember.length) lines.push('', `${REMEMBER_PART}:`, ...remember);
-	const next = record.close?.get('Next') ?? last?.parts.get('Next');
-	lines.push('', `Next: ${next ?? 'not recorded'}`);
+	lines.push('', `Next: ${nextPart(record) ?? 'not recorded'}`);
 	return lines.join('\n');
 }
 
@@ -255,14 +260,13 @@ export const COMPACT_FOCUS_MAX = 6000;
  */
 export function compactFocus(record: TaskRecord): string {
 	const { header, sections } = record;
-	const last = sections.at(-1);
 	const head = [
 		`This session works on kalfa Task ${record.id} (record: ${record.path}). Keep these in the summary, word for word where you can:`,
 		`- Goal: ${header.goal}`,
 		...(header['done-when'] ? [`- Done when: ${header['done-when']}`] : []),
 		...(sections.length ? [`- Sections closed: ${sections.map((s) => s.title).join('; ')}`] : []),
 	];
-	const next = `- Next: ${record.close?.get('Next') ?? last?.parts.get('Next') ?? 'not recorded; keep the step the session was on'}`;
+	const next = `- Next: ${nextPart(record) ?? 'not recorded; keep the step the session was on'}`;
 	const tail = [next, 'Keep also what the Next step needs that the record does not hold: the files changed since the last Section, the commands run and their results, and open questions to the Operator.'];
 
 	const decisions = recentDecisions(sections, COMPACT_FOCUS_MAX - [...head, ...tail].join('\n').length - 30);

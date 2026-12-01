@@ -6,6 +6,7 @@ import { findPlans, isOpenPlan, openAnywhere, type Plan, planStepProblems, planS
 import { PROJECT_FILE, type Project } from '../../core/project.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
+import { jsonOption, planDetailJson, planJson, printJson } from '../json.ts';
 import { requireProject } from '../project.ts';
 
 function plansOf(project: Project): ReturnType<typeof findPlans> {
@@ -27,21 +28,31 @@ function openSteps(steps: PlanStep[], indent = ''): string[] {
 
 const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
 	async list(args, io) {
-		const { values } = parseCommandArgs(args, { all: { type: 'boolean' } });
-		const { plans, problems } = plansOf(requireProject(io));
+		const { values } = parseCommandArgs(args, { ...jsonOption, all: { type: 'boolean' } });
+		const project = requireProject(io);
+		// A program that reads every project meets ones without Plans; for it that is an empty list, not a fault.
+		const { plans, problems } = values.json && !project.file?.plans.length ? { plans: [], problems: [] } : plansOf(project);
 		const shown = values.all ? plans : plans.filter(isOpenPlan);
+		if (values.json) {
+			printJson(io, { plans: shown.map(planJson), problems });
+			return 0;
+		}
 		if (!shown.length) io.out(values.all ? 'no Plans' : 'no open Plans (--all shows every Plan)');
 		for (const plan of shown) io.out(planSummary(plan));
 		for (const problem of problems) io.err(`kalfa: ${problem}`);
 		return 0;
 	},
 	async show(args, io) {
-		const { positionals } = parseCommandArgs(args, {}, true);
+		const { values, positionals } = parseCommandArgs(args, jsonOption, true);
 		const [path] = positionals;
 		if (!path || positionals.length > 1) throw new UsageError('give one Plan path');
 		const { plans } = plansOf(requireProject(io));
 		const plan: Plan | undefined = plans.find((p) => p.path === path);
 		if (!plan) throw new KalfaError(`no Plan '${path}' among the ones the plans: globs find (kalfa plan list --all)`);
+		if (values.json) {
+			printJson(io, { plan: planDetailJson(plan) });
+			return 0;
+		}
 		const steps = openSteps(plan.steps);
 		io.out([planSummary(plan), '', steps.length ? 'Open steps:' : 'No open steps.', ...steps].join('\n'));
 		return 0;
@@ -59,7 +70,7 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 
 export const planCommand: Command = {
 	summary: 'List, show or check the Plans of this repository',
-	usage: 'kalfa plan list [--all]\n       kalfa plan show <path>\n       kalfa plan check',
+	usage: 'kalfa plan list [--all] [--json]\n       kalfa plan show <path> [--json]\n       kalfa plan check',
 	async run(args, io) {
 		const [sub, ...rest] = args;
 		const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
