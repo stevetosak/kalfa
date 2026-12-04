@@ -2,15 +2,22 @@
 // machine (report.ts), with the Resets of Auto mode. It reads machine data, so
 // it runs anywhere, with or without the Module on in a repository.
 // `kalfa meter auto [off]`: the agent turns Auto mode on for its own session,
-// only when the Operator asks for an autonomous run. `kalfa meter reset-wait`
-// is the detached waiter that `section close` starts (reset.ts).
+// only when the Operator asks for an autonomous run. `kalfa meter reset
+// [--go-on]`: the agent asks for a Reset at a logical point that is no
+// Section or Task close. `kalfa meter reset-wait` is the detached waiter that
+// a logical point starts (reset.ts).
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { inHerdr, herdrCli } from '../herdr/launcher.ts';
+import { currentBranch } from '../../src/core/git.ts';
+import { loadProject } from '../../src/core/project.ts';
+import { loadSettings } from '../../src/core/settings.ts';
+import { readRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { startReset } from './handlers.ts';
+import { driverOf, hostOf } from './host.ts';
 import { report } from './report.ts';
-import { readResets, resetJobSchema, runReset, sleepSync } from './reset.ts';
+import { readResets, resetJobSchema, runReset, sleepSync, spawnWaiter } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
 const DAY_MS = 86_400_000;
@@ -30,11 +37,12 @@ function sources(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): Command {
 	return {
 		summary: 'meter Module: where the usage went (API-equivalent dollars), from the sessions on this machine',
-		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)',
+		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset [--go-on]   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			if (sub === 'auto') return auto(adapters, rest, io);
 			if (sub === 'reset-wait') return resetWait(rest, io);
+			if (sub === 'reset') return reset(adapters, rest, io, now);
 			if (sub !== 'usage') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
 			const { values } = parseCommandArgs(rest, {
 				since: { type: 'string' },
@@ -64,17 +72,53 @@ function auto(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io): n
 	if (extra.length || (arg !== undefined && arg !== 'off')) throw new UsageError('kalfa meter auto takes nothing, or off');
 	const session = [...adapters.values()].find((a) => a.detect(io.env))?.currentSession?.(io.env);
 	if (!session) throw new KalfaError('kalfa meter auto: the harness does not say which session this is, so Auto mode cannot be set; the Operator can type /meter auto');
-	if (arg !== 'off' && !(inHerdr(io.env) && io.env.HERDR_PANE_ID)) throw new KalfaError('kalfa meter auto: Auto mode types its Reset into the Herdr pane, and this session is not in one');
+	if (arg !== 'off' && !hostOf(io.env)) throw new KalfaError('kalfa meter auto: a session host (booster or Herdr) types the Reset of Auto mode, and no host runs this session');
 	const dir = stateDir(io.env);
 	writeState(dir, session, { ...readState(dir, session), auto: arg !== 'off' });
-	io.out(arg === 'off' ? 'Auto mode off for this session: the meter reminds the Operator to compact again.' : 'Auto mode on for this session: from 100k every `kalfa section close` resets it when the turn ends (/clear, then continue), unless you pass --keep. `kalfa meter auto off` or /meter on ends it.');
+	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa section close --go-on` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
 	return 0;
 }
 
 /** The detached waiter of one Reset; its result goes to resets.jsonl. */
 function resetWait(args: string[], io: Io): number {
 	const job = resetJobSchema.parse(JSON.parse(args[0] ?? 'null'));
-	const entry = runReset(job, { exec: herdrCli, dir: stateDir(io.env), now: () => Date.now(), sleep: sleepSync });
+	const entry = runReset(job, { driver: driverOf(job.host), dir: stateDir(io.env), now: () => Date.now(), sleep: sleepSync });
 	io.out(JSON.stringify(entry));
 	return entry.kind === 'reset' ? 0 : 1;
+}
+
+const REFUSED = {
+	'no-session': 'the harness does not say which session this is',
+	'auto-off': 'Auto mode is off for this session',
+	'no-host': 'no session host (booster or Herdr) runs this session',
+	small: 'the context is below 100k, where a Reset saves nothing',
+	pending: 'a Reset of this session already waits for the turn to end',
+} as const;
+
+/** `kalfa meter reset [--go-on]`: the agent's Reset at a logical point that is no Section or Task close. */
+function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, now: () => number): number {
+	const { values } = parseCommandArgs(args, { 'go-on': { type: 'boolean' } });
+	const adapter = [...adapters.values()].find((a) => a.detect(io.env));
+	const sessionId = adapter?.currentSession?.(io.env);
+	const project = loadProject(io.cwd);
+	const branch = project && currentBranch(project.root);
+	const record = branch ? readRecord(project.root, taskIdOf(branch)) : undefined;
+	const { refused } = startReset(
+		{
+			env: io.env,
+			settings: loadSettings(io.env),
+			project,
+			usage: adapter?.usage,
+			sessionId,
+			transcript: sessionId ? adapter?.usage?.transcriptOf(io.env, sessionId) : undefined,
+			cwd: io.cwd,
+			task: record?.id ?? '',
+			trigger: 'command',
+			goOn: !!values['go-on'],
+		},
+		{ spawn: spawnWaiter, now },
+	);
+	if (refused) throw new KalfaError(`kalfa meter reset: no Reset: ${REFUSED[refused]}`);
+	io.out(values['go-on'] ? 'This session resets when your turn ends: /clear, then "continue". End your turn now.' : "This session resets (/clear) when your turn ends; the Operator's next prompt loads the Task's Handoff.");
+	return 0;
 }

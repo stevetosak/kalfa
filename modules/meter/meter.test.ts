@@ -49,10 +49,10 @@ test('meter levels: none below the compact point, then one per REPEAT_EVERY from
 test('the meter speaks once per level, and counts again after the context shrank', () => {
 	const at160 = input({ ...tool, last: last(160_000, 1) });
 	const first = decide(at160);
-	assert.match(note(at160) ?? '', /160k tokens \(compact point 150k\)[\s\S]*kalfa section close[\s\S]*remind the operator to run \/compact[\s\S]*Do not hand off/);
+	assert.match(note(at160) ?? '', /160k tokens \(compact point 150k\)[\s\S]*kalfa section close[\s\S]*do not ask them to[\s\S]*Do not hand off/);
 	assert.equal(note({ ...at160, state: first.state }), undefined);
 	const past = decide(input({ ...tool, last: last(210_000, 1), state: first.state }));
-	assert.match(past.verdict.action === 'allow' ? (past.verdict.note ?? '') : '', /past the compact point[\s\S]*\/compact now/);
+	assert.match(past.verdict.action === 'allow' ? (past.verdict.note ?? '') : '', /past the compact point[\s\S]*Do not ask the Operator to compact/);
 	assert.equal(decide(input({ ...tool, last: last(70_000, 1), state: past.state })).state.level, 0);
 	assert.match(note(input({ ...tool, last: last(260_000, 1), compactAt: 250_000 })) ?? '', /compact point 250k/, 'the project moves the compact point');
 });
@@ -60,7 +60,7 @@ test('the meter speaks once per level, and counts again after the context shrank
 test('/meter sets the compact point for one session and is never sent', () => {
 	const meter = (prompt: string, state: GuardInput['state'] = { level: 0 }, context = 154_000) => decide(input({ prompt, last: last(context, 1), state }));
 	const off = meter('/meter off');
-	assert.deepEqual(off.verdict, { action: 'block', quiet: true, reason: 'Context meter: off for this session: no /compact reminders. The idle guard stays on. The context is 154k tokens.' });
+	assert.deepEqual(off.verdict, { action: 'block', quiet: true, reason: 'Context meter: off for this session: no context notes to the agent. The idle guard stays on. The context is 154k tokens.' });
 	assert.equal(note(input({ ...tool, last: last(400_000, 1), state: off.state })), undefined);
 
 	const raised = meter('/meter 300k');

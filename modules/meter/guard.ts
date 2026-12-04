@@ -7,13 +7,14 @@
 // expiry notices woke a 391k session for $3.13 (API-equivalent).
 //   Meter: from the compact point, then from the compact point plus
 //   COMPACT_NOW_AFTER and every REPEAT_EVERY tokens after it, the agent is told
-//   to remind the Operator to compact (at the end of the current Section
-//   first). `/meter off|on|<N>k` sets it for one session; the meter answers
-//   it itself, so the prompt never reaches the model.
-//   Auto mode (the `auto` setting or `/meter auto`, only inside Herdr): no
-//   token count triggers anything. Every Section close from RESET_FROM resets
-//   the session unless the agent passes --keep (reset.ts), so the work, not
-//   the size, decides; from LARGE_AT the agent gets a note, nothing more.
+//   the size and to keep the Task Record current; it never asks the Operator to
+//   compact (Operator, 2026-12-04). `/meter off|on|<N>k` sets it for one
+//   session; the meter answers it itself, so the prompt never reaches the model.
+//   Auto mode (the `auto` setting or `/meter auto`, only in a session host,
+//   host.ts): no token count triggers anything. From RESET_FROM a logical
+//   point resets the session when its turn ends (reset.ts): a Section close
+//   with --switch or --go-on, a Task close, `kalfa meter reset`; so the work,
+//   not the size, decides; from LARGE_AT the agent gets a note, nothing more.
 //   Idle guard: after IDLE_MS without a request, from GUARD_FROM tokens,
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
@@ -56,22 +57,22 @@ export function largeLevel(context: number): number {
 }
 
 /** What Auto mode does, for the agent: at session start and in the note at a large context. */
-export const AUTO_RULE = `Close a Section (\`kalfa section close\`) at each logical end, when the work moves to another subject or part: from ${k(RESET_FROM)} the close resets this session when your turn ends (/clear, then "continue" loads the Handoff), without the Operator. Keep in Found and Next what the next work needs. Pass \`--keep\` only when the next work needs this session's details (e.g. more iteration on the same UI). Do not remind the operator to compact.`;
+export const AUTO_RULE = `Close a Section (\`kalfa section close\`) at each logical end, with what the next work needs in Found and Next. Where the work moves to another subject or part, pass \`--switch\`: from ${k(RESET_FROM)} this session then resets (/clear) when your turn ends, without the Operator, and the Operator's next prompt loads the Task's Handoff; a Task close resets it the same way, and \`kalfa meter reset\` at another break. Finish the Operator's request as usual; an open question for the Operator goes in Next. In an autonomous run pass \`--go-on\` and end your turn: "continue" follows the /clear. Never ask the Operator to compact.`;
 
 /** The rule in one short line for session start, where every character counts against the harness's hook cap. */
-export const AUTO_START = `Auto mode (kalfa meter): close a Section at each logical end; from ${k(RESET_FROM)} the close resets this session. Pass \`--keep\` when the next work needs this session's details.`;
+export const AUTO_START = `Auto mode (kalfa meter): close a Section at each logical end; from ${k(RESET_FROM)}, \`--switch\` (the work moves on) or a Task close resets this session when your turn ends, and the Operator's next prompt loads the Handoff. Keep an open question in Next. Never ask the Operator to compact.`;
 
 /** Auto mode's note at a large context: the size, and the rule; nothing resets. */
 export function largeNote(context: number): string {
 	return `Context: ${k(context)} tokens (Auto mode). A large context is fine while the work needs its details. ${AUTO_RULE}`;
 }
 
-/** The reminder at a new level, outside Auto mode. */
+/** The note at a new level, outside Auto mode: the size, and to keep the Task Record current. */
 export function meterNote(context: number, level: number, compactAt: number): string {
 	if (level === 1) {
-		return `Context: ${k(context)} tokens (compact point ${k(compactAt)}). Every request re-sends all of it. Finish the current logical section, then: commit, record it with \`kalfa section close\` if a Task is open, stop the monitors and background tasks you started, and remind the operator to run /compact. Do not hand off.`;
+		return `Context: ${k(context)} tokens (compact point ${k(compactAt)}). Every request re-sends all of it. Close a Section at each logical end (\`kalfa section close\` if a Task is open), with what the next work needs in Found and Next. The Operator compacts when they choose: do not ask them to. Do not hand off.`;
 	}
-	return `Context: ${k(context)} tokens, past the compact point. Remind the operator to run /compact now, before you start new work. Do not hand off.`;
+	return `Context: ${k(context)} tokens, past the compact point. Keep the Task Record current: close a Section at the next logical end. Do not ask the Operator to compact. Do not hand off.`;
 }
 
 /** The /meter prompt: `off`, `on`, `auto`, `<N>k`, or nothing to show the setting. */
@@ -98,9 +99,9 @@ export function parseMeter(prompt: string, projectCompactAt: number): { compactA
 }
 
 function meterSetting(compactAt: number | null, auto?: boolean): string {
-	if (auto) return `Auto mode for this session: from ${k(RESET_FROM)} every Section close resets it (/clear, then continue) without you, unless the agent passes --keep; no token count resets it, and from ${k(LARGE_AT)} the agent gets a note. /meter on or off ends Auto mode`;
-	if (compactAt === null) return 'off for this session: no /compact reminders. The idle guard stays on';
-	return `compact point ${k(compactAt)} for this session, then a reminder every ${k(REPEAT_EVERY)} from ${k(compactAt + COMPACT_NOW_AFTER)}`;
+	if (auto) return `Auto mode for this session: from ${k(RESET_FROM)} a Section close where the agent marks a work switch, a Task close or \`kalfa meter reset\` resets it (/clear) when its turn ends, without you, and your next prompt loads the Task's Handoff; no token count resets it, and from ${k(LARGE_AT)} the agent gets a note. /meter on or off ends Auto mode`;
+	if (compactAt === null) return 'off for this session: no context notes to the agent. The idle guard stays on';
+	return `compact point ${k(compactAt)} for this session, then a note to the agent every ${k(REPEAT_EVERY)} from ${k(compactAt + COMPACT_NOW_AFTER)}`;
 }
 
 function idleText(ms: number): string {
@@ -127,14 +128,14 @@ export interface GuardInput {
 	compactAt: number;
 	/** What the Operator can do instead of going on here; read only when the idle guard speaks. */
 	fresh: () => string;
-	/** The session runs in a Herdr pane, so Auto mode can type its Reset. */
-	herdr?: boolean;
+	/** The session runs in a session host (booster, Herdr), so Auto mode can type its Reset. */
+	host?: boolean;
 	/** The `auto` setting: Auto mode for a session that /meter did not set. */
 	autoDefault?: boolean;
 }
 
-/** Auto mode is on: the session's own choice, else the setting; only in a Herdr pane, which types the Reset. */
-export const autoOn = (state: MeterState, autoDefault: boolean | undefined, herdr: boolean | undefined): boolean => !!herdr && (state.auto ?? autoDefault ?? false);
+/** Auto mode is on: the session's own choice, else the setting; only in a session host, which types the Reset. */
+export const autoOn = (state: MeterState, autoDefault: boolean | undefined, host: boolean | undefined): boolean => !!host && (state.auto ?? autoDefault ?? false);
 
 export type Verdict = { action: 'allow'; note?: string } | { action: 'block'; reason: string; quiet: boolean } | { action: 'stop'; reason: string };
 
@@ -176,12 +177,12 @@ export function decide(input: GuardInput): { verdict: Verdict; state: MeterState
 	if (meter) {
 		// Answered here and never sent: a setting is not worth a request.
 		if (meter.error) return { verdict: { action: 'block', quiet: true, reason: meter.error }, state: input.state };
-		if (meter.show) return { verdict: { action: 'block', quiet: true, reason: `Context meter: ${meterSetting(compactPoint, autoOn(input.state, input.autoDefault, input.herdr))}.` }, state: input.state };
-		if (meter.auto && !input.herdr) return { verdict: { action: 'block', quiet: true, reason: '/meter auto: Auto mode types its Reset into the Herdr pane, and this session is not in one. The setting did not change.' }, state: input.state };
+		if (meter.show) return { verdict: { action: 'block', quiet: true, reason: `Context meter: ${meterSetting(compactPoint, autoOn(input.state, input.autoDefault, input.host))}.` }, state: input.state };
+		if (meter.auto && !input.host) return { verdict: { action: 'block', quiet: true, reason: '/meter auto: a session host (booster or Herdr) types the Reset of Auto mode, and no host runs this session. The setting did not change.' }, state: input.state };
 		const compactAt = meter.compactAt === undefined ? (compactPoint ?? input.compactAt) : meter.compactAt;
 		// A compact point alone keeps the session's choice; off and on store false, so the `auto` setting does not turn it on again.
 		const state: MeterState = { ...input.state, compactAt, ...(meter.auto !== undefined && { auto: meter.auto }) };
-		const auto = autoOn(state, input.autoDefault, input.herdr);
+		const auto = autoOn(state, input.autoDefault, input.host);
 		// The level the context is at now counts as told; at /meter auto it does not, so a session past LARGE_AT hears it next.
 		state.level = auto ? (meter.auto ? 0 : largeLevel(input.last.context)) : meterLevel(input.last.context, compactAt);
 		return { verdict: { action: 'block', quiet: true, reason: `Context meter: ${meterSetting(compactAt, auto)}. The context is ${k(input.last.context)} tokens.` }, state };
@@ -191,7 +192,7 @@ export function decide(input: GuardInput): { verdict: Verdict; state: MeterState
 		const seen = idle.action === 'block' && idle.quiet ? input.state.guardedFor : input.last.at;
 		return { verdict: idle, state: { ...input.state, guardedFor: seen } };
 	}
-	const auto = autoOn(input.state, input.autoDefault, input.herdr);
+	const auto = autoOn(input.state, input.autoDefault, input.host);
 	const level = auto ? largeLevel(input.last.context) : meterLevel(input.last.context, compactPoint);
 	if (level > input.state.level) {
 		const note = auto ? largeNote(input.last.context) : meterNote(input.last.context, level, compactPoint ?? input.compactAt);

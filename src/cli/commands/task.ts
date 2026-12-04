@@ -139,11 +139,13 @@ export const NO_DECISIONS = 'kalfa: this Section has no **Decisions:** part. If 
 export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
 	return {
 		summary: 'Record a closed Section in the Task Record (its parts as Markdown on stdin)',
-		usage: 'kalfa section close "<title>" [--task <id>] [--keep] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF',
+		usage: 'kalfa section close "<title>" [--task <id>] [--switch | --go-on] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF\n   (--switch: the work moves on, so Auto mode resets the session when the turn ends; --go-on: the same in an autonomous run, which then goes on by itself)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			if (sub !== 'close') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			const { values, positionals } = parseCommandArgs(rest, { ...taskOption, keep: { type: 'boolean' } }, true);
+			// --keep was the opt-out before the Reset became opt-in (2026-12-04); it is the default now and still parses.
+			const { values, positionals } = parseCommandArgs(rest, { ...taskOption, switch: { type: 'boolean' }, 'go-on': { type: 'boolean' }, keep: { type: 'boolean' } }, true);
+			if (values.keep && (values.switch || values['go-on'])) throw new UsageError('--keep cannot go with --switch or --go-on');
 			const title = positionals.join(' ').trim();
 			if (!title) throw new UsageError('give the Section title');
 			const project = requireProject(io);
@@ -152,7 +154,7 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			const path = writeRecord(project.root, { ...record, sections: [...record.sections, section] });
 			io.out(`Section "${title}" recorded in ${path}`);
 			if (!section.parts.has('Decisions')) io.err(NO_DECISIONS);
-			report(await raise({ name: 'section.close', task: record.id, record: path, section, ...(values.keep && { keep: true }) }, project, io, adapters, registry), io);
+			report(await raise({ name: 'section.close', task: record.id, record: path, section, ...(values.switch && { switch: true }), ...(values['go-on'] && { goOn: true }) }, project, io, adapters, registry), io);
 			return 0;
 		},
 	};

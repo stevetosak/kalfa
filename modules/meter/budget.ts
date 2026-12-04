@@ -1,20 +1,22 @@
 // The context sizes and the pause the meter acts on, shared with the usage
 // report that measures against them. A fresh session starts at about 65k
 // tokens, and the cost of every request keeps rising with the context
-// (measured 2026-10-04): the Operator compacts by hand before the harness's
-// auto-compaction fires, so the meter reminds the Operator; it never hands off.
+// (measured 2026-10-04). The meter tells the agent the size and never asks
+// the Operator to compact (Operator, 2026-12-04); Auto mode resets at logical
+// points; it never hands off.
 
-/** The default compact point: the meter first reminds the Operator to compact at the end of the current Section. */
+/** The default compact point: the meter first tells the agent the size and to keep the Task Record current. */
 export const COMPACT_AT = 150_000;
-/** From the compact point plus this, the meter reminds the Operator to compact now, and again every REPEAT_EVERY tokens. */
+/** From the compact point plus this, the meter tells the agent again, and again every REPEAT_EVERY tokens. */
 export const COMPACT_NOW_AFTER = 50_000;
 export const REPEAT_EVERY = 50_000;
 /** Below this, writing the whole context again costs less than a guard is worth; the shim leaves Node asleep. */
 export const GUARD_FROM = 100_000;
 /**
- * Auto mode: from this context every Section close resets the session unless
- * the agent passes --keep. A Reset writes a fresh start of about 57k tokens,
- * so below this it saves almost nothing. A first value, tuned from resets.jsonl.
+ * Auto mode: from this context a logical point (a Section close with --switch
+ * or --go-on, a Task close, `kalfa meter reset`) resets the session. A Reset
+ * writes a fresh start of about 57k tokens, so below this it saves almost
+ * nothing. A first value, tuned from resets.jsonl.
  */
 export const RESET_FROM = 100_000;
 /** Auto mode: from this context, and again every LARGE_EVERY, the agent gets a note; nothing resets. A first value. */
