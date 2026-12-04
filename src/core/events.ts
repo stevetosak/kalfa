@@ -39,8 +39,11 @@ export type CoreEvent = EventBase &
 		| { name: 'compact.before'; trigger: CompactTrigger; instructions?: string }
 		/** The harness has summarised the session; `summary` replaces the conversation from now on. */
 		| { name: 'compact.after'; trigger: CompactTrigger; summary: string }
-		/** Raised by `kalfa section close` after the Section is written; `keep`: the agent keeps the session's context (no Auto mode Reset). */
-		| { name: 'section.close'; task: string; record: string; section: Section; keep?: boolean }
+		/**
+		 * Raised by `kalfa section close` after the Section is written. `switch`: the work moves on, so Auto mode
+		 * resets the session when the turn ends; `goOn`: an autonomous run, which goes on after the Reset by itself.
+		 */
+		| { name: 'section.close'; task: string; record: string; section: Section; switch?: boolean; goOn?: boolean }
 		/** Raised by `kalfa task close` after the record is closed. */
 		| { name: 'task.close'; task: string; record: string }
 	);

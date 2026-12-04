@@ -269,15 +269,23 @@ test('a repository without Plans or Tasks gets no session report', async () => {
 	assert.equal(await coreModule.handlers['session.start']!({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup' }, context), undefined);
 });
 
-test('section close hands the handlers the session the harness names, and --keep', async () => {
+test('section close hands the handlers the session the harness names, and --switch or --go-on; --keep still parses', async () => {
 	const seen: unknown[] = [];
 	const spy = { name: 'docs', handlers: { 'section.close': (event: unknown) => void seen.push(event) } };
 	const withSession = new Map([['fake', { ...fakeAdapter, currentSession: (env: NodeJS.ProcessEnv) => env.FAKE_SESSION }]]);
 	const close = sectionCommand(withSession, registry(coreModule, spy));
 	const root = repo();
 	await task.run(['start', '--done-when', 'it works', 'Build'], captureIo(root, inHarness));
-	await close.run(['close', 'one', '--keep'], captureIo(root, { ...inHarness, FAKE_SESSION: 's9' }, '**Done:** x\n'));
-	await close.run(['close', 'two'], captureIo(root, { ...inHarness, FAKE_SESSION: 's9' }, '**Done:** x\n'));
-	assert.deepEqual(seen.map((e) => [(e as { sessionId?: string }).sessionId, (e as { keep?: boolean }).keep]), [['s9', true], ['s9', undefined]]);
-	await assert.rejects(close.run(['close', 'three', '--no-reset', '4'], captureIo(root, inHarness, '**Done:** x\n')), /Unknown option '--no-reset'/);
+	const io = () => captureIo(root, { ...inHarness, FAKE_SESSION: 's9' }, '**Done:** x\n');
+	await close.run(['close', 'one', '--switch'], io());
+	await close.run(['close', 'two', '--go-on'], io());
+	await close.run(['close', 'three', '--keep'], io());
+	await close.run(['close', 'four'], io());
+	const fields = (e: unknown) => {
+		const { sessionId, switch: workSwitch, goOn } = e as { sessionId?: string; switch?: boolean; goOn?: boolean };
+		return [sessionId, workSwitch, goOn];
+	};
+	assert.deepEqual(seen.map(fields), [['s9', true, undefined], ['s9', undefined, true], ['s9', undefined, undefined], ['s9', undefined, undefined]]);
+	await assert.rejects(close.run(['close', 'five', '--keep', '--switch'], io()), /--keep cannot go with --switch/);
+	await assert.rejects(close.run(['close', 'six', '--no-reset', '4'], captureIo(root, inHarness, '**Done:** x\n')), /Unknown option '--no-reset'/);
 });

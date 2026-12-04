@@ -93,7 +93,7 @@ _Avoid_: consolidation, reflection, memory review, Memory candidate
 
 **Remember part**:
 The `**Remember:**` part of a Section: one bullet per finding the Cleanup takes into Long-term memory. The old part names Memory candidates and Lesson candidates are read as it.
-_Avoid_: Keep part (`section close --keep` keeps the session's context), Memory candidates, Lesson candidates
+_Avoid_: Keep part, Memory candidates, Lesson candidates
 
 ### Sessions
 
@@ -114,11 +114,11 @@ The list of every agent session in every Workspace, with its Task, state, contex
 _Avoid_: dashboard, overview
 
 **Auto mode**:
-A mode of one session, turned on only for an autonomous run, in which the session resets itself at Section boundaries past the compact point instead of asking the Operator to compact.
+A mode of a session that a session host (booster or Herdr) runs, in which the session resets itself at logical points past 100k tokens (a Section close where the work moves on, a Task close), after its turn ends; it never asks the Operator to compact.
 _Avoid_: autonomous compaction (for the mode), smart compaction, autopilot
 
 **Reset**:
-A Section close, a `/clear` and a continue word in one session, so the work goes on from the Task Record with a small context; in Auto mode it happens without the Operator.
+A `/clear` at a logical point of a Task, after which the session goes on from the Task Record with a small context: the Operator's next prompt, or a continue word in an autonomous run, loads the Handoff; in Auto mode the session host types it, without the Operator.
 _Avoid_: compaction (a `/compact` is not a Reset), restart, handoff
 
 ### Memory

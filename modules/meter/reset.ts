@@ -1,18 +1,22 @@
-// Auto mode's Reset: a Section close, a /clear and a continue word in one
-// session, typed into its Herdr pane without the Operator. `kalfa section
-// close` from RESET_FROM starts a detached waiter (`kalfa meter
-// reset-wait`), because the session cannot clear itself while its turn runs:
-// the waiter waits for the pane to go idle or done, types /clear, waits for
-// Herdr to report a new session id (Herdr reports /clear as a stall although
-// it clears, so the exit code proves nothing), carries the meter state to the
-// new id, and types "continue", which loads the Task's Handoff. Each Reset,
-// skip and failure goes to resets.jsonl with the facts known then; the usage
-// report measures its cost and saving from the transcripts later.
+// Auto mode's Reset: at a logical point (a Section close the agent marks as a
+// work switch, a Task close, `kalfa meter reset`), a /clear typed into the
+// session by its host (host.ts: booster or Herdr) without the Operator, once
+// the agent's turn has ended by itself; the Reset never cuts a turn short.
+// The point starts a detached waiter (`kalfa meter reset-wait`), because the
+// session cannot clear itself while its turn runs: the waiter waits for the
+// turn to end, leaves the Handoff marker for the new session, types /clear,
+// waits for a new agent session id (the proof that it cleared), carries the
+// meter state to it, and in an autonomous run types "continue". Otherwise the
+// session waits for the Operator, whose first prompt brings the Task's
+// Handoff (handlers.ts). Each Reset, keep and failure goes to resets.jsonl
+// with the facts known then; the usage report measures its cost and saving
+// from the transcripts later.
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { errorText, type HerdrExec } from '../herdr/launcher.ts';
+import { errorText } from '../herdr/launcher.ts';
+import { type HostDriver, type HostName } from './host.ts';
 import { readState, writeState } from './state.ts';
 
 /** How long the waiter waits for the turn to end; a pending claim older than this is stale. */
@@ -22,13 +26,21 @@ export const CLEAR_WAIT_MS = 60_000;
 const POLL_MS = 500;
 
 /** What `section close` hands the waiter. */
+/** What started a Reset: a Section close with --switch, a Task close, or `kalfa meter reset`. */
+export const RESET_TRIGGERS = ['switch', 'task', 'command'] as const;
+
 export const resetJobSchema = z.strictObject({
-	pane: z.string().min(1),
+	host: z.enum(['booster', 'herdr']),
+	/** The host's id of the session: a booster session id or a Herdr pane. */
+	id: z.string().min(1),
 	session: z.string().min(1),
 	repo: z.string(),
 	task: z.string(),
 	model: z.string(),
 	context: z.number(),
+	trigger: z.enum(RESET_TRIGGERS),
+	/** An autonomous run: "continue" follows the /clear; otherwise the session waits for the Operator. */
+	goOn: z.boolean(),
 });
 
 export type ResetJob = z.infer<typeof resetJobSchema>;
@@ -50,6 +62,10 @@ const entrySchema = z.object({
 	/** A skip: the agent's estimate of the requests left. */
 	estimate: z.number().optional(),
 	reason: z.string().optional(),
+	/** What started it (entries from 2026-12-04 on); a keep: a Section close without --switch. */
+	trigger: z.enum(RESET_TRIGGERS).optional(),
+	/** The session went on by itself ("continue"), not waiting for the Operator. */
+	goOn: z.boolean().optional(),
 });
 
 /** One line of resets.jsonl. */
@@ -80,12 +96,34 @@ export function readResets(dir: string): ResetEntry[] {
 	});
 }
 
-const pendingPath = (dir: string, pane: string) => join(dir, `reset-${pane.replace(/[^\w-]/g, '_')}.pending`);
+const tag = (host: HostName, id: string) => `${host}-${id.replace(/[^\w-]/g, '_')}`;
+const pendingPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.pending`);
+const handoffPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.handoff`);
 
-/** Claims the pane for one waiter: false when another waiter has it and is not stale. */
-export function claimPending(dir: string, pane: string, now: number): boolean {
+/** What the new session's first prompt loads: the Task's Handoff. */
+export interface HandoffMark {
+	task: string;
+	repo: string;
+}
+
+/** The waiter leaves it before /clear; the new session's start takes it (once, and only within the turn wait). */
+export function takeHandoff(dir: string, host: HostName, id: string, now: number): HandoffMark | undefined {
+	const path = handoffPath(dir, host, id);
+	try {
+		const fresh = now - statSync(path).mtimeMs < CLEAR_WAIT_MS;
+		const mark = JSON.parse(readFileSync(path, 'utf8')) as HandoffMark;
+		return fresh && typeof mark.task === 'string' && typeof mark.repo === 'string' ? mark : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		rmSync(path, { force: true });
+	}
+}
+
+/** Claims the session for one waiter: false when another waiter has it and is not stale. */
+export function claimPending(dir: string, host: HostName, id: string, now: number): boolean {
 	mkdirSync(dir, { recursive: true });
-	const path = pendingPath(dir, pane);
+	const path = pendingPath(dir, host, id);
 	try {
 		if (now - statSync(path).mtimeMs < TURN_WAIT_MS) return false;
 		rmSync(path, { force: true });
@@ -100,17 +138,10 @@ export function claimPending(dir: string, pane: string, now: number): boolean {
 	}
 }
 
-export const releasePending = (dir: string, pane: string) => rmSync(pendingPath(dir, pane), { force: true });
-
-/** The session id Herdr reports for the agent in `pane`. */
-export function paneSession(exec: HerdrExec, pane: string): string | undefined {
-	const answer = JSON.parse(exec(['agent', 'get', pane])) as { result?: { agent?: { agent_session?: { value?: unknown } } } };
-	const value = answer.result?.agent?.agent_session?.value;
-	return typeof value === 'string' ? value : undefined;
-}
+export const releasePending = (dir: string, host: HostName, id: string) => rmSync(pendingPath(dir, host, id), { force: true });
 
 export interface WaiterDeps {
-	exec: HerdrExec;
+	driver: HostDriver;
 	/** The meter's state folder: the meter state and the log. */
 	dir: string;
 	now: () => number;
@@ -119,8 +150,8 @@ export interface WaiterDeps {
 
 /** The Reset itself, run by the waiter; the entry it returns is also logged. */
 export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
-	const { exec, dir } = deps;
-	const base = { at: deps.now(), repo: job.repo, task: job.task, model: job.model, context: job.context, from: job.session };
+	const { driver, dir } = deps;
+	const base = { at: deps.now(), repo: job.repo, task: job.task, model: job.model, context: job.context, from: job.session, trigger: job.trigger, goOn: job.goOn };
 	const fail = (reason: string): ResetEntry => ({ ...base, kind: 'failed', reason });
 	let entry: ResetEntry;
 	try {
@@ -128,36 +159,39 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 	} catch (error) {
 		entry = fail(errorText(error));
 	} finally {
-		releasePending(dir, job.pane);
+		releasePending(dir, job.host, job.id);
 	}
 	logReset(dir, entry);
 	return entry;
 
 	function steps(): ResetEntry {
 		try {
-			exec(['agent', 'wait', job.pane, '--until', 'idle', '--until', 'done', '--timeout', String(TURN_WAIT_MS)]);
+			driver.waitTurnEnd(job.id, TURN_WAIT_MS);
 		} catch (error) {
 			return fail(`the turn did not end: ${errorText(error)}`);
 		}
-		if (paneSession(exec, job.pane) !== job.session) return fail('the pane runs another session now; nothing typed');
-		try {
-			exec(['agent', 'prompt', job.pane, '/clear']);
-		} catch {
-			// Herdr reports /clear as a stall although it clears: the new session id is the proof.
-		}
+		if (driver.agentSession(job.id) !== job.session) return fail('the session runs another conversation now; nothing typed');
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(handoffPath(dir, job.host, job.id), JSON.stringify({ task: job.task, repo: job.repo } satisfies HandoffMark));
+		driver.prompt(job.id, '/clear');
 		const until = deps.now() + CLEAR_WAIT_MS;
-		let next = paneSession(exec, job.pane);
+		let next = driver.agentSession(job.id);
 		while (next === job.session && deps.now() < until) {
 			deps.sleep(POLL_MS);
-			next = paneSession(exec, job.pane);
+			next = driver.agentSession(job.id);
 		}
-		if (!next || next === job.session) return fail('/clear showed no new session id');
+		if (!next || next === job.session) {
+			rmSync(handoffPath(dir, job.host, job.id), { force: true });
+			return fail('/clear showed no new session id');
+		}
 		const { level: _, ...carried } = readState(dir, job.session);
 		writeState(dir, next, { ...carried, level: 0 });
-		try {
-			exec(['agent', 'prompt', job.pane, 'continue']);
-		} catch (error) {
-			return { ...fail(`cleared, but "continue" was not sent: ${errorText(error)}`), to: next };
+		if (job.goOn) {
+			try {
+				driver.prompt(job.id, 'continue');
+			} catch (error) {
+				return { ...fail(`cleared, but "continue" was not sent: ${errorText(error)}`), to: next };
+			}
 		}
 		return { ...base, kind: 'reset', to: next };
 	}
@@ -170,7 +204,7 @@ export type SpawnWaiter = (job: ResetJob, dir: string) => void;
 
 export const spawnWaiter: SpawnWaiter = (job, dir) => {
 	mkdirSync(dir, { recursive: true });
-	const log = openSync(join(dir, `reset-${job.pane.replace(/[^\w-]/g, '_')}.log`), 'w');
+	const log = openSync(join(dir, `reset-${tag(job.host, job.id)}.log`), 'w');
 	const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'meter', 'reset-wait', JSON.stringify(job)], { detached: true, stdio: ['ignore', log, log] });
 	child.unref();
 	closeSync(log);
