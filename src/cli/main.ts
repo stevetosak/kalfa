@@ -9,6 +9,7 @@ import { doctorCommand } from './commands/doctor.ts';
 import { initCommand } from './commands/init.ts';
 import { installCommand, uninstallCommand } from './commands/install.ts';
 import { linkCommand, unlinkCommand } from './commands/link.ts';
+import { moduleCommand } from './commands/module.ts';
 import { hookCommand } from './commands/hook.ts';
 import { planCommand } from './commands/plan.ts';
 import { recapCommand } from './commands/recap.ts';
@@ -22,6 +23,7 @@ const registry = withFolderModules(modules, moduleDirsOrOwn(process.env));
 const commands: Record<string, Command> = {
 	init: initCommand(adapters, moduleDirs),
 	build: buildCommand(adapters, moduleDirs),
+	module: moduleCommand(moduleDirs),
 	doctor: doctorCommand(adapters, moduleDirs, () => packageRoot(), machineSteps),
 	install: installCommand(adapters, moduleDirs, () => packageRoot(), machineSteps),
 	uninstall: uninstallCommand(adapters, moduleDirs, machineSteps),

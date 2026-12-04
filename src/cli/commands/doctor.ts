@@ -16,7 +16,7 @@ import { KalfaError } from '../../core/errors.ts';
 import { readInstallState } from '../../core/install.ts';
 import { type Layer, memoryHome, scanLayer, sessionLayers } from '../../core/memory/home.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
-import type { ModuleDirs } from '../../core/module-dirs.ts';
+import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
 import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } from '../../core/module-source.ts';
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
@@ -95,14 +95,15 @@ function capabilityLines(project: Project | undefined, adapters: ReadonlyMap<str
 	return ['', ...lines];
 }
 
-/** Each Module folder in order, with a missing one and a Module name in two folders flagged. */
+/** Each Module folder in order with the Modules it holds, with a missing one and a Module name in two folders flagged. */
 function moduleFolderLines(dirs: readonly string[], env: NodeJS.ProcessEnv): string[] {
 	const lines = dirs.map((dir, i) => {
-		const why = i === 0 ? (env.KALFA_MODULES_DIR ? ' (KALFA_MODULES_DIR)' : ' (the package)') : '';
-		return `${dir}${why}${existsSync(dir) ? `: ${moduleFolders([dir]).length} Module(s)` : ': problem: not found'}`;
+		if (!existsSync(dir)) return `${dir} (${moduleDirOrigin(i, env)}): problem: not found`;
+		const names = moduleFolders([dir]);
+		return `${dir} (${moduleDirOrigin(i, env)}): ${names.length ? names.join(', ') : 'no Modules'}`;
 	});
 	const twice = moduleFolders(dirs).filter((name) => dirs.filter((dir) => existsSync(join(dir, name, MODULE_FILE))).length > 1);
-	return [`${dirs.length}`, ...lines, ...twice.map((name) => `problem: Module '${name}' is in more than one folder`)];
+	return [`${dirs.length} (kalfa module list says what each Module does)`, ...lines, ...twice.map((name) => `problem: Module '${name}' is in more than one folder`)];
 }
 
 /**
@@ -183,8 +184,8 @@ export function doctorCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs
 			part(io, 'machine steps', () => machineStepLines(io.env, moduleDirs, steps));
 			const path = settingsPath(io.env);
 			part(io, 'machine settings', () => {
-				loadSettings(io.env);
-				return [`${path}${existsSync(path) ? '' : ' (not found, defaults)'}`];
+				const { modules } = loadSettings(io.env);
+				return [`${path}${existsSync(path) ? '' : ' (not found, defaults)'}; Modules: ${modules.length ? modules.join(', ') : 'none'}`];
 			});
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 

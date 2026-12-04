@@ -8,14 +8,31 @@ import { stringify } from 'yaml';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
+import { type ModuleCatalog, moduleCatalog, namesOn } from '../../core/module-catalog.ts';
 import { loadModuleSource } from '../../core/module-source.ts';
 import { findPlans } from '../../core/plans.ts';
 import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
 import { AGENTS_FILE, PROJECT_FILE } from '../../core/project.ts';
+import { loadSettings } from '../../core/settings.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 import { requireProject } from '../project.ts';
 
 const DEFAULT_PLANS = 'docs/**/*.md';
+
+/**
+ * The Modules the machine settings turn on in every repository, a chosen one
+ * among them (a personal Module never goes in a committed file), and the
+ * others the project can still choose.
+ */
+function moduleChoiceLines(catalog: ModuleCatalog, chosen: readonly string[]): string[] {
+	const machine = namesOn(catalog, 'machine');
+	const others = catalog.modules.map((module) => module.name).filter((name) => !machine.includes(name) && !chosen.includes(name));
+	return [
+		`Modules on in every repository (machine settings): ${machine.length ? machine.join(', ') : 'none'}`,
+		...chosen.filter((name) => machine.includes(name)).map((name) => `note: the machine settings turn ${name} on already; name it in ${PROJECT_FILE} only to turn it on for everyone who works here`),
+		`Modules you can turn on here: ${others.length ? `${others.join(', ')} (kalfa module list says what each does)` : 'none'}`,
+	];
+}
 
 export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
@@ -28,7 +45,7 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 				'dry-run': { type: 'boolean' },
 			});
 			const { root, file } = requireProject(io);
-			if (file) throw new KalfaError(`${PROJECT_FILE} exists already; edit it, then run kalfa build`);
+			if (file) throw new KalfaError(`${PROJECT_FILE} exists already; edit its modules: (kalfa module list shows them), then run kalfa build`);
 			const modules = values.module ?? [];
 			for (const name of modules) loadModuleSource(moduleDirs(io.env), name);
 			// Without --plans, the documentation folder counts when it holds a Plan.
@@ -59,6 +76,7 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 
 			for (const change of changes) io.out(change.say);
 			for (const hint of hints) io.out(`note: ${hint}`);
+			for (const line of moduleChoiceLines(moduleCatalog(moduleDirs(io.env), loadSettings(io.env), undefined), modules)) io.out(line);
 			if (values['dry-run']) {
 				io.out('dry run: nothing was written');
 				return 0;
