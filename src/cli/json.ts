@@ -4,6 +4,8 @@
 // changes its meaning raises it. An absent value has no key. Text output is
 // for people and may change at any time.
 import { statSync } from 'node:fs';
+import type { ModuleEntry } from '../core/module-catalog.ts';
+import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
 import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
 import type { Io } from './io.ts';
@@ -110,6 +112,20 @@ export interface DeferredDetailJson extends DeferredJson {
 	/** Markdown. */
 	body: string;
 }
+
+/** `kalfa module list --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
+export interface ModuleJson {
+	name: string;
+	/** The absolute path of the Module folder that holds it. */
+	folder: string;
+	/** Absent when the Module has a problem. */
+	description?: string;
+	/** What turns it on here: the machine settings, the project file, or both; empty when it is off. */
+	on: ModuleSwitch[];
+	problem?: string;
+}
+
+export const moduleJson = ({ name, folder, description, on, problem }: ModuleEntry): ModuleJson => ({ name, folder, description, on, problem });
 
 const partsJson = (parts: Parts): PartJson[] => [...parts].map(([name, text]) => ({ name, text }));
 

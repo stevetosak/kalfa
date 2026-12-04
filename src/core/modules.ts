@@ -111,9 +111,20 @@ export function isWakeOnly(module: ModuleDefinition, name: CoreEventName, contex
 	}
 }
 
+/** What turns a Module on: the machine settings (in every repository) or the project file. */
+export type ModuleSwitch = 'machine' | 'project';
+
+/** What turns the Module on here; empty when it is off. */
+export function moduleSwitches(name: string, project: Project | undefined, machine: Settings): ModuleSwitch[] {
+	const switches: ModuleSwitch[] = [];
+	if (machine.modules.includes(name)) switches.push('machine');
+	if (project?.file?.modules.includes(name)) switches.push('project');
+	return switches;
+}
+
 /** The Module runs here: the machine settings or the project file turn it on. */
 export function isModuleOn(name: string, project: Project | undefined, machine: Settings): boolean {
-	return machine.modules.includes(name) || (project?.file?.modules.includes(name) ?? false);
+	return moduleSwitches(name, project, machine).length > 0;
 }
 
 /** The Core's own handlers; they run in every repository, first. */

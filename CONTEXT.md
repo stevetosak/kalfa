@@ -28,7 +28,7 @@ The agent program a session runs in, such as Claude Code, Codex, Cursor or Gemin
 _Avoid_: agent (when the program is meant), client, tool
 
 **Module**:
-An opt-in package of skills, CLIs, rules, pinned third-party skills and overlays that a project turns on in its project file.
+An opt-in package of skills, CLIs, rules, pinned third-party skills and overlays that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings. `kalfa module list` shows each Module of the Module folders and what turns it on.
 _Avoid_: plugin, extension, pack
 
 **Project file**:

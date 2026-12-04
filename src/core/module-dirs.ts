@@ -17,6 +17,12 @@ export const moduleDirs: ModuleDirs = (env) => {
 	return [...new Set([modulesRoot(env), ...extra])];
 };
 
+/** Where the Module folder at `index` of `moduleDirs` comes from: the first is the package's own (or KALFA_MODULES_DIR), the rest are the machine setting. */
+export function moduleDirOrigin(index: number, env: NodeJS.ProcessEnv): string {
+	if (index > 0) return 'module-dirs';
+	return env.KALFA_MODULES_DIR ? 'KALFA_MODULES_DIR' : 'the package';
+}
+
 /**
  * The Module folders for the hook path: bad machine settings give only the
  * package's own folder, because the dispatcher reports the settings itself

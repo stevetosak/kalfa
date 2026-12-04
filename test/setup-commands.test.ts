@@ -62,6 +62,26 @@ test('init --dry-run writes nothing, and an unknown Module is refused', async ()
 	await assert.rejects(run(init, root, ['--module', 'nope']), /unknown Module 'nope'/);
 });
 
+test('init names the Modules the machine settings turn on, the ones the project can turn on, and a chosen one already on', async () => {
+	const folder = tempRepo({
+		'guardrails/module.yaml': 'schema: 1\ndescription: d\n',
+		'infra/module.yaml': 'schema: 1\ndescription: d\n',
+		'meter/module.yaml': 'schema: 1\ndescription: d\n',
+		'docs/module.yaml': 'schema: 1\ndescription: d\n',
+	});
+	const home = tempDir();
+	mkdirSync(join(home, '.config/kalfa'), { recursive: true });
+	writeFileSync(join(home, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [guardrails, meter]\n');
+	const out = await run(initCommand(adapters, () => [folder]), gitRepo(), ['--module', 'infra', '--module', 'meter', '--dry-run'], { HOME: home });
+	assert.match(
+		out.out,
+		/\nModules on in every repository \(machine settings\): guardrails, meter\nnote: the machine settings turn meter on already; name it in kalfa\.yaml only to turn it on for everyone who works here\nModules you can turn on here: docs \(kalfa module list says what each does\)\ndry run: nothing was written$/,
+	);
+
+	const bare = await run(init, gitRepo(), ['--dry-run']);
+	assert.match(bare.out, /\nModules on in every repository \(machine settings\): none\nModules you can turn on here: guardrails \(kalfa module list says what each does\)\n/);
+});
+
 function checkout(): string {
 	const root = tempRepo({ 'package.json': '{}', 'dist/kalfa.mjs': '', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
 	return root;
@@ -153,5 +173,14 @@ test('doctor lists the Module folders and flags a missing one and a Module in tw
 	const missing = join(tempDir(), 'gone');
 	const doctor = doctorCommand(adapters, () => [modulesDir, clash, missing], () => checkout());
 	const { out } = await run(doctor, tempDir(), [], { HOME: tempDir() });
-	assert.match(out, new RegExp(`Module folders: 3\n {2}${modulesDir} \\(the package\\): 1 Module\\(s\\)\n {2}${clash}: 1 Module\\(s\\)\n {2}${missing}: problem: not found\n {2}problem: Module 'guardrails' is in more than one folder`));
+	assert.match(out, new RegExp(`Module folders: 3 \\(kalfa module list says what each Module does\\)\n {2}${modulesDir} \\(the package\\): guardrails\n {2}${clash} \\(module-dirs\\): guardrails\n {2}${missing} \\(module-dirs\\): problem: not found\n {2}problem: Module 'guardrails' is in more than one folder`));
+});
+
+test('doctor names the Modules that the machine settings turn on', async () => {
+	const doctor = doctorCommand(adapters, () => [modulesDir], () => checkout());
+	const home = tempDir();
+	assert.match((await run(doctor, tempDir(), [], { HOME: home })).out, /machine settings: .*config\.yaml \(not found, defaults\); Modules: none\n/);
+	mkdirSync(join(home, '.config/kalfa'), { recursive: true });
+	writeFileSync(join(home, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [guardrails, meter]\n');
+	assert.match((await run(doctor, tempDir(), [], { HOME: home })).out, /machine settings: .*config\.yaml; Modules: guardrails, meter\n/);
 });
