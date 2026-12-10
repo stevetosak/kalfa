@@ -127,6 +127,48 @@ export interface AgentJson {
 
 export const agentJson = ({ name, store, repositories, systems }: Agent): AgentJson => ({ name, store, repositories, systems });
 
+/** A session in its host, as a request thread names it. */
+export interface HostSessionJson {
+	host: 'booster' | 'herdr';
+	id: string;
+}
+
+/** One message of a request thread. */
+export interface RequestMessageJson {
+	/** request, take, ask, reply, answer, done, drop or release. */
+	verb: string;
+	/** An Agent's name, or `operator`. */
+	by: string;
+	at: string;
+	text?: string;
+}
+
+/** `kalfa request list --json`: `{ schema, requests: RequestJson[], problems: string[] }` (ADR 0005). */
+export interface RequestJson {
+	id: string;
+	summary: string;
+	from: { agent: string; session?: HostSessionJson };
+	to: string;
+	/** open, taken, question, answered, done or dropped. */
+	status: string;
+	/** Its place in its chain of requests, 1 for the first. */
+	hops: number;
+	parent?: string;
+	/** `operator` while it waits for the Operator's release. */
+	waits?: 'operator';
+	/** The session that took it. */
+	taker?: HostSessionJson;
+	created: string;
+	nudged?: string;
+	/** The last message without its text: what happened last, by whom and when. */
+	last: Omit<RequestMessageJson, 'text'>;
+}
+
+/** `kalfa request show --json`: `{ schema, request: RequestDetailJson }`. */
+export interface RequestDetailJson extends RequestJson {
+	messages: RequestMessageJson[];
+}
+
 /** `kalfa module list --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
 export interface ModuleJson {
 	name: string;

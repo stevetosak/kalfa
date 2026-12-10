@@ -21,7 +21,8 @@ export const ROLES = ['main', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 
 const projectKeySchema = z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo');
-const AGENT_NAME = /^[a-z][a-z0-9-]*$/;
+/** The shape of an Agent's name. */
+export const AGENT_NAME = /^[a-z][a-z0-9-]*$/;
 
 const agentSchema = z.strictObject({
 	/** The project key of the repository that holds the Agent's context; none until the Agent has one. */
@@ -67,6 +68,9 @@ export function readRegistry(home: string): Agent[] {
 		systems,
 	}));
 }
+
+/** The Agent named `name`, if the registry has one. */
+export const agentNamed = (agents: readonly Agent[], name: string): Agent | undefined => agents.find((agent) => agent.name === name);
 
 /** The Agents that own the repository `key`. */
 export const ownersOf = (agents: readonly Agent[], key: string): Agent[] => agents.filter((agent) => agent.repositories.includes(key));
@@ -124,7 +128,7 @@ export function sessionAgent(home: string, env: NodeJS.ProcessEnv, key: string |
 		return { agent: { agent: owner, by: 'owner', role }, notes };
 	}
 	if (!named) return { notes };
-	const agent = agents.find((a) => a.name === named);
+	const agent = agentNamed(agents, named);
 	if (!agent) return { notes: [...notes, `${AGENT_ENV}=${named} names no Agent in ${registryPath(home)}`] };
 	return { agent: { agent, by: 'host', role }, notes };
 }

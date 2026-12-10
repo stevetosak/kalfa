@@ -104,9 +104,15 @@ transcripts; they may serve later as a faster nudge.
 the Operator, as autonomous as the work allows. The receiving Agent's own
 rules still hold: a step that needs the Operator's yes (infrastructure,
 payments, secrets) waits for it, and booster shows the Agent as waiting. A
-thread passes between Agents at most three times before it waits for the
-Operator, which stops two Agents from handing work back and forth. An Agent
-never asks another to do what its own session may not.
+chain of requests goes on by itself for three hops before it waits for the
+Operator, which stops two Agents from handing work back and forth. A hop is
+one request: a request that a session makes while it works on a taken thread
+is one hop further than that thread, so the fourth request of a chain waits
+until the Operator releases or drops it. Questions and answers inside one
+thread are no hops, since they are how a receiver gets the context it needs
+(amended 2026-12-10 at the Operator's choice, for now: counting each message
+that crosses would have stopped a request with one question at its answer).
+An Agent never asks another to do what its own session may not.
 
 **An Agent changes only what it owns.** It reads any repository, so that it can
 write a precise request. A change to another Agent's repositories or live
