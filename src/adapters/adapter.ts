@@ -59,6 +59,8 @@ export interface UserFiles {
 	 * named `kalfa-hook`, wherever it is.
 	 */
 	hooks(data: Record<string, unknown>, command: ((event: CoreEventName) => string) | undefined): Record<string, unknown>;
+	/** The program each of kalfa's hooks runs (a `kalfa-hook` path, as written), once each: where this harness runs kalfa from. */
+	hookPrograms(data: Record<string, unknown>): string[];
 	/**
 	 * The status line wrapped in `tap` (the Adapter's status-tap), which hands
 	 * the input on to the Operator's own command; `undefined` unwraps it. Throws

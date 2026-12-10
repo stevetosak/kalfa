@@ -8,6 +8,18 @@ export function currentBranch(root: string): string | undefined {
 
 const git = (root: string, args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
 
+/**
+ * The default branch at `root`: the one origin's HEAD names, else `main` or
+ * `master`, whichever is there (a clone made before origin/HEAD, or none).
+ */
+export function defaultBranch(root: string): string {
+	const head = git(root, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+	const ref = head.status === 0 ? head.stdout.trim() : '';
+	if (ref.startsWith('origin/')) return ref.slice('origin/'.length);
+	const has = (branch: string) => git(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).status === 0;
+	return has('main') || !has('master') ? 'main' : 'master';
+}
+
 /** The commit time of HEAD; `undefined` outside git or before the first commit. */
 export function headTime(root: string): Date | undefined {
 	const out = git(root, ['log', '-1', '--format=%cI']);

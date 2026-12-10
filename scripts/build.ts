@@ -5,7 +5,16 @@ import { join } from 'node:path';
 import { adapters } from '../src/adapters/index.ts';
 import { build } from 'esbuild';
 import { handledEvents } from '../src/core/fast-path.ts';
+import { guardBuild } from '../src/core/live-build.ts';
 import { coreModule } from '../src/modules/core.ts';
+
+// dist/ of the folder the machine runs kalfa from is live: only the default branch builds there.
+const verdict = guardBuild(process.cwd(), process.env, adapters.values());
+if (!verdict.build) {
+	console.error(verdict.reason);
+	process.exit(1);
+}
+if (verdict.warning) console.error(verdict.warning);
 
 const outfile = 'dist/kalfa.mjs';
 const shim = 'dist/kalfa-hook';
