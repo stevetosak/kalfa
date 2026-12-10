@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
@@ -49,12 +49,12 @@ test('a build goes on when nothing runs the dist/ folder, or on the default bran
 });
 
 test('a build of another branch into a live dist/ is refused, with each live use, the branch, the worktree way and the override', () => {
-	const pathUse = { by: 'kalfa on PATH', file: '/k/dist/kalfa.mjs' };
+	const pathUse = { by: 'kalfa on PATH (/bin/kalfa)', file: '/k/dist/kalfa.mjs' };
 	const verdict = buildVerdict([hookUse, pathUse], 'feat/x', 'main', false);
 	assert.equal(verdict.build, false);
 	const reason = verdict.build ? '' : verdict.reason;
-	assert.match(reason, /the claude hooks run \/k\/dist\/kalfa-hook/);
-	assert.match(reason, /kalfa on PATH run \/k\/dist\/kalfa\.mjs/);
+	assert.match(reason, /the claude hooks: \/k\/dist\/kalfa-hook/);
+	assert.match(reason, /kalfa on PATH \(\/bin\/kalfa\): \/k\/dist\/kalfa\.mjs/);
 	assert.match(reason, /the branch feat\/x, not main/);
 	assert.match(reason, /git worktree add --detach/);
 	assert.match(reason, new RegExp(`${ALLOW_LIVE_BUILD}=1`));
@@ -73,10 +73,11 @@ test("the Claude hooks and kalfa on PATH are live uses of a dist/ folder, also t
 	const linked = join(tempDir(), 'pkg');
 	symlinkSync(pkg, linked);
 	const env = { HOME: homeRunning(join(linked, 'dist/kalfa-hook')), PATH: `/no/such/dir:${binLinkingTo(join(pkg, 'dist/kalfa.mjs'))}` };
-	assert.deepEqual(
-		liveUses(join(pkg, 'dist'), env, adapters).map((use) => use.by),
-		['the claude hooks', 'kalfa on PATH'],
-	);
+	const bin = env.PATH.split(':')[1]!;
+	assert.deepEqual(liveUses(join(pkg, 'dist'), env, adapters), [
+		{ by: 'the claude hooks', file: join(linked, 'dist/kalfa-hook') },
+		{ by: `kalfa on PATH (${join(bin, 'kalfa')})`, file: realpathSync(join(pkg, 'dist/kalfa.mjs')) },
+	]);
 	const other = tempRepo({ 'dist/kalfa-hook': '' });
 	assert.deepEqual(liveUses(join(other, 'dist'), env, adapters), []);
 	assert.deepEqual(liveUses(join(tempDir(), 'dist'), env, adapters), [], 'no dist/ folder: nothing runs it');

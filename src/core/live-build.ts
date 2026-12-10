@@ -35,7 +35,7 @@ export function liveUses(dist: string, env: NodeJS.ProcessEnv, adapters: Iterabl
 		}
 	}
 	const onPath = firstOnPath('kalfa', env);
-	if (onPath && inside(onPath)) uses.push({ by: 'kalfa on PATH', file: onPath });
+	if (onPath && inside(onPath)) uses.push({ by: `kalfa on PATH (${onPath})`, file: realpathSync(onPath) });
 	return uses;
 }
 
@@ -48,7 +48,7 @@ export function buildVerdict(uses: readonly LiveUse[], branch: string | undefine
 		build: false,
 		reason: [
 			"kalfa build: refused. This folder's dist/ is the kalfa this machine runs:",
-			...uses.map((use) => `  - ${use.by} run ${use.file}`),
+			...uses.map((use) => `  - ${use.by}: ${use.file}`),
 			`The checkout is on ${what}, not ${main}: a build here makes it live for every session at once.`,
 			'Build the branch in a scratch worktree instead, whose dist/ nothing runs:',
 			'  git worktree add --detach <dir> HEAD && ln -s "$PWD/node_modules" <dir>/node_modules && (cd <dir> && npm run build)',
