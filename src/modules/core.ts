@@ -282,10 +282,11 @@ function linesContext(env: NodeJS.ProcessEnv, now = new Date()): string {
 		const record = lineRecord(line);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${nextLine(record) ?? 'not recorded'}`] : [];
 	});
-	const guess = 'Do not guess it, and do not read old transcripts to find it.';
-	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. ${guess} Ask the Operator what to continue; kalfa task list shows this repository's Tasks.`;
+	// The Operator allows the transcripts as a fallback (2026-12-10); the lines come first.
+	const fallback = 'When no line fits, the last session transcripts are a fallback: read them, and confirm the work with the Operator before you go on.';
+	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. Do not guess it: ask the Operator what to continue (kalfa task list shows this repository's Tasks). ${fallback}`;
 	return [
-		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). ${guess} Show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository):`,
+		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). Do not guess it: show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository). ${fallback}`,
 		...shown,
 	].join('\n');
 }

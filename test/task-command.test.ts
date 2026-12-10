@@ -258,12 +258,12 @@ test('"continue" in a host session with no line of its own lists the lines of th
 		assert.deepEqual(start.notice.filter((n) => n.includes('continue"')).length, 1, 'only the open Tasks line names it');
 		return (await dispatch({ harness: 'fake', cwd: root, name: 'prompt.submit', prompt: 'continue', sessionId }, modules, context)).context.join('\n');
 	};
-	assert.match(await firstPrompt('s1'), /no session on this machine has a line of work\. Do not guess it, and do not read old transcripts/);
+	assert.match(await firstPrompt('s1'), /no session on this machine has a line of work\. Do not guess it: ask the Operator[\s\S]*transcripts are a fallback/);
 
 	writeLine(env, hostOf('b1'), { task: 'feat-monitoring', repo: root }, Date.now() - 2 * 3_600_000);
 	writeLine(env, hostOf('b2'), { task: 'gone', repo: root }, Date.now());
 	const listed = await firstPrompt('s2');
-	assert.match(listed, /^The Operator typed "continue" in a session with no line of work of its own[\s\S]*ask which one to continue/);
+	assert.match(listed, /^The Operator typed "continue" in a session with no line of work of its own[\s\S]*ask which one to continue[\s\S]*transcripts are a fallback/);
 	assert.match(listed, /\n- [^:]+: Task feat-monitoring \(open\), written 2 hours ago by session booster-b1; Next: render it\.$/);
 	assert.doesNotMatch(listed, /gone/, 'a line whose record is gone is left out');
 
