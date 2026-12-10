@@ -1,6 +1,6 @@
 // Auto mode: the setting and the /meter switch, the note at a large context,
 // the session start line, the logical points that start a Reset (a Section
-// close with --switch or --go-on, a Task close), the first prompt after it,
+// close with --switch, a Task close; each goes on unless --wait), the first prompt after it,
 // the waiter's steps against a fake host, and the Resets part of the usage
 // report.
 import assert from 'node:assert/strict';
@@ -90,7 +90,7 @@ function transcript(context: number): string {
 	return path;
 }
 
-test('a Section close starts a Reset only with --switch or --go-on, from RESET_FROM, in Auto mode with a host; a plain close is a keep', () => {
+test('a Section close starts a Reset only with --switch, from RESET_FROM, in Auto mode with a host; it goes on unless --wait; a plain close is a keep', () => {
 	const env = boosterEnv();
 	const context = { ...handlerContext(['meter']), env, usage: claudeAdapter.usage };
 	const jobs: ResetJob[] = [];
@@ -108,31 +108,33 @@ test('a Section close starts a Reset only with --switch or --go-on, from RESET_F
 	assert.deepEqual(readResets(dir).map((e) => [e.kind, e.from]), [['keep', 's1']]);
 
 	const told = sectionClose(event(big, { switch: true }), context, deps)?.context ?? '';
-	assert.match(told, /resets \(\/clear\) when your turn ends[\s\S]*next prompt loads[\s\S]*Next part/);
-	assert.doesNotMatch(told, /end your turn now/, 'the turn is never cut short');
-	assert.deepEqual(jobs, [{ host: 'booster', id: 'b1', session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch', goOn: false }]);
+	assert.match(told, /then the host types "continue"[\s\S]*Next part must name the next work[\s\S]*end your turn; start no new work/);
+	assert.deepEqual(jobs, [{ host: 'booster', id: 'b1', session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch', goOn: true }]);
 	assert.match(sectionClose(event(big, { switch: true }), context, deps)?.context ?? '', /already waits/);
 	assert.equal(jobs.length, 1, 'one waiter per session');
 
-	// An autonomous run: the agent ends its turn, and "continue" follows.
-	const auto = { ...context, env: boosterEnv('b2') };
-	writeState(stateDir(auto.env), 's1', { level: 0, auto: true });
-	assert.match(sectionClose(event(big, { goOn: true }), auto, deps)?.context ?? '', /then "continue"[\s\S]*end your turn now/);
-	assert.deepEqual([jobs[1]?.goOn, jobs[1]?.trigger], [true, 'switch']);
+	// The Next waits for the Operator: the session waits after the /clear.
+	const waits = { ...context, env: boosterEnv('b2') };
+	writeState(stateDir(waits.env), 's1', { level: 0, auto: true });
+	const waitTold = sectionClose(event(big, { switch: true, wait: true }), waits, deps)?.context ?? '';
+	assert.match(waitTold, /resets \(\/clear\) when your turn ends and waits[\s\S]*next prompt loads[\s\S]*Next part/);
+	assert.doesNotMatch(waitTold, /end your turn/, 'the turn is never cut short');
+	assert.deepEqual([jobs[1]?.goOn, jobs[1]?.trigger], [false, 'switch']);
 });
 
-test('a Task close in Auto mode resets after the Cleanup and waits for the Operator', () => {
-	const env = boosterEnv();
-	const context = { ...handlerContext(['meter']), env, usage: claudeAdapter.usage, settings: { ...handlerContext(['meter']).settings, settings: { meter: { auto: true } } } };
+test('a Task close in Auto mode resets after the Cleanup and goes on, or with --wait waits for the Operator', () => {
+	const context = (env: NodeJS.ProcessEnv) => ({ ...handlerContext(['meter']), env, usage: claudeAdapter.usage, settings: { ...handlerContext(['meter']).settings, settings: { meter: { auto: true } } } });
 	const jobs: ResetJob[] = [];
-	const event = (path: string): CoreEvent => ({ harness: 'claude', cwd: '/repo', name: 'task.close', task: 't', record: '/r', sessionId: 's1', transcript: path });
-	assert.match(taskClose(event(transcript(RESET_FROM)), context, { spawn: (job) => jobs.push(job), now: () => NOW })?.context ?? '', /after the Cleanup[\s\S]*resets/);
-	assert.deepEqual([jobs[0]?.trigger, jobs[0]?.goOn], ['task', false]);
-	assert.equal(taskClose(event(transcript(RESET_FROM - 1)), { ...context, env: boosterEnv('b9') }, { spawn: (job) => jobs.push(job), now: () => NOW }), undefined, 'small: nothing');
+	const deps = { spawn: (job: ResetJob) => jobs.push(job), now: () => NOW };
+	const event = (path: string, wait?: true): CoreEvent => ({ harness: 'claude', cwd: '/repo', name: 'task.close', task: 't', record: '/r', sessionId: 's1', transcript: path, ...(wait && { wait }) });
+	assert.match(taskClose(event(transcript(RESET_FROM)), context(boosterEnv('b1')), deps)?.context ?? '', /after the Cleanup[\s\S]*resets[\s\S]*types "continue"[\s\S]*the next Task of the Plan/);
+	assert.match(taskClose(event(transcript(RESET_FROM), true), context(boosterEnv('b2')), deps)?.context ?? '', /after the Cleanup[\s\S]*resets \(\/clear\) and waits/);
+	assert.deepEqual(jobs.map((job) => [job.trigger, job.goOn]), [['task', true], ['task', false]]);
+	assert.equal(taskClose(event(transcript(RESET_FROM - 1)), context(boosterEnv('b9')), deps), undefined, 'small: nothing');
 });
 
-/** A fake host: the agent's session id changes when /clear is typed. */
-function fakeHost(sessions: string[]) {
+/** A fake host: the agent's session id changes when /clear is typed, and then `started` runs (the new session's start). */
+function fakeHost(sessions: string[], started: () => void = () => {}) {
 	const calls: string[] = [];
 	let current = 0;
 	const driver: HostDriver = {
@@ -140,13 +142,15 @@ function fakeHost(sessions: string[]) {
 		agentSession: () => (calls.push('session'), sessions[current]),
 		prompt: (_, text) => {
 			calls.push(`prompt ${text}`);
-			if (text === '/clear') current = Math.min(current + 1, sessions.length - 1);
+			if (text !== '/clear') return;
+			current = Math.min(current + 1, sessions.length - 1);
+			started();
 		},
 	};
 	return { driver, calls };
 }
 
-test('the waiter waits for the turn, leaves the Handoff mark, clears, proves the new session id, carries Auto mode, and continues only in an autonomous run', () => {
+test('the waiter waits for the turn, leaves the Handoff mark, clears, proves the new session id, carries Auto mode, and types the continue word only when the point goes on, after the new session took the mark', () => {
 	const dir = tempDir();
 	const job: ResetJob = { host: 'booster', id: 'b1', session: 'old', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: 160_000, trigger: 'switch', goOn: false };
 	writeState(dir, 'old', { level: 2, auto: true, compactAt: 150_000 });
@@ -163,9 +167,18 @@ test('the waiter waits for the turn, leaves the Handoff mark, clears, proves the
 	assert.deepEqual(takeHandoff(dir, 'booster', 'b1', Date.now()), { task: 't', repo: '/repo' });
 	assert.equal(takeHandoff(dir, 'booster', 'b1', Date.now()), undefined, 'taken once');
 
-	const onward = fakeHost(['old', 'next']);
-	runReset({ ...job, goOn: true }, { driver: onward.driver, dir, now: () => now, sleep: (ms) => (now += ms) });
-	assert.equal(onward.calls.at(-1), 'prompt continue');
+	// Going on: the continue word that names the Task, only once the new session's start took the marker.
+	let mark: ReturnType<typeof takeHandoff>;
+	const onward = fakeHost(['old', 'next'], () => (mark = takeHandoff(dir, 'booster', 'b1', Date.now())));
+	assert.equal(runReset({ ...job, goOn: true }, { driver: onward.driver, dir, now: () => now, sleep: (ms) => (now += ms) }).kind, 'reset');
+	assert.deepEqual(mark!, { task: 't', repo: '/repo', goOn: true });
+	assert.equal(onward.calls.at(-1), 'prompt continue: Task t (repo)');
+	const untaken = fakeHost(['old', 'next']);
+	const late = runReset({ ...job, goOn: true }, { driver: untaken.driver, dir, now: () => now, sleep: (ms) => (now += ms) });
+	assert.match(late.reason ?? '', /did not take the Handoff marker; nothing typed/);
+	assert.equal(late.to, 'next');
+	assert.equal(untaken.calls.filter((c) => c.startsWith('prompt')).length, 1, 'only /clear was typed');
+	assert.equal(takeHandoff(dir, 'booster', 'b1', Date.now()), undefined, 'no marker left behind');
 
 	const stuck = runReset(job, { driver: fakeHost(['old']).driver, dir, now: () => now, sleep: (ms) => (now += ms) });
 	assert.match(stuck.reason ?? '', /no new session id/);
@@ -175,7 +188,7 @@ test('the waiter waits for the turn, leaves the Handoff mark, clears, proves the
 	assert.ok(!moved.calls.some((c) => c.startsWith('prompt')), 'nothing typed into another conversation');
 });
 
-test('after a Reset the new session start asks for a wake, and the first prompt that is no continue word brings the Handoff', async () => {
+test('after a Reset the new session start asks for a wake and shows what it waits for, and the first prompt that is no continue word brings the Handoff', async () => {
 	const env = boosterEnv();
 	const dir = stateDir(env);
 	const repo = gitRepo({ '.gitignore': '.kalfa/\n' });
@@ -185,10 +198,16 @@ test('after a Reset the new session start asks for a wake, and the first prompt 
 	const context = { ...handlerContext(['meter']), env };
 	const started = await meterModule.handlers['session.start']({ harness: 'claude', cwd: repo, name: 'session.start', source: 'clear', sessionId: 'new' }, context);
 	assert.deepEqual(started?.wake, { event: 'prompt.submit', data: { task: 't', repo } });
-	assert.match(started?.notice ?? '', /next prompt brings its Handoff/);
+	assert.equal(started?.notice, "kalfa: Auto mode reset this session after Task t. It waits for you:\nAsk the Operator: push, PR and merge?\nYour answer brings the Task's Handoff.");
 	const prompt = (text: string) => meterModule.handlers['prompt.submit']({ harness: 'claude', cwd: repo, name: 'prompt.submit', prompt: text, sessionId: 'new' }, { ...context, wake: started!.wake!.data });
 	assert.match((await prompt('yes for 1'))?.context ?? '', /Auto mode reset this session at a logical point of Task t \(open\)[\s\S]*push, PR and merge/);
 	assert.equal(await prompt('continue'), undefined, 'a continue word: the Core brings the Handoff');
+	assert.equal(await prompt('continue: Task t (repo)'), undefined, 'the long form too');
+
+	// A Reset that goes on says so; its own continue word follows.
+	writeFileSync(join(dir, 'reset-booster-b1.handoff'), JSON.stringify({ task: 't', repo, goOn: true }));
+	const goes = await meterModule.handlers['session.start']({ harness: 'claude', cwd: repo, name: 'session.start', source: 'clear', sessionId: 'new' }, context);
+	assert.equal(goes?.notice, 'kalfa: Auto mode reset this session after Task t; it goes on by itself.');
 });
 
 test('the Resets part measures the net from the cost per request before and after, beside the estimate, and a keep against what followed', () => {

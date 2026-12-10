@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { main } from '../src/cli/main.ts';
-import { isContinueWord } from '../src/core/continue-word.ts';
+import { continuePrompt, isContinueWord } from '../src/core/continue-word.ts';
+import { readLine, recentLines, writeLine } from '../src/core/line-of-work.ts';
 import { CHECKPOINTS_KEPT, checkpointsDir, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
 import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
@@ -137,6 +138,7 @@ test('the session report lists open Tasks on startup', async () => {
 	const startup = await coreModule.handlers['session.start']!({ ...base, source: 'startup' }, context);
 	assert.match(startup?.context ?? '', /- feat-monitoring: Build the monitoring \(1 Section\(s\)\)\n  Done when: it works\n  Next: render it\./);
 	assert.equal(startup?.notice, 'kalfa: Task feat-monitoring open on this branch (after /clear, "continue" loads its Handoff)');
+	assert.equal(startup?.wake, undefined, 'outside a host session no wake');
 });
 
 test('after /clear the Operator sees the brief, and the agent gets a pointer, not the Handoff', async () => {
@@ -200,9 +202,74 @@ for (const source of ['compact', 'fork'] as const) {
 	});
 }
 
-test('the continue words', () => {
-	for (const yes of ['continue', 'C', 'go  on.', ' Continue!\n']) assert.equal(isContinueWord(yes), true, yes);
-	for (const no of ['continue with the login page', 'cont', 'go', '']) assert.equal(isContinueWord(no), false, no);
+test('the continue words, and the long form a Reset types', () => {
+	for (const yes of ['continue', 'C', 'go  on.', ' Continue!\n', 'continue: Task t (kalfa)', continuePrompt('feat-x', '/home/o/kalfa')]) assert.equal(isContinueWord(yes), true, yes);
+	for (const no of ['continue with the login page', 'cont', 'go', '', 'continue:', 'c: x']) assert.equal(isContinueWord(no), false, no);
+	assert.equal(continuePrompt('feat-x', '/home/o/kalfa'), 'continue: Task feat-x (kalfa)');
+	assert.equal(continuePrompt('', '/home/o/kalfa'), 'continue', 'no Task: the plain word');
+});
+
+/** The environment of a booster session, with a HOME of its own. */
+const booster = (id: string, home = tempDir()) => ({ HOME: home, BOOSTER_SESSION_ID: id, BOOSTER_SOCKET: '/run/booster.sock' });
+const hostOf = (id: string) => ({ host: 'booster' as const, id });
+
+test('the Task commands write the line of work of a host session; outside a host they write none', async () => {
+	const root = repo();
+	const env = booster('b1');
+	const line = () => {
+		const { task: id, repo: where } = readLine(env, hostOf('b1')) ?? {};
+		return { id, where };
+	};
+	await task.run(['start', '--done-when', 'it works', 'Build'], captureIo(root, env));
+	assert.deepEqual(line(), { id: 'feat-monitoring', where: root });
+	await task.run(['start', '--done-when', 'it works', 'Other', '--task', 'other'], captureIo(root, env));
+	await section.run(['close', 'one', '--task', 'feat-monitoring'], captureIo(root, env, '**Done:** x\n'));
+	assert.deepEqual(line(), { id: 'feat-monitoring', where: root }, 'the last Task the session wrote to');
+	await task.run(['close', '--task', 'other'], captureIo(root, env, '**Done when:** holds — shown\n'));
+	assert.deepEqual(line(), { id: 'other', where: root }, 'a close too');
+	const outside = { HOME: tempDir() };
+	await task.run(['start', '--done-when', 'it works', 'Third', '--task', 'third'], captureIo(root, outside));
+	assert.deepEqual(recentLines(outside, 5), []);
+});
+
+test('after /clear a host session goes on with its own line of work: a closed Task in another repository', async () => {
+	const env = booster('b1');
+	const other = repo();
+	await task.run(['start', '--done-when', 'it works', 'Build the monitoring'], captureIo(other, env));
+	await task.run(['close'], captureIo(other, env, '**Done:** built.\n**Done when:** holds — it renders\n**Next:** Slice 2: the alerts.\n'));
+	// The session's folder is another repository, whose branch has no Task.
+	const here = repo();
+	const context = { project: { root: here, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
+	const start = await dispatch({ harness: 'fake', cwd: here, name: 'session.start', source: 'clear', sessionId: 's2' }, modules, context);
+	assert.match(start.notice.join('\n'), new RegExp(`^kalfa: Task feat-monitoring: Build the monitoring\\n[\\s\\S]*  Next: Slice 2: the alerts\\.\\n  Repository: ${other}\\nType "continue" to load its Handoff`));
+	assert.match(start.context.join('\n'), /^Task feat-monitoring is the line of work of this session, closed in \//);
+	const first = await dispatch({ harness: 'fake', cwd: here, name: 'prompt.submit', prompt: continuePrompt('feat-monitoring', other), sessionId: 's2' }, modules, context);
+	assert.match(first.context.join('\n'), new RegExp(`^The Operator continues after Task feat-monitoring, which is closed\\. Its repository is ${other}, not this session's folder[\\s\\S]*Go on with the work its Next names[\\s\\S]*\\nNext: Slice 2: the alerts\\.$`));
+	assert.deepEqual(first.notice, ['kalfa: Handoff of Task feat-monitoring loaded']);
+});
+
+test('"continue" in a host session with no line of its own lists the lines of the other sessions, and with none says so', async () => {
+	const { root } = await openTask();
+	const home = tempDir();
+	const env = booster('b3', home);
+	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
+	const firstPrompt = async (sessionId: string) => {
+		const start = await dispatch({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup', sessionId }, modules, context);
+		assert.deepEqual(start.notice.filter((n) => n.includes('continue"')).length, 1, 'only the open Tasks line names it');
+		return (await dispatch({ harness: 'fake', cwd: root, name: 'prompt.submit', prompt: 'continue', sessionId }, modules, context)).context.join('\n');
+	};
+	assert.match(await firstPrompt('s1'), /no session on this machine has a line of work\. Do not guess it, and do not read old transcripts/);
+
+	writeLine(env, hostOf('b1'), { task: 'feat-monitoring', repo: root }, Date.now() - 2 * 3_600_000);
+	writeLine(env, hostOf('b2'), { task: 'gone', repo: root }, Date.now());
+	const listed = await firstPrompt('s2');
+	assert.match(listed, /^The Operator typed "continue" in a session with no line of work of its own[\s\S]*ask which one to continue/);
+	assert.match(listed, /\n- [^:]+: Task feat-monitoring \(open\), written 2 hours ago by session booster-b1; Next: render it\.$/);
+	assert.doesNotMatch(listed, /gone/, 'a line whose record is gone is left out');
+
+	// Its own line, once it has one: the Handoff, after a start too.
+	writeLine(env, hostOf('b3'), { task: 'feat-monitoring', repo: root });
+	assert.match(await firstPrompt('s3'), /^The Operator continues Task feat-monitoring\. Continue the Task from its record/);
 });
 
 test('before a compaction the summary is told what the Task needs: goal, finish line, Decisions, Next', async () => {
@@ -269,7 +336,7 @@ test('a repository without Plans or Tasks gets no session report', async () => {
 	assert.equal(await coreModule.handlers['session.start']!({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup' }, context), undefined);
 });
 
-test('section close hands the handlers the session the harness names, and --switch or --go-on; --keep still parses', async () => {
+test('section close hands the handlers the session the harness names, --switch (or its older name --go-on) and --wait; --keep still parses', async () => {
 	const seen: unknown[] = [];
 	const spy = { name: 'docs', handlers: { 'section.close': (event: unknown) => void seen.push(event) } };
 	const withSession = new Map([['fake', { ...fakeAdapter, currentSession: (env: NodeJS.ProcessEnv) => env.FAKE_SESSION }]]);
@@ -279,13 +346,17 @@ test('section close hands the handlers the session the harness names, and --swit
 	const io = () => captureIo(root, { ...inHarness, FAKE_SESSION: 's9' }, '**Done:** x\n');
 	await close.run(['close', 'one', '--switch'], io());
 	await close.run(['close', 'two', '--go-on'], io());
-	await close.run(['close', 'three', '--keep'], io());
-	await close.run(['close', 'four'], io());
+	await close.run(['close', 'three', '--switch', '--wait'], io());
+	await close.run(['close', 'four', '--keep'], io());
+	await close.run(['close', 'five'], io());
 	const fields = (e: unknown) => {
-		const { sessionId, switch: workSwitch, goOn } = e as { sessionId?: string; switch?: boolean; goOn?: boolean };
-		return [sessionId, workSwitch, goOn];
+		const { sessionId, switch: workSwitch, wait } = e as { sessionId?: string; switch?: boolean; wait?: boolean };
+		return [sessionId, workSwitch, wait];
 	};
-	assert.deepEqual(seen.map(fields), [['s9', true, undefined], ['s9', undefined, true], ['s9', undefined, undefined], ['s9', undefined, undefined]]);
-	await assert.rejects(close.run(['close', 'five', '--keep', '--switch'], io()), /--keep cannot go with --switch/);
+	assert.deepEqual(seen.map(fields), [['s9', true, undefined], ['s9', true, undefined], ['s9', true, true], ['s9', undefined, undefined], ['s9', undefined, undefined]]);
+	await assert.rejects(close.run(['close', 'x', '--keep', '--switch'], io()), /--keep cannot go with --switch/);
+	await assert.rejects(close.run(['close', 'x', '--wait'], io()), /--wait goes with --switch/);
+	await assert.rejects(close.run(['close', 'x', '--go-on', '--wait'], io()), /--wait cannot go with --go-on/);
+	assert.equal(seen.length, 5, 'a refused close raises nothing');
 	await assert.rejects(close.run(['close', 'six', '--no-reset', '4'], captureIo(root, inHarness, '**Done:** x\n')), /Unknown option '--no-reset'/);
 });

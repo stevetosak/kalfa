@@ -13,8 +13,8 @@ export const REPEAT_EVERY = 50_000;
 /** Below this, writing the whole context again costs less than a guard is worth; the shim leaves Node asleep. */
 export const GUARD_FROM = 100_000;
 /**
- * Auto mode: from this context a logical point (a Section close with --switch
- * or --go-on, a Task close, `kalfa meter reset`) resets the session. A Reset
+ * Auto mode: from this context a logical point (a Section close with
+ * --switch, a Task close, `kalfa meter reset`) resets the session. A Reset
  * writes a fresh start of about 57k tokens, so below this it saves almost
  * nothing. A first value, tuned from resets.jsonl.
  */

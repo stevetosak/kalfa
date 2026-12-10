@@ -3,7 +3,7 @@
 // it runs anywhere, with or without the Module on in a repository.
 // `kalfa meter auto [off]`: the agent turns Auto mode on for its own session,
 // only when the Operator asks for an autonomous run. `kalfa meter reset
-// [--go-on]`: the agent asks for a Reset at a logical point that is no
+// [--wait]`: the agent asks for a Reset at a logical point that is no
 // Section or Task close. `kalfa meter reset-wait` is the detached waiter that
 // a logical point starts (reset.ts).
 import type { Adapter } from '../../src/adapters/adapter.ts';
@@ -37,7 +37,7 @@ function sources(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): Command {
 	return {
 		summary: 'meter Module: where the usage went (API-equivalent dollars), from the sessions on this machine',
-		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset [--go-on]   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close)',
+		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset [--wait]   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close; it goes on by itself, or with --wait waits for the Operator)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			if (sub === 'auto') return auto(adapters, rest, io);
@@ -75,7 +75,7 @@ function auto(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io): n
 	if (arg !== 'off' && !hostOf(io.env)) throw new KalfaError('kalfa meter auto: a session host (booster or Herdr) types the Reset of Auto mode, and no host runs this session');
 	const dir = stateDir(io.env);
 	writeState(dir, session, { ...readState(dir, session), auto: arg !== 'off' });
-	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa section close --go-on` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
+	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa section close --switch` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
 	return 0;
 }
 
@@ -95,9 +95,11 @@ const REFUSED = {
 	pending: 'a Reset of this session already waits for the turn to end',
 } as const;
 
-/** `kalfa meter reset [--go-on]`: the agent's Reset at a logical point that is no Section or Task close. */
+/** `kalfa meter reset [--wait]`: the agent's Reset at a logical point that is no Section or Task close. */
 function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, now: () => number): number {
-	const { values } = parseCommandArgs(args, { 'go-on': { type: 'boolean' } });
+	// --go-on was the autonomous run's switch before every Reset went on by itself (2026-12-10); it still parses.
+	const { values } = parseCommandArgs(args, { wait: { type: 'boolean' }, 'go-on': { type: 'boolean' } });
+	if (values.wait && values['go-on']) throw new UsageError('--wait cannot go with --go-on');
 	const adapter = [...adapters.values()].find((a) => a.detect(io.env));
 	const sessionId = adapter?.currentSession?.(io.env);
 	const project = loadProject(io.cwd);
@@ -114,11 +116,11 @@ function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, n
 			cwd: io.cwd,
 			task: record?.id ?? '',
 			trigger: 'command',
-			goOn: !!values['go-on'],
+			goOn: !values.wait,
 		},
 		{ spawn: spawnWaiter, now },
 	);
 	if (refused) throw new KalfaError(`kalfa meter reset: no Reset: ${REFUSED[refused]}`);
-	io.out(values['go-on'] ? 'This session resets when your turn ends: /clear, then "continue". End your turn now.' : "This session resets (/clear) when your turn ends; the Operator's next prompt loads the Task's Handoff.");
+	io.out(values.wait ? "This session resets (/clear) when your turn ends and waits; the Operator's next prompt loads the Task's Handoff." : 'This session resets when your turn ends: /clear, then "continue". End your turn now.');
 	return 0;
 }

@@ -5,16 +5,22 @@
 // The point starts a detached waiter (`kalfa meter reset-wait`), because the
 // session cannot clear itself while its turn runs: the waiter waits for the
 // turn to end, leaves the Handoff marker for the new session, types /clear,
-// waits for a new agent session id (the proof that it cleared), carries the
-// meter state to it, and in an autonomous run types "continue". Otherwise the
-// session waits for the Operator, whose first prompt brings the Task's
-// Handoff (handlers.ts). Each Reset, keep and failure goes to resets.jsonl
-// with the facts known then; the usage report measures its cost and saving
-// from the transcripts later.
+// waits for a new agent session id (the proof that it cleared) and carries
+// the meter state to it. When the work goes on by itself (the default since
+// 2026-12-10: the Operator found the cleared, waiting sessions a stop), it
+// waits until the new session's start has taken the marker, so the session's
+// wakes are written, and types the continue word that names the Task; the
+// Core loads the Handoff from the session's line of work. A point marked
+// --wait types nothing: the new session's notice shows the Next, and the
+// Operator's answer brings the Handoff (handlers.ts). Each Reset, keep and
+// failure goes to resets.jsonl with the facts known then; the usage report
+// measures its cost and saving from the transcripts later.
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { continuePrompt } from '../../src/core/continue-word.ts';
+import { hostTag } from '../../src/core/host-session.ts';
 import { errorText } from '../herdr/launcher.ts';
 import { type HostDriver, type HostName } from './host.ts';
 import { readState, writeState } from './state.ts';
@@ -39,7 +45,7 @@ export const resetJobSchema = z.strictObject({
 	model: z.string(),
 	context: z.number(),
 	trigger: z.enum(RESET_TRIGGERS),
-	/** An autonomous run: "continue" follows the /clear; otherwise the session waits for the Operator. */
+	/** The session goes on by itself: the continue word follows the /clear; otherwise it waits for the Operator. */
 	goOn: z.boolean(),
 });
 
@@ -96,14 +102,15 @@ export function readResets(dir: string): ResetEntry[] {
 	});
 }
 
-const tag = (host: HostName, id: string) => `${host}-${id.replace(/[^\w-]/g, '_')}`;
+const tag = (host: HostName, id: string) => hostTag({ host, id });
 const pendingPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.pending`);
 const handoffPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.handoff`);
 
-/** What the new session's first prompt loads: the Task's Handoff. */
+/** What the new session's first prompt loads: the Task's Handoff; `goOn`: the waiter types the continue word. */
 export interface HandoffMark {
 	task: string;
 	repo: string;
+	goOn?: boolean;
 }
 
 /** The waiter leaves it before /clear; the new session's start takes it (once, and only within the turn wait). */
@@ -112,7 +119,7 @@ export function takeHandoff(dir: string, host: HostName, id: string, now: number
 	try {
 		const fresh = now - statSync(path).mtimeMs < CLEAR_WAIT_MS;
 		const mark = JSON.parse(readFileSync(path, 'utf8')) as HandoffMark;
-		return fresh && typeof mark.task === 'string' && typeof mark.repo === 'string' ? mark : undefined;
+		return fresh && typeof mark.task === 'string' && typeof mark.repo === 'string' ? { task: mark.task, repo: mark.repo, ...(mark.goOn && { goOn: true }) } : undefined;
 	} catch {
 		return undefined;
 	} finally {
@@ -172,28 +179,39 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 		}
 		if (driver.agentSession(job.id) !== job.session) return fail('the session runs another conversation now; nothing typed');
 		mkdirSync(dir, { recursive: true });
-		writeFileSync(handoffPath(dir, job.host, job.id), JSON.stringify({ task: job.task, repo: job.repo } satisfies HandoffMark));
+		const mark = handoffPath(dir, job.host, job.id);
+		writeFileSync(mark, JSON.stringify({ task: job.task, repo: job.repo, ...(job.goOn && { goOn: true }) } satisfies HandoffMark));
 		driver.prompt(job.id, '/clear');
-		const until = deps.now() + CLEAR_WAIT_MS;
-		let next = driver.agentSession(job.id);
-		while (next === job.session && deps.now() < until) {
-			deps.sleep(POLL_MS);
-			next = driver.agentSession(job.id);
-		}
-		if (!next || next === job.session) {
-			rmSync(handoffPath(dir, job.host, job.id), { force: true });
+		const next = waitFor(() => driver.agentSession(job.id), (id) => !!id && id !== job.session);
+		if (!next) {
+			rmSync(mark, { force: true });
 			return fail('/clear showed no new session id');
 		}
 		const { level: _, ...carried } = readState(dir, job.session);
 		writeState(dir, next, { ...carried, level: 0 });
-		if (job.goOn) {
-			try {
-				driver.prompt(job.id, 'continue');
-			} catch (error) {
-				return { ...fail(`cleared, but "continue" was not sent: ${errorText(error)}`), to: next };
-			}
+		if (!job.goOn) return { ...base, kind: 'reset', to: next };
+		// Typed before the new session's start has run, the prompt would find no wake and load no Handoff.
+		if (!waitFor(() => !existsSync(mark), (taken) => taken)) {
+			rmSync(mark, { force: true });
+			return { ...fail('the new session did not take the Handoff marker; nothing typed, so it waits for the Operator'), to: next };
+		}
+		const prompt = continuePrompt(job.task, job.repo);
+		try {
+			driver.prompt(job.id, prompt);
+		} catch (error) {
+			return { ...fail(`cleared, but "${prompt}" was not sent: ${errorText(error)}`), to: next };
 		}
 		return { ...base, kind: 'reset', to: next };
+	}
+
+	/** Polls `read` until `done` holds or CLEAR_WAIT_MS pass; the last value read when it holds, else undefined. */
+	function waitFor<T>(read: () => T, done: (value: T) => boolean): T | undefined {
+		const until = deps.now() + CLEAR_WAIT_MS;
+		for (let value = read(); ; value = read()) {
+			if (done(value)) return value;
+			if (deps.now() >= until) return undefined;
+			deps.sleep(POLL_MS);
+		}
 	}
 }
 

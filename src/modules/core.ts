@@ -1,9 +1,13 @@
 // The Core's own handlers: the session report (open Plans; open Tasks, or the
-// branch's Task after /clear, /compact or a fork), the continue word and the
-// task-list mapping. After /clear the Operator sees the Task's brief, and the
-// Handoff loads only when the first prompt is a continue word: any other
-// prompt starts a new task without it. After /compact or a fork the session
-// goes on with the Task, so the Handoff loads at once.
+// Task the session goes on with after /clear, /compact or a fork), the
+// continue word and the task-list mapping. After /clear the Operator sees the
+// brief of the session's line of work (line-of-work.ts: the Task this host
+// session worked on last, in any repository, open or closed), else of the
+// branch's open Task, and the Handoff loads only when the first prompt is a
+// continue word: any other prompt starts a new task without it. A continue
+// word in a host session with no line of its own lists the lines of all
+// sessions, and the agent asks: it never guesses. After /compact or a fork
+// the session goes on with the branch's Task, so the Handoff loads at once.
 // Before a compaction (the Operator's /compact, or the harness's own near the
 // limit or after idle time) the summary is told what the branch's Task needs;
 // after it, the summary is kept as the Task's Checkpoint.
@@ -18,6 +22,7 @@
 // lines: the memory Module loads the Root Hub, and the report keeps room for
 // it (ADR 0003).
 import { statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { currentBranch } from '../core/git.ts';
@@ -26,7 +31,9 @@ import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
 import { readUsage } from '../core/memory/usage.ts';
 import { type RuleLayouts, sessionRules } from '../core/rules/session.ts';
-import { lastActivity, idleDays, markSession, recapTask, recapView } from '../core/recap.ts';
+import { hostSessionOf } from '../core/host-session.ts';
+import { type LineOfWork, readLine, recentLines } from '../core/line-of-work.ts';
+import { ago, lastActivity, idleDays, markSession, recapTask, recapView } from '../core/recap.ts';
 import { type MemoryBudgets, memoryBudgets, recapAfterDays, type Settings } from '../core/settings.ts';
 import { isContinueWord } from '../core/continue-word.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../core/events.ts';
@@ -34,7 +41,7 @@ import type { ModuleManifest } from '../core/module-source.ts';
 import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition } from '../core/modules.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
-import { briefView, compactFocus, handoffView, listRecords, nextStep, readRecord, type TaskRecord, taskIdOf } from '../core/task-record.ts';
+import { briefView, compactFocus, handoffView, listRecords, nextLine, nextStep, readRecord, type TaskRecord, taskIdOf } from '../core/task-record.ts';
 
 /** One part of the session report: what the agent reads, and a short summary the Operator sees. */
 interface ReportPart {
@@ -74,25 +81,73 @@ const RELOAD_SOURCES: ReadonlySet<SessionStartSource> = new Set(['compact', 'for
 
 const handoffContext = (record: TaskRecord) => `Continue the Task from its record (kalfa task show --handoff):\n\n${handoffView(record)}`;
 
+/** The lines of work that a continue word in a session with no line of its own lists. */
+const LINES_SHOWN = 5;
+
+/** The wake data of a continue word that lists the lines of work. */
+const LIST_LINES = { list: 'lines' } as const;
+
+/** What a continue word goes on with: a Task Record, the repository it belongs to, and why it is this one. */
+interface Continuation {
+	record: TaskRecord;
+	repo: string;
+	from: 'line' | 'branch';
+}
+
+/** The record a line names; one that is gone or cannot be read counts as none. */
+function lineRecord(line: Pick<LineOfWork, 'task' | 'repo'>): TaskRecord | undefined {
+	try {
+		return readRecord(line.repo, line.task);
+	} catch {
+		return undefined;
+	}
+}
+
+/** The line of work of the host session this runs in, while its Task Record is there. */
+function sessionLine(env: NodeJS.ProcessEnv): Continuation | undefined {
+	const host = hostSessionOf(env);
+	const line = host && readLine(env, host);
+	const record = line && lineRecord(line);
+	return line && record ? { record, repo: line.repo, from: 'line' } : undefined;
+}
+
+/** After /clear: the session's line of work, else the open Task of the branch. */
+function continuation(project: Project, env: NodeJS.ProcessEnv): Continuation | undefined {
+	const line = sessionLine(env);
+	if (line) return line;
+	const own = branchTask(project.root);
+	return own && { record: own, repo: project.root, from: 'branch' };
+}
+
 /** After /clear: the brief for the Operator, a pointer for the agent, and a wake for the first prompt. */
-function clearReport(own: TaskRecord): ReportPart {
+function clearReport({ record, repo, from }: Continuation, root: string): ReportPart {
+	const elsewhere = repo === root ? '' : ` in ${repo}`;
+	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
 	return {
-		wake: { event: 'prompt.submit', data: { task: own.id } },
+		wake: { event: 'prompt.submit', data: { task: record.id, repo } },
 		context: [
-			`Task ${own.id} is open on this branch; the Operator sees its brief.`,
-			`If the first prompt is a continue word, the Task's Handoff comes with it. Any other first prompt is a new task: read the Handoff (kalfa task show --handoff) only when the prompt is about Task ${own.id}.`,
+			`Task ${record.id} is ${what}; the Operator sees its brief.`,
+			`If the first prompt is a continue word, the Task's Handoff comes with it. Any other first prompt is a new task: read the Handoff (kalfa task show --handoff --task ${record.id}${elsewhere}) only when the prompt is about Task ${record.id}.`,
 		].join(' '),
-		notice: `kalfa: ${briefView(own)}\nType "continue" to load its Handoff, or give a new task.`,
+		notice: `kalfa: ${briefView(record)}${elsewhere ? `\n  Repository: ${repo}` : ''}\nType "continue" to load its Handoff, or give a new task.`,
 	};
 }
 
-function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>): ReportPart {
+/** A host session's first prompt when no brief gave a wake: a continue word goes on with its line of work, or lists the lines of all sessions. */
+function lineWake(env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerResult['wake'] {
+	if ((source !== 'startup' && source !== 'clear') || !hostSessionOf(env)) return undefined;
+	const line = sessionLine(env);
+	return { event: 'prompt.submit', data: line ? { task: line.record.id, repo: line.repo } : LIST_LINES };
+}
+
+function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
+	const next = event.source === 'clear' ? continuation(project, env) : undefined;
+	if (next) return clearReport(next, project.root);
 	const open = listRecords(project.root).filter((r) => r.header.status === 'open');
 	if (!open.length) return {};
 
 	const branch = currentBranch(project.root);
 	const own = branch ? open.find((r) => r.id === taskIdOf(branch)) : undefined;
-	if (own && event.source === 'clear') return clearReport(own);
 	if (own && RELOAD_SOURCES.has(event.source)) return { context: handoffContext(own), summary: `Handoff of Task ${own.id} loaded again` };
 
 	// The branch's Task in full; of the others only the most recently written, in one line each.
@@ -198,29 +253,56 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities);
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event) : undefined;
-	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event)] : [];
+	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
 	const used = [rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
 	const parts = recap ? [recap, rules, memory, rest[1]!] : [rules, memory, ...rest];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const summary = parts.map((p) => p.summary).filter(Boolean).join(' · ');
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');
-	const wake = parts.find((p) => p.wake)?.wake;
+	const wake = parts.find((p) => p.wake)?.wake ?? (project && lineWake(env, event.source));
 	if (!context && !notice && !wake) return undefined;
 	return { context: context || undefined, notice: notice || undefined, ...(wake && { wake }) };
 };
 
+/** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
+function continueContext(record: TaskRecord, repo: string, root: string): string {
+	const elsewhere = repo === root ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
+	if (record.header.status === 'open') return `The Operator continues Task ${record.id}.${elsewhere} ${handoffContext(record)}`;
+	return [
+		`The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
+		'Go on with the work its Next names; when that is new work, start its Task (kalfa task start). When the Next waits for the Operator (a question, a yes, a test), tell the Operator in a few lines what waits, and end your turn.',
+		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`,
+	].join(' ');
+}
+
+/** A continue word with no line of work to go on with: the lines of all sessions, for the Operator to choose. */
+function linesContext(env: NodeJS.ProcessEnv, now = new Date()): string {
+	const shown = recentLines(env, LINES_SHOWN).flatMap((line) => {
+		const record = lineRecord(line);
+		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${nextLine(record) ?? 'not recorded'}`] : [];
+	});
+	const guess = 'Do not guess it, and do not read old transcripts to find it.';
+	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. ${guess} Ask the Operator what to continue; kalfa task list shows this repository's Tasks.`;
+	return [
+		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). ${guess} Show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository):`,
+		...shown,
+	].join('\n');
+}
+
 /**
- * The first prompt after /clear (the wake from clearReport): a continue word
- * loads the Handoff of the Task; any other prompt only uses up the wake.
+ * The first prompt of a session that asked for a wake (after /clear, or a host
+ * session's start): a continue word loads the Handoff of the Task the wake
+ * names, or the lines of work to choose from; any other prompt only uses up
+ * the wake.
  */
-const continueWord: Handler = (event, { project, wake }) => {
-	if (event.name !== 'prompt.submit' || event.subagent || !project) return undefined;
-	const task = wake?.task;
-	if (!task || !isContinueWord(event.prompt)) return undefined;
-	const record = readRecord(project.root, task);
-	if (record?.header.status !== 'open') return undefined;
-	return { context: `The Operator continues Task ${task}. ${handoffContext(record)}`, notice: `kalfa: Handoff of Task ${task} loaded` };
+const continueWord: Handler = (event, { project, wake, env }) => {
+	if (event.name !== 'prompt.submit' || event.subagent || !project || !wake || !isContinueWord(event.prompt)) return undefined;
+	// A wake from before the lines of work (2026-12-10) names only a Task of this repository.
+	const repo = wake.repo ?? project.root;
+	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
+	if (!record) return { context: linesContext(env) };
+	return { context: continueContext(record, repo, project.root), notice: `kalfa: Handoff of Task ${record.id} loaded` };
 };
 
 /** The open Task of the branch checked out at `root`. */
