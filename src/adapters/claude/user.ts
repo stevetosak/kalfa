@@ -60,6 +60,13 @@ function setHooks(data: Data, command: ((event: CoreEventName) => string) | unde
 	return isDeepStrictEqual(result, data) ? data : result;
 }
 
+function hookPrograms(data: Data): string[] {
+	const groups = isObject(data.hooks) ? Object.values(data.hooks).flatMap((list) => (Array.isArray(list) ? list : [])) : [];
+	const commands = groups.flatMap((group) => (isObject(group) && Array.isArray(group.hooks) ? group.hooks : [])).map((hook) => (isObject(hook) ? hook.command : undefined));
+	const programs = commands.flatMap((command) => (typeof command === 'string' && runs(command, SHIM) ? [splitFirstWord(command)!.first] : []));
+	return [...new Set(programs)];
+}
+
 /** Why the status tap cannot run `command` as its arguments, or `undefined` when it can. */
 function unwrappable(command: string): string | undefined {
 	const tokens = parse(command);
@@ -97,6 +104,7 @@ export const claudeUser: UserFiles = {
 	settings: '.claude/settings.json',
 	rules: claudeRules,
 	hooks: setHooks,
+	hookPrograms,
 	statusLine: setStatusLine,
 	approvals: claudeApprovals,
 	// Claude Code sets `env` for the session and every command the agent runs.

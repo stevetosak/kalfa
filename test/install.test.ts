@@ -173,6 +173,18 @@ test('the Claude user layout knows a quoted shim and a quoted tap as kalfa\'s', 
 	assert.equal(claudeUser.hooks(same, undefined), same, 'unchanged data is the same object');
 });
 
+test("the Claude user layout names the programs of kalfa's hooks once each, quoted or not, and no other tool's", () => {
+	const hook = (command: string) => ({ type: 'command', command });
+	const data = {
+		hooks: {
+			Stop: [{ hooks: [hook('"/a b/kalfa-hook" claude task.close'), hook('/other/tool.sh')] }],
+			SessionStart: [{ hooks: [hook('"/a b/kalfa-hook" claude session.start')] }, { hooks: [hook('/c/dist/kalfa-hook claude session.start')] }],
+		},
+	};
+	assert.deepEqual(claudeUser.hookPrograms(data), ['/a b/kalfa-hook', '/c/dist/kalfa-hook']);
+	assert.deepEqual(claudeUser.hookPrograms({ model: 'x' }), []);
+});
+
 test("a machine step's entries go into the agent's environment beside the Operator's; a Module switched off or uninstall puts back what was there", async () => {
 	const step = {
 		install: () => [],

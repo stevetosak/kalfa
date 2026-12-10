@@ -189,7 +189,8 @@ function applySettings(data: Data, settings: readonly SettingWant[], owned: Harn
 	return { data, owned: Object.keys(after).length ? after : undefined };
 }
 
-function readSettings(path: string): Record<string, unknown> | undefined {
+/** A harness's user settings file as an object; `undefined` when it is not there; a KalfaError when it is not a JSON object. */
+export function readSettings(path: string): Record<string, unknown> | undefined {
 	if (!existsSync(path)) return undefined;
 	let data: unknown;
 	try {
