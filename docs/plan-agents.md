@@ -10,7 +10,7 @@ ADR 0005 replaces the brief that the Operator carries from one project's
 session to another with Agents that own repositories and answer each other's
 requests. The Plan builds it in kalfa first (who owns what, what a session
 loads, the request threads), then the main and worker sessions on top, while
-booster learns Agents from a brief. The Work Agent's store comes last among
+booster, which the Kalfa Agent also owns, learns Agents beside them. The Work Agent's store comes last among
 the parts, because its value is the practices moved into it, and those need
 the context loading of part 1.
 
@@ -73,12 +73,15 @@ Task close nudges the main session, which answers the thread.
 **Done when:** booster starts a session with an Agent's name and role, keeps
 each Agent's main session live (started in the store, resumed when the core
 starts, started again when it exits), lists the name and role in
-`list -json`, starts a session for an Agent from its command line, and shows
-each Agent with its sessions, its open threads and a mark when it waits for
-the Operator.
+`list -json`, starts a session for an Agent from its command line, delivers a
+prompt to an idle session as its next turn and to a busy one once it is idle,
+and shows each Agent with its sessions, its open threads and a mark when it
+waits for the Operator; booster's tests pass, and it is merged and installed.
 
-- [ ] The brief to booster (`docs/briefs/2026-12-booster-agents.md`), handed to booster.
-- [ ] booster's change merged and installed; `kalfa doctor` finds the commands it needs.
+- [ ] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT` and a role variable); `list -json` shows them under a new field name, since `agent` already holds the agent program's session id. Needed first, by part 2's nudge.
+- [ ] Delivery: `booster prompt` reaches an idle session as its next turn and waits for a busy one (`booster wait` exists); kalfa finds an Agent's main session through `list -json` and starts one through `booster new`.
+- [ ] Main sessions that stay live: one per Agent from `kalfa agent list --json`, started in its store, resumed when the core starts, started again when it exits.
+- [ ] The view: each Agent with its sessions (main first), its open threads from `kalfa request list --json` with their status, a mark when a session waits for the Operator (a permission prompt, or a turn that ended with a question to the Operator); it runs `kalfa request nudge` when it refreshes.
 
 ## 5. The Work Agent's store
 
@@ -98,6 +101,3 @@ Personal layer and the app layers; a session in alarmi-mk loads them.
 - [ ] The Personal rule work-goes-to-its-owner-project becomes the Agent rule (an Agent changes only what it owns; a change elsewhere or a decision that needs another Agent's context is a request); the map of projects points to the registry for ownership.
 - [ ] The three main sessions live in booster.
 - [ ] One live request from a Work session in alarmi-mk to the Infra Agent, as the Done when line says.
-
-Open: the owner of booster, symbiosis and pult, decided before part 1's
-registry is written.

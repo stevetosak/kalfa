@@ -30,15 +30,17 @@ home. The owned repositories are where it works; the live systems it owns
 | Agent | Store | Owns |
 |---|---|---|
 | Infra | cloud-infra | cloud-infra and its worktrees; the cluster, DNS, Secrets, mail |
-| Kalfa | kalfa | kalfa |
-| Work | its own repository | every app repository, existing and new |
+| Kalfa | kalfa | kalfa, booster, symbiosis |
+| Work | its own repository | every app repository, existing and new, and pult |
 
 An Agent's main repository is its store; only an Agent without one gets a
 separate store. The Work Agent is that case: it is the general full-stack
 developer of every app, so its store holds what the apps share, and the
 practices the Operator prefers are learned once and kept alike across apps
-instead of being given at the start of each. Which Agent owns booster,
-symbiosis and pult is open. Each repository in booster's Project list has
+instead of being given at the start of each. The Kalfa Agent owns the agent
+tools: kalfa and booster change together (the Reset needed a new booster
+command), so that work stays in one context; pult is app work and goes to the
+Work Agent. Each repository in booster's Project list has
 exactly one owner; a new repository goes to the Work Agent unless the Operator
 names another; a folder outside the list is free to any Agent. One Agent per
 repository was rejected because the Work Agent's value is the consistency
@@ -118,5 +120,5 @@ The map of projects in the Personal layer stops holding ownership; the
 registry does. kalfa's session start, `kalfa build` and the Cleanup learn the
 Agent of a session. booster learns Agents: it keeps their main sessions live,
 starts worker sessions for them, delivers the nudges and shows each Agent with
-its sessions and threads. The parts of this that are booster's go to booster as
-a brief.
+its sessions and threads. The Kalfa Agent owns booster, so these are steps of
+the same Plan rather than a brief.
