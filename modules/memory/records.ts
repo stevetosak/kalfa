@@ -10,7 +10,7 @@ import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type Layer, type LayerName, memoryHome, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
+import { type Layer, type LayerChoice, memoryHome, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
 import {
 	checkHeader,
 	isNewRecordType,
@@ -30,14 +30,14 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 
 const layerOption = { layer: { type: 'string' } } as const;
 
-function findRecord(io: Io, id: string, name: LayerName | undefined): { layer: Layer; record: MemoryRecord; records: MemoryRecord[] } {
+function findRecord(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; record: MemoryRecord; records: MemoryRecord[] } {
 	const found = layersFor(io, name).flatMap((layer) => {
 		const records = readLayer(layer);
 		const record = records.find((r) => r.id === id);
 		return record ? [{ layer, record, records }] : [];
 	});
 	if (!found.length) throw new KalfaError(`no Memory record '${id}'${name ? ` in the ${name} layer` : ''} (kalfa memory list)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project`);
+	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
 	return found[0]!;
 }
 
@@ -118,7 +118,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		if (values.proposed) throw new UsageError('--proposed is gone (ADR 0003): the agent writes what it finds as an active record, and the Operator does not review it');
 		const type = recordType(values.type);
 		const name = layerName(values.layer);
-		if (!name) throw new UsageError('give --layer personal or --layer project');
+		if (!name) throw new UsageError('give --layer personal, project or agent');
 		const record = addRecord(io, layerFor(io, name), { type, summary: values.summary, source: values.source, id: values.id, body: await io.stdin() });
 		io.out(`Added ${type} ${record.id} in the ${record.layer.label} layer: ${record.path}`);
 		return 0;
@@ -261,11 +261,11 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 
 /** The usage lines of the record subcommands. */
 export const RECORD_USAGE = [
-	'kalfa memory add --type fact|decision|open|hub --layer personal|project --summary "<one line>" [--source <link>] [--id <id>]   (body on stdin, optional; a rule: kalfa rule add)',
+	'kalfa memory add --type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>]   (body on stdin, optional; a rule: kalfa rule add)',
 	'kalfa memory supersede <id> --summary "<one line>" [--layer …] [--id <id>]   (body on stdin, optional)',
 	'kalfa memory confirm <id> "<how you checked it>" [--layer …]',
 	'kalfa memory close <id> "<why it is done>" [--layer …]   (it leaves the session start; search keeps it)',
 	'kalfa memory activate [<id>…] [--layer …]   (the proposed records of the old review become active; no id: all of them)',
 	'kalfa memory show <id> [--layer …] [--depth 0|1|2]   (with the summary line of each linked record, to depth 1 when not given)',
-	'kalfa memory list [--layer personal|project] [--status active|proposed|superseded|closed|all]',
+	'kalfa memory list [--layer personal|project|agent] [--status active|proposed|superseded|closed|all]',
 ];

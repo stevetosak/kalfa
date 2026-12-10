@@ -5,7 +5,8 @@
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { requireModule, requireProject } from '../../src/cli/project.ts';
-import { memoryHome, sessionLayers } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/home.ts';
+import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { loadProject, type Project } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
@@ -24,7 +25,7 @@ const DEFAULT_LIMIT = 10;
  * hits nobody asked for, so they are not a use.
  */
 function markHitsUsed(hits: readonly Hit[], project: Project | undefined, env: NodeJS.ProcessEnv): void {
-	for (const layer of sessionLayers(memoryHome(env), project)) {
+	for (const layer of sessionLayers(env, project)) {
 		const ids = hits.flatMap((hit) => (hit.record?.layer === layer.label ? [hit.record.id] : []));
 		markUsed(layer, ids, env);
 	}

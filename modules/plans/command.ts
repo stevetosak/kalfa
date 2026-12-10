@@ -29,7 +29,7 @@ function uniqueId(items: readonly DeferredItem[], wanted: string): string {
 function findItem(io: Io, id: string, layer: string | undefined): { layer: Layer; item: DeferredItem } {
 	const found = layersFor(io, layerName(layer)).flatMap((l) => scanDeferred(l).items.flatMap((item) => (item.id === id ? [{ layer: l, item }] : [])));
 	if (!found.length) throw new KalfaError(`no deferred item '${id}'${layer ? ` in the ${layer} layer` : ''} (kalfa defer list --all)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project`);
+	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
 	return found[0]!;
 }
 
@@ -131,7 +131,7 @@ export function deferCommand(): Command {
 	return {
 		summary: 'plans Module: the deferred list, work the Operator has not taken on (private, in the Memory home)',
 		usage: [
-			'kalfa defer add --layer project|personal --summary "<what>" [--when "<what brings it back>"] [--id <id>]   (body on stdin: why, and the source)',
+			'kalfa defer add --layer project|personal|agent --summary "<what>" [--when "<what brings it back>"] [--id <id>]   (body on stdin: why, and the source)',
 			'       kalfa defer list [--layer …] [--all] [--json]',
 			'       kalfa defer show <id> [--layer …] [--json]',
 			'       kalfa defer take <id> ["<the Plan or Task it became>"] [--layer …]',

@@ -4,6 +4,7 @@ import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
 import { machineSteps, moduleCommands, modules, withFolderModules } from '../modules/index.ts';
+import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
 import { initCommand } from './commands/init.ts';
@@ -34,6 +35,7 @@ const commands: Record<string, Command> = {
 	section: sectionCommand(adapters, registry),
 	plan: planCommand,
 	recap: recapCommand,
+	agent: agentCommand,
 	rule: ruleCommand(adapters, moduleDirs),
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
 };

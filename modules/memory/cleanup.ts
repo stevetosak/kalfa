@@ -4,7 +4,8 @@
 // that write them, the upkeep of a layer over its budget, and the command that
 // marks the record reconciled. A closed record that missed its Cleanup is
 // taken in at the next Task close, a few at each close, the oldest first.
-import { memoryHome, scanLayer, sessionLayers } from '../../src/core/memory/home.ts';
+import { scanLayer } from '../../src/core/memory/home.ts';
+import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { budgetProblem } from '../../src/core/memory/standing.ts';
 import type { Project } from '../../src/core/project.ts';
 import { memoryBudgets, type Settings } from '../../src/core/settings.ts';
@@ -58,7 +59,7 @@ export interface Upkeep {
 
 /** The upkeep of every layer a session here sees that is over its budget (ADR 0002, amendment 2026-11-08). */
 export function upkeepHere(project: Project | undefined, coreSettings: Settings, env: NodeJS.ProcessEnv): Upkeep[] {
-	const scans = sessionLayers(memoryHome(env), project).map((layer) => ({ layer, scan: scanLayer(layer) }));
+	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	const duplicates = duplicateFindings({ scans });
 	return scans.flatMap(({ layer, scan }) => {
 		const problem = budgetProblem(layer, scan.records, memoryBudgets(coreSettings));
@@ -96,7 +97,15 @@ function missedSteps(missed: readonly MissedCleanup[]): string[] {
 	];
 }
 
-function findingSteps(source: string, key: string, findings: readonly RememberFinding[], missed: readonly MissedCleanup[]): string[] {
+/** The Task the Cleanup is for; `agent` names the session's Agent when its layer is not this repository's own. */
+export interface CleanupTask {
+	id: string;
+	key: string;
+	agent?: string;
+}
+
+function findingSteps(source: string, { key, agent }: CleanupTask, findings: readonly RememberFinding[], missed: readonly MissedCleanup[]): string[] {
+	const layers = agent ? 'personal|agent|project' : 'personal|project';
 	const steps = [
 		...(findings.length ? ['Findings in its Remember parts:', ...findingLines(findings)] : ['Its Sections have no finding in a Remember part.']),
 		...missedSteps(missed),
@@ -107,7 +116,9 @@ function findingSteps(source: string, key: string, findings: readonly RememberFi
 		'For each finding:',
 		'1. Check it against the later Sections, which may correct it; write what holds at the end.',
 		'2. Search for its subject with `kalfa memory search "<words>"` and read each hit on it with `kalfa memory show <id>`.',
-		`3. Write it, the body on stdin (or </dev/null): a record that says it and still holds → \`kalfa memory confirm <id> "<how this Task showed it>"\`; a record it changes → \`kalfa memory supersede <id> --summary "<one line>"\`; no record → \`kalfa memory add --type fact|decision|open --layer personal|project --summary "<one line>" --source "Task ${source} (${key})"\`; a rule → \`kalfa rule add --layer personal|project --summary "<the rule>"\`.`,
+		`3. Write it, the body on stdin (or </dev/null): a record that says it and still holds → \`kalfa memory confirm <id> "<how this Task showed it>"\`; a record it changes → \`kalfa memory supersede <id> --summary "<one line>"\`; no record → \`kalfa memory add --type fact|decision|open --layer ${layers} --summary "<one line>" --source "Task ${source} (${key})"\`; a rule → \`kalfa rule add --layer ${layers} --summary "<the rule>"\`.${
+			agent ? ` The layer: personal when it holds in every project, agent when it holds for every repository of Agent ${agent} (its Store's layer), project when it is about this repository alone.` : ''
+		}`,
 		'4. Link it: name the related records as [[id]] in its body ([[personal:id]] from a project record; a personal record never links into a project), and add a link to it in the Hub of its subject (supersede the Hub), or in the Root Hub when no Hub fits.',
 	];
 }
@@ -121,11 +132,11 @@ function upkeepSteps(upkeep: readonly Upkeep[]): string[] {
 }
 
 /** What the agent does at Task close: the steps of the Cleanup (with the missed Cleanups it takes in), then the command that marks the record. */
-export function cleanupSteps(task: { id: string; key: string }, findings: readonly RememberFinding[], upkeep: readonly Upkeep[], missed: readonly MissedCleanup[] = []): string {
+export function cleanupSteps(task: CleanupTask, findings: readonly RememberFinding[], upkeep: readonly Upkeep[], missed: readonly MissedCleanup[] = []): string {
 	const source = missed.slice(0, MISSED_PER_CLOSE).some((m) => m.findings.length) ? "<the finding's Task>" : task.id;
 	return [
 		`Cleanup of Task ${task.id} (ADR 0003): take its findings into Long-term memory now, while this session still holds the work. You decide each one; do not ask the Operator.`,
-		...findingSteps(source, task.key, findings, missed),
+		...findingSteps(source, task, findings, missed),
 		...upkeepSteps(upkeep),
 		`Then mark the record: \`kalfa task reconciled --task ${task.id}\`.`,
 	].join('\n');

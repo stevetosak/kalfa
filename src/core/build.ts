@@ -1,5 +1,6 @@
-// `kalfa build`: writes the enabled Modules' files and the project layer's
-// rules (its Rule pack, ADR 0003) into a repository in the form each harness
+// `kalfa build`: writes the enabled Modules' files and the rules of the project
+// layer and of the repository's Agent (their Rule packs, ADR 0003 and ADR 0005)
+// into a repository in the form each harness
 // reads, and nothing else. `.kalfa/build.yaml` records every
 // file and approval entry kalfa wrote, with a hash, so a later build removes
 // what a Module no longer produces and never overwrites or removes a file
@@ -76,35 +77,41 @@ export interface PlannedHarness {
 	approvals: Approvals;
 }
 
-/** Who writes the project layer's rules, in a message about two writers of one file. */
-const PROJECT_LAYER = 'the project layer';
+/** The rules of one layer for one harness, and how a message about two writers of one file names the layer. */
+export interface LayerFiles {
+	owner: string;
+	planned: PlannedRules;
+}
 
 /**
- * What the Modules and the project layer's rules produce for one harness.
- * `skills` gives each Module's skill bundles; a skill-form rule is copied from
- * the Rule pack like a Module's skill.
+ * What the Modules and the layers' rules produce for one harness. `skills`
+ * gives each Module's skill bundles; a skill-form rule is copied from its
+ * Rule pack like a Module's skill.
  */
-export function planHarness(sources: ModuleSource[], project: ProjectFiles, skills: (source: ModuleSource) => SkillBundle[], rules?: PlannedRules): PlannedHarness {
+export function planHarness(sources: ModuleSource[], project: ProjectFiles, skills: (source: ModuleSource) => SkillBundle[], layers: readonly LayerFiles[] = []): PlannedHarness {
 	const files = new Map<string, Buffer>();
 	const owner = new Map<string, string>();
 	const add = (path: string, content: Buffer, module: string) => {
 		const other = owner.get(path);
-		if (other) throw new KalfaError(`the Modules ${other} and ${module} both write ${path}`);
+		if (other) throw new KalfaError(`${other} and ${module} both write ${path}`);
 		owner.set(path, module);
 		files.set(path, content);
 	};
 	for (const source of sources) {
+		const module = `the Module ${source.name}`;
 		for (const skill of skills(source)) {
-			for (const [path, content] of skill.files) add(`${project.skillDir(skill.name)}/${path}`, content, source.name);
+			for (const [path, content] of skill.files) add(`${project.skillDir(skill.name)}/${path}`, content, module);
 		}
 		for (const rule of source.rules) {
 			const { path, text } = project.rule(source.name, rule);
-			add(path, Buffer.from(text), source.name);
+			add(path, Buffer.from(text), module);
 		}
 	}
-	for (const [path, text] of rules?.files ?? []) add(path, Buffer.from(text), PROJECT_LAYER);
-	for (const skill of rules?.skills ?? []) {
-		for (const [path, content] of readTree(skill.source)) add(`${skill.target}/${path}`, content, PROJECT_LAYER);
+	for (const { owner: layer, planned } of layers) {
+		for (const [path, text] of planned.files) add(path, Buffer.from(text), layer);
+		for (const skill of planned.skills) {
+			for (const [path, content] of readTree(skill.source)) add(`${skill.target}/${path}`, content, layer);
+		}
 	}
 	return { files, approvals: planApprovals(sources, project.approvals) };
 }

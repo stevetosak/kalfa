@@ -116,7 +116,7 @@ test('a dry run reports and writes nothing', async () => {
 });
 
 test('two Modules that write the same file, or an unknown Module, are refused', async () => {
-	await assert.rejects(run(repo('[guardrails, clash]')), /the Modules guardrails and clash both write \.claude\/skills\/push-gate\/SKILL\.md/);
+	await assert.rejects(run(repo('[guardrails, clash]')), /the Module guardrails and the Module clash both write \.claude\/skills\/push-gate\/SKILL\.md/);
 	await assert.rejects(run(repo('[nope]')), /unknown Module 'nope'/);
 	const bare = gitRepo({ '.gitignore': '.kalfa/\n' });
 	mkdirSync(join(bare, 'sub'));

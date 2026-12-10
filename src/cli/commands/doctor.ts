@@ -5,16 +5,21 @@
 // Capabilities each harness lacks with what the Core and the Modules do
 // without them, the size of the last session start's context against the
 // harness's cap, each layer's Rule pack against its Instruction files, and
-// whether the build is up to date. A broken part is
+// whether the build is up to date, and the Agents: the registry, each project
+// of booster's Project list with no owner, and this session's Agent (ADR 0005).
+// A broken part is
 // reported and the next part still runs; only a broken project file stops it.
 // `--smoke` runs the clean-state smoke instead (see smoke.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
+import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
+import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { readInstallState } from '../../core/install.ts';
-import { type Layer, memoryHome, scanLayer, sessionLayers } from '../../core/memory/home.ts';
+import { type Layer, memoryHome, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
 import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } from '../../core/module-source.ts';
@@ -156,7 +161,7 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv): string[] {
 	const budgets = memoryBudgets(loadSettings(env));
 	const lines: string[] = [];
-	for (const layer of sessionLayers(memoryHome(env), project)) {
+	for (const layer of sessionLayers(env, project)) {
 		const { rules, problems } = scanPack(layer);
 		const forms = (form: PackRule['form']) => rules.filter((r) => r.form === form).length;
 		lines.push(`${layer.label}: ${rules.length ? `${rules.length} rule(s): ${forms('always')} always, ${forms('path')} by path, ${forms('skill')} skill(s)` : 'no rules'}`);
@@ -171,7 +176,31 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 	return ['', ...lines];
 }
 
-export function doctorCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs, packageRoot: () => string, steps: ReadonlyMap<string, MachineStep> = new Map()): Command {
+/** The registry, its problems, the projects of booster's list that no Agent owns, and this session's Agent. */
+function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
+	const home = memoryHome(env);
+	const agents = readRegistry(home);
+	if (!agents.length) return [`none (no Agents in ${registryPath(home)})`];
+	const lines = [`${agents.length} in ${registryPath(home)}: ${agents.map((a) => a.name).join(', ')}`, ...registryProblems(agents).map((p) => `problem: ${p}`)];
+	const listed = projects();
+	if (!listed) lines.push("booster is not installed: no owner check of its Project list");
+	else {
+		const unowned = listed.map((p) => ({ ...p, key: projectKey(p.dir) })).filter((p) => !ownersOf(agents, p.key).length);
+		lines.push(unowned.length ? `${unowned.length} of booster's ${listed.length} projects have no owner; name one in the registry` : `each of booster's ${listed.length} projects has an owner`);
+		lines.push(...unowned.map((p) => `  no owner: ${p.name} (${p.key})`));
+	}
+	const { agent, notes } = sessionContext(env, project);
+	lines.push(agent ? `this session: ${sessionAgentLine(agent)}` : 'this session: no Agent', ...notes.map((n) => `note: ${n}`));
+	return lines;
+}
+
+export function doctorCommand(
+	adapters: ReadonlyMap<string, Adapter>,
+	moduleDirs: ModuleDirs,
+	packageRoot: () => string,
+	steps: ReadonlyMap<string, MachineStep> = new Map(),
+	projects: () => BoosterProject[] | undefined = boosterProjects,
+): Command {
 	return {
 		summary: 'Report what kalfa sees on this machine and in this repository',
 		usage: 'kalfa doctor [--smoke]   (--smoke: install, use and remove this kalfa in a throw-away HOME and repository)',
@@ -190,6 +219,7 @@ export function doctorCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
+			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));
 				io.out('project: none (not in a git repository)');

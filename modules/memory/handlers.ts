@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../../src/core/events.ts';
 import { currentBranch } from '../../src/core/git.ts';
-import { commitHome, memoryHome, projectKey, projectTasksDir, scanLayer, sessionLayers } from '../../src/core/memory/home.ts';
+import { commitHome, memoryHome, projectKey, projectTasksDir, scanLayer } from '../../src/core/memory/home.ts';
+import { sessionContext, sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { type GateContext, type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import type { Project } from '../../src/core/project.ts';
 import { memoryBudgets, type Settings } from '../../src/core/settings.ts';
@@ -44,7 +45,7 @@ export const sourceScope = (project: Project | undefined, settings: MemorySettin
 
 /** The lint over the layers a session in `project` sees. */
 export function lintHere(project: Project | undefined, coreSettings: Settings, settings: MemorySettings, env: NodeJS.ProcessEnv) {
-	const scans = sessionLayers(memoryHome(env), project).map((layer) => ({ layer, scan: scanLayer(layer) }));
+	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	return lint({ scans, budgets: memoryBudgets(coreSettings), ageLimits: settings['age-limits'], today: today() });
 }
 
@@ -79,7 +80,7 @@ function attempt(name: string, run: () => Part): Part {
 /** Each layer's Root Hub, the Personal one first, cut at its limit; the Core left out these layers' index lines. */
 function rootHubsPart(context: HandlerContext): Part {
 	const limit = memoryBudgets(context.settings).rootHubChars;
-	const hubs = sessionLayers(memoryHome(context.env), context.project).flatMap((layer) => {
+	const hubs = sessionLayers(context.env, context.project).flatMap((layer) => {
 		const hub = rootHubText(layer, scanLayer(layer).records, limit);
 		return hub ? [hub] : [];
 	});
@@ -153,7 +154,7 @@ export const SEARCHABLE_PROMPT = `"prompt"[[:space:]]*:[[:space:]]*"${GAP}*${FIR
 /** The Root Hubs the session start loaded, as `<layer label> <id>`; a hit on one adds nothing. */
 function rootHubKeys(project: Project | undefined, env: NodeJS.ProcessEnv): Set<string> {
 	return new Set(
-		sessionLayers(memoryHome(env), project).flatMap((layer) => {
+		sessionLayers(env, project).flatMap((layer) => {
 			const hub = rootHubOf(scanLayer(layer).records);
 			return hub ? [`${layer.label} ${hub.id}`] : [];
 		}),
@@ -276,7 +277,8 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
 		...windowNotice(project, home, settingsOf(context)['window-days']),
 	].join('\n');
-	return { context: cleanupSteps({ id: record.id, key }, findings, upkeep, missed), notice };
+	const agent = sessionContext(context.env, project).agentLayer?.agent;
+	return { context: cleanupSteps({ id: record.id, key, agent }, findings, upkeep, missed), notice };
 }
 
 /** Moves the records outside the window to the archive; a failure keeps them and is only reported, since the close and its Cleanup matter more. */

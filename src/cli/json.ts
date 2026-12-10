@@ -4,6 +4,7 @@
 // changes its meaning raises it. An absent value has no key. Text output is
 // for people and may change at any time.
 import { statSync } from 'node:fs';
+import type { Agent } from '../core/agents.ts';
 import type { ModuleEntry } from '../core/module-catalog.ts';
 import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
@@ -112,6 +113,19 @@ export interface DeferredDetailJson extends DeferredJson {
 	/** Markdown. */
 	body: string;
 }
+
+/** `kalfa agent list --json`: `{ schema, registry, agents: AgentJson[], problems: string[] }`; `registry` is the file's absolute path. */
+export interface AgentJson {
+	name: string;
+	/** The project key of its Store; absent until the Agent has one. */
+	store?: string;
+	/** Every repository it owns by project key, the Store first. */
+	repositories: string[];
+	/** The live systems it owns. */
+	systems: string[];
+}
+
+export const agentJson = ({ name, store, repositories, systems }: Agent): AgentJson => ({ name, store, repositories, systems });
 
 /** `kalfa module list --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
 export interface ModuleJson {

@@ -135,6 +135,10 @@ _Avoid_: bot, persona, role, subagent (a harness's in-session helper)
 The repository that holds an Agent's context: its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key. An Agent's main repository is its Store; the Work Agent has a separate one.
 _Avoid_: context repo, home (the Memory home is another thing)
 
+**Agent's layer**:
+The Project layer of an Agent's Store, as a session in another of the Agent's repositories sees it: it loads between the Personal layer and the repository's own layer, `--layer agent` writes to it, and `kalfa build` writes its Rule pack into each repository the Agent owns. A finding that holds for every repository of the Agent goes there. In the Store it is the Project layer.
+_Avoid_: Agent layer as a third kind of Memory layer (it is a Project layer)
+
 **Agent registry**:
 The private file in the Memory home that names each Agent, its Store, the repositories it owns and its live systems; each repository has exactly one owner.
 _Avoid_: ownership map, project list (booster's list of repositories)

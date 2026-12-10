@@ -2,13 +2,14 @@
 // in its layer's Rule pack in the Memory home, apart from the Memory records;
 // each write is checked (length, path patterns, layer), committed in the
 // Memory home, and written again as the Instruction files: the Personal
-// layer's in the harnesses' user folders, a project's through `kalfa build` in
-// this repository. `migrate` moves the rule records of every layer into their
+// layer's in the harnesses' user folders, a project's or an Agent's through
+// `kalfa build` in this repository. `migrate` moves the rule records of every layer into their
 // packs once, with their text unchanged.
 import { isDeepStrictEqual } from 'node:util';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
-import { allLayers, type Layer, type LayerName, memoryHome, projectKey, readLayer, recordPath, sessionLayers } from '../../core/memory/home.ts';
+import { allLayers, type Layer, type LayerChoice, memoryHome, projectKey, readLayer, recordPath } from '../../core/memory/home.ts';
+import { sessionLayers } from '../../core/memory/session-layers.ts';
 import { checkHeader, type MemoryRecord, renderMemoryRecord, ruleText, slugOf } from '../../core/memory/record.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadProject } from '../../core/project.ts';
@@ -44,15 +45,15 @@ const restOf = (text: string) => text.split('\n').slice(1).join('\n').trim();
 const compose = (line: string, rest: string) => (rest ? `${line.trim()}\n${rest.trim()}` : line.trim());
 
 /** The rule `id` in the layers this directory sees, or in the one named. */
-function findRule(io: Io, id: string, name: LayerName | undefined): { layer: Layer; rule: PackRule; pack: PackRule[] } {
-	const layers = name ? [layerFor(io, name)] : sessionLayers(memoryHome(io.env), loadProject(io.cwd));
+function findRule(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; rule: PackRule; pack: PackRule[] } {
+	const layers = name ? [layerFor(io, name)] : sessionLayers(io.env, loadProject(io.cwd));
 	const found = layers.flatMap((layer) => {
 		const pack = readPack(layer);
 		const rule = pack.find((r) => r.id === id);
 		return rule ? [{ layer, rule, pack }] : [];
 	});
 	if (!found.length) throw new KalfaError(`no rule '${id}'${name ? ` in the ${name} layer` : ''} (kalfa rule list)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project`);
+	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
 	return found[0]!;
 }
 
@@ -65,8 +66,8 @@ function uniqueId(pack: readonly PackRule[], wanted: string): string {
 /**
  * Writes the Instruction files of the layers that changed: the Personal
  * layer's for each harness `kalfa install` recorded them for, this
- * repository's by `kalfa build`; another repository's at its own build. A
- * failure here leaves the rule saved and says what to run.
+ * repository's and its Agent's by `kalfa build`; another repository's at its
+ * own build. A failure here leaves the rule saved and says what to run.
  */
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
 	if (layers.some((layer) => layer.name === 'personal')) {
@@ -80,8 +81,10 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 		});
 		io.out(written.length ? `Personal rules written for ${written.map((a) => a.name).join(', ')}` : "Personal rules: no harness has kalfa install's rule files yet; kalfa install writes them, and until then they load from the session report");
 	}
+	const agent = layers.find((layer) => layer.agent);
+	if (agent) io.out(`The other repositories of Agent ${agent.agent} get the rule as files at their own kalfa build; until then it loads from their session report`);
 	const project = loadProject(io.cwd);
-	if (!project || !layers.some((layer) => layer.name === 'project' && layer.label === projectKey(project.root))) return;
+	if (!project || !layers.some((layer) => layer.name === 'project' && (layer.agent || layer.label === projectKey(project.root)))) return;
 	if (!project.file) {
 		io.out("Project rules: this repository has no kalfa.yaml, so they load from the session report (kalfa init, then kalfa build, writes them as files)");
 		return;
@@ -104,7 +107,7 @@ const subcommands: Record<string, Subcommand> = {
 	async add(args, io) {
 		const { values } = parseCommandArgs(args, { layer: { type: 'string' }, summary: { type: 'string' }, id: { type: 'string' }, ...formOptions });
 		const name = layerName(values.layer);
-		if (!name) throw new UsageError('give --layer personal or --layer project');
+		if (!name) throw new UsageError('give --layer personal, project or agent');
 		if (!values.summary?.trim()) throw new UsageError('give --summary "<the rule, one line>"');
 		if (values.summary.includes('\n')) throw new UsageError('the summary is the rule in one line; the reasons go on stdin');
 		const layer = layerFor(io, name);
@@ -147,12 +150,12 @@ const subcommands: Record<string, Subcommand> = {
 	async list(args, io) {
 		const { values } = parseCommandArgs(args, { layer: { type: 'string' } });
 		const name = layerName(values.layer);
-		const layers = name ? [layerFor(io, name)] : sessionLayers(memoryHome(io.env), loadProject(io.cwd));
+		const layers = name ? [layerFor(io, name)] : sessionLayers(io.env, loadProject(io.cwd));
 		let shown = 0;
 		for (const layer of layers) {
 			const pack = readPack(layer);
 			if (!pack.length) continue;
-			io.out(`${layer.label}:`);
+			io.out(`${layer.label}${layer.agent ? ` (Agent ${layer.agent})` : ''}:`);
 			for (const rule of pack) io.out(`  ${rule.id}  ${describe(rule)}  ${firstLine(rule.text)}`);
 			shown += pack.length;
 		}
@@ -205,11 +208,11 @@ const subcommands: Record<string, Subcommand> = {
 };
 
 const USAGE = [
-	'kalfa rule add --layer personal|project --summary "<the rule, one line>" [--path <glob>]… [--skill "<the work it applies to>"] [--id <id>]',
+	'kalfa rule add --layer personal|project|agent --summary "<the rule, one line>" [--path <glob>]… [--skill "<the work it applies to>"] [--id <id>]',
 	'         (reasons, or a skill\'s procedure, on stdin; give </dev/null for none)',
 	'       kalfa rule change <id> [--layer …] [--summary "<…>"] [--path <glob>]… [--always] [--skill "<…>"]   (new reasons on stdin replace the old; </dev/null keeps them)',
 	'       kalfa rule remove <id> "<why it no longer holds>" [--layer …]',
-	'       kalfa rule list [--layer personal|project]',
+	'       kalfa rule list [--layer personal|project|agent]',
 	'       kalfa rule migrate [--dry-run]   (once: every active rule record of every layer moves into its Rule pack)',
 ].join('\n');
 

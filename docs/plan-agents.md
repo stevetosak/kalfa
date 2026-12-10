@@ -2,7 +2,7 @@
 title: "Agents: a store, owned repositories and sessions; request threads between Agents"
 description: "ADR 0005 in steps: an Agent registry and the context of a session, request threads with nudges through the session host, main and worker sessions, Agents in booster, the Work Agent's store, and one live request from the Work Agent to the Infra Agent with no brief pasted by hand."
 type: plan
-status: proposed
+status: active
 topics: [agents, tooling]
 ---
 
@@ -32,12 +32,12 @@ layer, and a session in the store loads that layer once; `kalfa build` writes
 the Agent's Rule pack into each owned repository; the Cleanup and
 `kalfa memory add` take the Agent's layer as a target; local checks pass.
 
-- [ ] The registry file and its schema: each Agent's name, store key, owned repository keys and live systems; `kalfa agent list [--json]` (JSON contract, schema 1).
-- [ ] The owner check in `kalfa doctor`, against `booster project list -json` when booster is installed.
-- [ ] The Agent of a session: the owner of the repository it runs in, else the name its session host passes (`KALFA_AGENT`); `sessionLayers` puts the store's layer between the Personal layer and the repository's.
-- [ ] The Agent's Rule pack: `kalfa rule add --layer agent` writes to the store's pack, and `kalfa build` writes it into each owned repository beside the repository's own pack.
-- [ ] `--layer agent` for `kalfa memory add` and in the Cleanup's steps: a finding that holds for all of the Agent's repositories goes there.
-- [ ] The session start names the Agent and the session's role (main or worker) in one line.
+- [x] The registry file and its schema: each Agent's name, store key, owned repository keys and live systems; `kalfa agent list [--json]` (JSON contract, schema 1).
+- [x] The owner check in `kalfa doctor`, against `booster project list -json` when booster is installed.
+- [x] The Agent of a session: the owner of the repository it runs in, else the name its session host passes (`KALFA_AGENT`); `sessionLayers` puts the store's layer between the Personal layer and the repository's.
+- [x] The Agent's Rule pack: `kalfa rule add --layer agent` writes to the store's pack, and `kalfa build` writes it into each owned repository beside the repository's own pack.
+- [x] `--layer agent` for `kalfa memory add` and in the Cleanup's steps: a finding that holds for all of the Agent's repositories goes there.
+- [x] The session start names the Agent and the session's role (main or worker) in one line.
 
 ## 2. Request threads
 
@@ -78,7 +78,7 @@ prompt to an idle session as its next turn and to a busy one once it is idle,
 and shows each Agent with its sessions, its open threads and a mark when it
 waits for the Operator; booster's tests pass, and it is merged and installed.
 
-- [ ] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT` and a role variable); `list -json` shows them under a new field name, since `agent` already holds the agent program's session id. Needed first, by part 2's nudge.
+- [ ] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT`, and `KALFA_AGENT_ROLE` as `main` or `worker`; kalfa reads both since part 1); `list -json` shows them under a new field name, since `agent` already holds the agent program's session id. Needed first, by part 2's nudge.
 - [ ] Delivery: `booster prompt` reaches an idle session as its next turn and waits for a busy one (`booster wait` exists); kalfa finds an Agent's main session through `list -json` and starts one through `booster new`.
 - [ ] Main sessions that stay live: one per Agent from `kalfa agent list --json`, started in its store, resumed when the core starts, started again when it exits.
 - [ ] The view: each Agent with its sessions (main first), its open threads from `kalfa request list --json` with their status, a mark when a session waits for the Operator (a permission prompt, or a turn that ended with a question to the Operator); it runs `kalfa request nudge` when it refreshes.

@@ -68,3 +68,13 @@ test('missed Cleanups with no finding bring no steps, only their reconciled comm
 	assert.ok(steps.includes('  Then: `kalfa task reconciled --task feat-old`.'));
 	assert.ok(!steps.includes('For each finding:'));
 });
+
+test("with an Agent whose layer is not this repository's, the Cleanup offers the Agent's layer and says which layer a finding goes to", () => {
+	const plain = cleanupSteps(TASK, [{ from: 'First', text: 'one' }], []);
+	assert.match(plain, /--layer personal\|project --summary/);
+	assert.doesNotMatch(plain, /agent/);
+	const steps = cleanupSteps({ ...TASK, agent: 'work' }, [{ from: 'First', text: 'one' }], []);
+	assert.match(steps, /kalfa memory add --type fact\|decision\|open --layer personal\|agent\|project --summary/);
+	assert.match(steps, /kalfa rule add --layer personal\|agent\|project --summary/);
+	assert.match(steps, /agent when it holds for every repository of Agent work \(its Store's layer\), project when it is about this repository alone\./);
+});

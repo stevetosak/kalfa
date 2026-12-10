@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LayerRules, LoadedRule, RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
-import type { Layer } from '../memory/home.ts';
+import { type Layer, layerChoiceOf, layerTitle } from '../memory/home.ts';
 import { type PackRule, packSkillDir, SKILL_FILE } from './pack.ts';
 
 /** A skill-form rule where the harness finds skills: its folder in the pack and its folder for the harness (relative to the base). */
@@ -56,7 +56,7 @@ export function loadedRules(layer: Layer, pack: readonly PackRule[], capabilitie
 		else if (capabilities.has('skills')) skills.push(rule);
 		else always.push(pointer(layer, rule));
 	}
-	return { layer: layer.name, label: layer.label, always, scoped, skills };
+	return { layer: layerChoiceOf(layer), label: layer.label, title: layerTitle(layer), always, scoped, skills };
 }
 
 /** What a layer's Instruction files are for a harness with `capabilities` and `layout`. */
@@ -70,8 +70,7 @@ export function planRuleFiles(layer: Layer, pack: readonly PackRule[], layout: R
 export function rulesReport(rules: LayerRules, why: string): string {
 	const items = [...rules.always, ...rules.scoped.map((rule) => ({ ...rule, text: `${rule.text}\n(It applies to the files that match ${rule.paths!.join(', ')}.)` }))];
 	if (!items.length) return '';
-	const title = rules.layer === 'personal' ? 'the Personal layer' : `the Project layer (${rules.label})`;
-	return [`Rules of ${title} (its Rule pack; ${why}):`, ...items.map(ruleItem)].join('\n');
+	return [`Rules of ${rules.title} (its Rule pack; ${why}):`, ...items.map(ruleItem)].join('\n');
 }
 
 /** The planned files that are missing or differ under `base`, by path. */

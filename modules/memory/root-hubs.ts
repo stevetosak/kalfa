@@ -3,7 +3,7 @@
 // A Root Hub over its limit loads cut, never refused: the Operator gets a
 // notice and the lint names it. The Core finds the Root Hub (the record
 // `root`, or the end of its supersede chain) and keeps room for it.
-import type { Layer, LayerScan } from '../../src/core/memory/home.ts';
+import { type Layer, type LayerScan, layerTitle } from '../../src/core/memory/home.ts';
 import type { MemoryRecord } from '../../src/core/memory/record.ts';
 import { ROOT_HUB_ID, rootHubOf, rootRecord } from '../../src/core/memory/root-hub.ts';
 import type { Finding } from './lint.ts';
@@ -17,8 +17,6 @@ export interface RootHubText {
 	chars: number;
 	cut: boolean;
 }
-
-const layerTitle = (layer: Layer) => (layer.name === 'personal' ? 'the Personal layer' : `the Project layer (${layer.label})`);
 
 /** The whole Root Hub as the session report shows it: a heading, the summary and the body. */
 function wholeText(layer: Layer, record: MemoryRecord): string {
