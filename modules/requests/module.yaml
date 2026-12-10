@@ -1,0 +1,17 @@
+schema: 1
+description: Request threads between Agents (ADR 0005). kalfa request asks another Agent for work it owns, with no brief carried by the Operator; the thread in the Memory home is the record (open, taken, question, answered, done, dropped) and each write nudges the other side through the session host (booster), starting the Agent's main session when none lives; the session start of an Agent lists its live threads; the fourth request in a chain waits for the Operator's kalfa request release, which the Module refuses in an agent's shell; kalfa request nudge sends again to a receiver that has not taken its thread.
+needs:
+  - capability: context-injection
+    without: no list of an Agent's threads at session start; kalfa request list still shows them
+commands:
+  allow:
+    - kalfa request list*
+    - kalfa request show *
+    - kalfa request new *
+    - kalfa request take *
+    - kalfa request ask *
+    - kalfa request answer *
+    - kalfa request reply *
+    - kalfa request done *
+    - kalfa request drop *
+    - kalfa request nudge

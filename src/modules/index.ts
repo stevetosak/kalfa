@@ -18,10 +18,12 @@ import { meterCommand } from '../../modules/meter/command.ts';
 import { meterModule } from '../../modules/meter/handlers.ts';
 import { deferCommand } from '../../modules/plans/command.ts';
 import { plansModule } from '../../modules/plans/handlers.ts';
+import { requestCommand } from '../../modules/requests/command.ts';
+import { requestsModule } from '../../modules/requests/handlers.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
-export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule].map((m) => [m.name, m]));
+export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, requestsModule].map((m) => [m.name, m]));
 
 /** The Modules' own CLI commands, `kalfa <name> …` (the Module's name, or a verb of its own); each says whether it needs its Module on in the repository. */
 export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapter>) => Command> = {
@@ -33,6 +35,7 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 	memory: () => memoryCommand(),
 	meter: (adapters) => meterCommand(adapters),
 	defer: () => deferCommand(),
+	request: () => requestCommand(),
 };
 
 /** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */

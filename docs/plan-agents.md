@@ -50,12 +50,12 @@ for the Operator; the tests cover the states and the nudges with a fake host,
 and one nudge reaches an idle main session in a scratch repository; local
 checks pass.
 
-- [ ] The thread file: id, asking Agent and session, receiving Agent, status, hops, creation time, and the messages in order with author and time.
-- [ ] `kalfa request new --to <agent>`, `take`, `ask`, `answer`, `reply`, `done`, `drop`, `list [--json]` and `show [--json] <id>`; message text on stdin.
-- [ ] The nudge: the host driver of the meter's Reset gets the calls to find an Agent's main session, start it, and type a prompt into a session; without a host the thread waits for the receiving Agent's next session start.
-- [ ] `kalfa request nudge` sends again the nudges of threads not taken for five minutes; booster runs it when it refreshes its view.
-- [ ] The hop count and the wait for the Operator at the fourth hop.
-- [ ] The skill text: a request's first message holds what a brief held (what, why, which commit); an answer names its proof; the asker checks it before `done`.
+- [x] The thread file: id, asking Agent and session, receiving Agent, status, hops, creation time, and the messages in order with author and time.
+- [x] `kalfa request new --to <agent>`, `take`, `ask`, `answer`, `reply`, `done`, `drop`, `list [--json]` and `show [--json] <id>`; message text on stdin.
+- [x] The nudge: an Agent host beside the meter's per-session driver (src/core/agent-host.ts, booster only) finds an Agent's main session, starts it with the nudge as its first prompt, and types a prompt into a session; without a host the thread waits for the receiving Agent's next session start.
+- [x] `kalfa request nudge` sends again the nudges of threads not taken for five minutes; booster runs it when it refreshes its view (part 4).
+- [x] The hop count and the wait for the Operator at the fourth hop: a hop is a request in a chain (ADR 0005, amended); `kalfa request release` is the Operator's.
+- [x] The skill text: a request's first message holds what a brief held (what, why, which commit); an answer names its proof; the asker checks it before `done`.
 
 ## 3. Main and worker sessions
 
@@ -78,7 +78,7 @@ prompt to an idle session as its next turn and to a busy one once it is idle,
 and shows each Agent with its sessions, its open threads and a mark when it
 waits for the Operator; booster's tests pass, and it is merged and installed.
 
-- [ ] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT`, and `KALFA_AGENT_ROLE` as `main` or `worker`; kalfa reads both since part 1); `list -json` shows them under a new field name, since `agent` already holds the agent program's session id. Needed first, by part 2's nudge.
+- [x] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT`, and `KALFA_AGENT_ROLE` as `main` or `worker`; kalfa reads both since part 1); `list -json` shows them as `kalfaAgent` and `kalfaRole`, since `agent` already holds the agent program's session id; `-prompt` gives the first prompt. Needed first, by part 2's nudge.
 - [ ] Delivery: `booster prompt` reaches an idle session as its next turn and waits for a busy one (`booster wait` exists); kalfa finds an Agent's main session through `list -json` and starts one through `booster new`.
 - [ ] Main sessions that stay live: one per Agent from `kalfa agent list --json`, started in its store, resumed when the core starts, started again when it exits.
 - [ ] The view: each Agent with its sessions (main first), its open threads from `kalfa request list --json` with their status, a mark when a session waits for the Operator (a permission prompt, or a turn that ended with a question to the Operator); it runs `kalfa request nudge` when it refreshes.

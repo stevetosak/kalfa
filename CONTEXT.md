@@ -155,6 +155,14 @@ _Avoid_: subagent, child session
 A thread from one Agent to another in the Memory home, with a status (open, taken, question, answered, done, dropped) and its messages in order; the thread is the record, and the session host's prompt that names it is only a nudge.
 _Avoid_: brief (what a request's first message holds), message, ticket
 
+**Nudge**:
+The one-line prompt that names a request thread, typed through the session host into a session of the other side: the session on the thread while it lives, else the Agent's main session, started with the nudge when none lives. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
+_Avoid_: notification, message, delivery (the take is the proof of delivery)
+
+**Hop**:
+One request in a chain of requests: a request that a session makes while it works on a taken thread is one hop further than that thread. The fourth request of a chain waits for the Operator's release; questions and answers inside one thread are no hops.
+_Avoid_: round, bounce, a message that crosses to the other Agent
+
 ### Memory
 
 **Short-term memory**:

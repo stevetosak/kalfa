@@ -1,0 +1,211 @@
+// `kalfa request`: the request threads between Agents (ADR 0005; threads.ts).
+// A session acts as its Agent: the receiving Agent takes a thread, asks and
+// answers; the asking Agent replies and marks it done; either side drops it.
+// Each write is one commit in the Memory home, then a nudge to the other side
+// (nudge.ts). `release` is the Operator's: the Module refuses it in an agent's
+// shell (handlers.ts).
+import { type Agent, agentNamed, readRegistry } from '../../src/core/agents.ts';
+import { type AgentHost, agentHostOf } from '../../src/core/agent-host.ts';
+import { KalfaError } from '../../src/core/errors.ts';
+import { hostSessionOf } from '../../src/core/host-session.ts';
+import { memoryHome } from '../../src/core/memory/home.ts';
+import { sessionContext } from '../../src/core/memory/session-layers.ts';
+import { loadProject } from '../../src/core/project.ts';
+import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import type { Io } from '../../src/cli/io.ts';
+import { jsonOption, printJson } from '../../src/cli/json.ts';
+import { requireModule } from '../../src/cli/project.ts';
+import { type Delivery, deliverAll, deliveryLine, nudgesOf, renudgeDue, takeText } from './nudge.ts';
+import { applyVerb, heldBy, isLive, newThreadId, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
+import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
+
+export type HostOf = (env: NodeJS.ProcessEnv) => AgentHost | undefined;
+
+interface Context {
+	home: string;
+	agents: Agent[];
+	/** The Agent this session acts as. */
+	agent?: string;
+	session?: SessionRef;
+	host: () => AgentHost | undefined;
+}
+
+function contextOf(io: Io, hostOf: HostOf): Context {
+	const project = loadProject(io.cwd);
+	requireModule(project, 'requests', io.env);
+	const home = memoryHome(io.env);
+	let host: AgentHost | undefined | null = null;
+	return {
+		home,
+		agents: readRegistry(home),
+		agent: sessionContext(io.env, project).agent?.agent.name,
+		session: hostSessionOf(io.env),
+		host: () => (host === null ? (host = hostOf(io.env)) : host),
+	};
+}
+
+const now = () => new Date().toISOString();
+
+const noAgent = 'this session has no Agent: run it in a repository an Agent owns, or with KALFA_AGENT from its session host';
+
+/** The side this session acts on in `thread`; the Operator where it is neither Agent and `operatorMay`. */
+function sideOf(thread: Thread, ctx: Context, operatorMay: boolean): Side {
+	if (ctx.agent === thread.to) return 'receiver';
+	if (ctx.agent === thread.from.agent) return 'asker';
+	if (operatorMay && !ctx.agent) return 'operator';
+	throw new KalfaError(ctx.agent ? `this session is Agent ${ctx.agent}'s; '${thread.id}' is between ${thread.from.agent} and ${thread.to}` : noAgent);
+}
+
+/** Writes `nudged` on a thread whose receiver a nudge reached. */
+function markNudged(ctx: Context, thread: Thread, deliveries: readonly Delivery[]): void {
+	if (deliveries.some((d) => d.agent === thread.to && d.how !== 'none')) writeThread(ctx.home, { ...thread, nudged: now() }, `request nudged ${thread.id} (${thread.to})`);
+}
+
+async function textOf(io: Io): Promise<string | undefined> {
+	return (await io.stdin()).trim() || undefined;
+}
+
+/** The parent of a new request: the thread named, else the one taken thread this session works on. */
+function parentOf(ctx: Context, agent: string, named: string | undefined, threads: readonly Thread[]): Thread | undefined {
+	if (named) {
+		const parent = readThread(ctx.home, named);
+		if (parent.to !== agent || !isLive(parent)) throw new KalfaError(`--for names a live thread to Agent ${agent}; '${named}' is ${parent.status}, to ${parent.to}`);
+		return parent;
+	}
+	const held = heldBy(threads, agent, ctx.session);
+	if (held.length > 1) throw new UsageError(`this session works on ${held.length} threads (${held.map((t) => t.id).join(', ')}); name the one this request serves with --for <id>`);
+	return held[0];
+}
+
+async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	const { values } = parseCommandArgs(args, { to: { type: 'string' }, summary: { type: 'string' }, for: { type: 'string' } });
+	if (!values.to || !values.summary) throw new UsageError('give --to <agent> and --summary "<one line>", and the request on stdin');
+	const ctx = contextOf(io, hostOf);
+	if (!ctx.agent) throw new KalfaError(noAgent);
+	if (!agentNamed(ctx.agents, values.to)) throw new KalfaError(`no Agent ${values.to} in the registry (kalfa agent list)`);
+	const text = await textOf(io);
+	if (!text) throw new UsageError('give the request on stdin: what, why, which commit, and the proof you need');
+	const parent = parentOf(ctx, ctx.agent, values.for, scanThreads(ctx.home).threads);
+	const thread = openThread({
+		id: newThreadId(ctx.home, values.summary),
+		summary: values.summary,
+		from: { agent: ctx.agent, ...(ctx.session ? { session: ctx.session } : {}) },
+		to: values.to,
+		text,
+		at: now(),
+		parent,
+	});
+	writeThread(ctx.home, thread, `request new ${thread.id}: ${thread.from.agent} → ${thread.to}, hop ${thread.hops}`);
+	io.out(`Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${parent ? `, it serves ${parent.id}` : ''}).`);
+	if (thread.waits) {
+		io.out(`It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
+		return 0;
+	}
+	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.host(), ctx.agents);
+	markNudged(ctx, thread, deliveries);
+	for (const d of deliveries) io.out(deliveryLine(d));
+	io.out('Do not wait in this turn: the answer comes as a later prompt.');
+	return 0;
+}
+
+/** take, ask, reply, answer, done, drop, release: one message on one thread, then its nudges. */
+function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
+	return async (args: string[], io: Io): Promise<number> => {
+		const { positionals } = parseCommandArgs(args, {}, true);
+		const [id, ...words] = positionals;
+		if (!id) throw new UsageError(`give the thread's id: kalfa request ${verb} <id>`);
+		if (words.length && verb !== 'drop') throw new UsageError(`${verb} takes the id only; a text goes on stdin`);
+		const ctx = contextOf(io, hostOf);
+		const thread = readThread(ctx.home, id);
+		const side = verb === 'release' ? 'operator' : sideOf(thread, ctx, verb === 'drop');
+		const text = words.join(' ').trim() || (verb === 'take' || verb === 'release' ? undefined : await textOf(io));
+		const next = applyVerb(thread, verb, { side, by: side === 'operator' ? 'operator' : ctx.agent!, at: now(), text, session: ctx.session });
+		writeThread(ctx.home, next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
+		io.out(`'${id}' is ${next.status} now.`);
+		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.host(), ctx.agents);
+		if (verb === 'release') markNudged(ctx, next, deliveries);
+		for (const d of deliveries) io.out(deliveryLine(d));
+		if (verb === 'take') io.out(`\n${threadText(next)}`);
+		return 0;
+	};
+}
+
+/** Sends again the nudge of each thread whose receiver has not taken it for a while. */
+async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	parseCommandArgs(args, {});
+	const ctx = contextOf(io, hostOf);
+	const due = scanThreads(ctx.home).threads.filter((t) => renudgeDue(t, Date.now()));
+	if (!due.length) return 0;
+	const host = ctx.host();
+	if (!host) {
+		io.out(`${due.length} thread(s) not taken, and no session host with Agents (booster) to nudge their receivers`);
+		return 0;
+	}
+	for (const thread of due) {
+		const deliveries = deliverAll([{ agent: thread.to, text: takeText(thread) }], host, ctx.agents);
+		markNudged(ctx, thread, deliveries);
+		for (const d of deliveries) io.out(`${thread.id}: ${deliveryLine(d)}`);
+	}
+	return 0;
+}
+
+async function list(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	const { values } = parseCommandArgs(args, { ...jsonOption, all: { type: 'boolean' } });
+	const ctx = contextOf(io, hostOf);
+	const scan = scanThreads(ctx.home);
+	const threads = values.all ? scan.threads : scan.threads.filter(isLive);
+	if (values.json) {
+		printJson(io, { requests: threads.map(requestJson), problems: scan.problems });
+		return 0;
+	}
+	if (!threads.length) io.out(values.all ? 'no request threads' : 'no live request threads (--all shows the finished ones)');
+	for (const thread of threads) io.out(threadLine(thread));
+	for (const problem of scan.problems) io.err(`kalfa: thread left out: ${problem}`);
+	return 0;
+}
+
+async function show(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	const { values, positionals } = parseCommandArgs(args, jsonOption, true);
+	const [id] = positionals;
+	if (!id || positionals.length > 1) throw new UsageError("give one thread's id");
+	const thread = readThread(contextOf(io, hostOf).home, id);
+	if (values.json) printJson(io, { request: requestDetailJson(thread) });
+	else io.out(threadText(thread));
+	return 0;
+}
+
+export function requestCommand(hostOf: HostOf = agentHostOf): Command {
+	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
+		new: (args, io) => create(args, io, hostOf),
+		take: act('take', hostOf),
+		ask: act('ask', hostOf),
+		reply: act('reply', hostOf),
+		answer: act('answer', hostOf),
+		done: act('done', hostOf),
+		drop: act('drop', hostOf),
+		release: act('release', hostOf),
+		nudge: (args, io) => nudge(args, io, hostOf),
+		list: (args, io) => list(args, io, hostOf),
+		show: (args, io) => show(args, io, hostOf),
+	};
+	return {
+		summary: 'requests Module: request threads between Agents - ask another Agent, take, ask back, answer with proof, mark done',
+		usage: [
+			'kalfa request new --to <agent> --summary "<one line>" [--for <thread>]   (the request on stdin: what, why, which commit, the proof wanted)',
+			'       kalfa request take <id>   (the receiving Agent, at once: the proof of delivery)',
+			'       kalfa request ask|answer <id>   (the receiving Agent; the text on stdin, an answer with its proof)',
+			'       kalfa request reply|done <id>   (the asking Agent; reply on stdin, done after the proof is checked)',
+			'       kalfa request drop <id> "<why>"   (either side)',
+			'       kalfa request release <id>   (the Operator only: a request that waits past its chain\'s hops goes on)',
+			'       kalfa request nudge   (nudge again each receiver that has not taken its thread for 5 minutes)',
+			'       kalfa request list [--all] [--json]',
+			'       kalfa request show <id> [--json]',
+		].join('\n'),
+		async run(args, io) {
+			const [sub, ...rest] = args;
+			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
+			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
+			return run(rest, io);
+		},
+	};
+}

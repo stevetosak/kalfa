@@ -2,10 +2,9 @@
 // tell when the agent's turn ended and type into the session. Auto mode's
 // Reset needs one; a session no host owns cannot reset itself. booster comes
 // first: a booster session started inside Herdr is booster's.
-import { accessSync, constants } from 'node:fs';
-import { delimiter, join } from 'node:path';
 import { type BoosterExec, boosterCli } from '../../src/core/booster.ts';
 import { boosterSession, herdrSession, type HostName, type HostSession } from '../../src/core/host-session.ts';
+import { onPath } from '../../src/core/path-lookup.ts';
 import { herdrCli, type HerdrExec, inHerdr } from '../herdr/launcher.ts';
 
 export type { HostName, HostSession };
@@ -18,18 +17,6 @@ export interface HostDriver {
 	agentSession(id: string): string | undefined;
 	/** Types `text` into the session and submits it. */
 	prompt(id: string, text: string): void;
-}
-
-function onPath(env: NodeJS.ProcessEnv, program: string): boolean {
-	return (env.PATH ?? '').split(delimiter).some((dir) => {
-		if (!dir) return false;
-		try {
-			accessSync(join(dir, program), constants.X_OK);
-			return true;
-		} catch {
-			return false;
-		}
-	});
 }
 
 /** The host of the session this runs in, if any, with its program there to drive it. */
