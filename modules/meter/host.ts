@@ -5,15 +5,10 @@
 import { execFileSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { delimiter, join } from 'node:path';
+import { boosterSession, herdrSession, type HostName, type HostSession } from '../../src/core/host-session.ts';
 import { herdrCli, type HerdrExec, inHerdr } from '../herdr/launcher.ts';
 
-export type HostName = 'booster' | 'herdr';
-
-/** This session in its host: the host's name and its own id of the session (a booster session id, a Herdr pane). */
-export interface HostSession {
-	host: HostName;
-	id: string;
-}
+export type { HostName, HostSession };
 
 /** What the Reset waiter asks of a host; each call throws when the host refuses. */
 export interface HostDriver {
@@ -37,11 +32,12 @@ function onPath(env: NodeJS.ProcessEnv, program: string): boolean {
 	});
 }
 
-/** The host of the session this runs in, if any. */
+/** The host of the session this runs in, if any, with its program there to drive it. */
 export function hostOf(env: NodeJS.ProcessEnv): HostSession | undefined {
-	if (env.BOOSTER_SESSION_ID && env.BOOSTER_SOCKET && onPath(env, 'booster')) return { host: 'booster', id: env.BOOSTER_SESSION_ID };
-	if (inHerdr(env) && env.HERDR_PANE_ID) return { host: 'herdr', id: env.HERDR_PANE_ID };
-	return undefined;
+	const booster = boosterSession(env);
+	if (booster && onPath(env, 'booster')) return booster;
+	const herdr = herdrSession(env);
+	return herdr && inHerdr(env) ? herdr : undefined;
 }
 
 export type BoosterExec = (args: string[]) => string;

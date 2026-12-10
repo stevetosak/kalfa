@@ -41,11 +41,12 @@ export type CoreEvent = EventBase &
 		| { name: 'compact.after'; trigger: CompactTrigger; summary: string }
 		/**
 		 * Raised by `kalfa section close` after the Section is written. `switch`: the work moves on, so Auto mode
-		 * resets the session when the turn ends; `goOn`: an autonomous run, which goes on after the Reset by itself.
+		 * resets the session when the turn ends, and the session goes on by itself; `wait`: the Next waits for the
+		 * Operator, so after the Reset the session waits.
 		 */
-		| { name: 'section.close'; task: string; record: string; section: Section; switch?: boolean; goOn?: boolean }
-		/** Raised by `kalfa task close` after the record is closed. */
-		| { name: 'task.close'; task: string; record: string }
+		| { name: 'section.close'; task: string; record: string; section: Section; switch?: boolean; wait?: boolean }
+		/** Raised by `kalfa task close` after the record is closed; `wait` as on `section.close`. */
+		| { name: 'task.close'; task: string; record: string; wait?: boolean }
 	);
 
 /** What a handler gives back. Each part is optional. */

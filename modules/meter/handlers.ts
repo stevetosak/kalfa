@@ -3,21 +3,23 @@
 // only from GUARD_FROM tokens of context, or for a /meter prompt, or on its
 // wake after a Reset. In Auto mode a logical point from RESET_FROM starts the
 // Reset (reset.ts) through the session's host (host.ts): a Section close with
-// --switch or --go-on, a Task close, or `kalfa meter reset`. The new
-// session's first prompt then brings the Task's Handoff. At session start the
-// agent is told the rule.
+// --switch, a Task close, or `kalfa meter reset`. The session then goes on by
+// itself (the host types the continue word, and the Core loads the Handoff),
+// unless the point is marked --wait: then the new session's notice shows the
+// Next, and the Operator's first prompt brings the Handoff. At session start
+// the agent is told the rule.
 import { z } from 'zod';
 import { isContinueWord } from '../../src/core/continue-word.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { currentBranch } from '../../src/core/git.ts';
 import { type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import type { Project } from '../../src/core/project.ts';
-import { handoffView, readRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { handoffView, nextPart, readRecord, taskIdOf } from '../../src/core/task-record.ts';
 import type { UsageSource } from '../../src/core/usage.ts';
 import { COMPACT_AT, GUARD_FROM, RESET_FROM } from './budget.ts';
 import { AUTO_START, autoOn, decide, type Verdict } from './guard.ts';
 import { type HostSession, hostOf } from './host.ts';
-import { claimPending, logReset, type ResetJob, type SpawnWaiter, spawnWaiter, takeHandoff } from './reset.ts';
+import { claimPending, type HandoffMark, logReset, type ResetJob, type SpawnWaiter, spawnWaiter, takeHandoff } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
 const settings = z.strictObject({
@@ -82,7 +84,7 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	if (!record) return undefined;
 	const state = record.header.status === 'open' ? 'open' : 'closed';
 	return {
-		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (kalfa task show --handoff):\n\n${handoffView(record)}`,
+		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (kalfa task show --handoff --task ${task}):\n\n${handoffView(record)}`,
 		notice: `kalfa: Handoff of Task ${task} loaded`,
 	};
 }
@@ -137,13 +139,16 @@ const pointOf = (event: CoreEvent, context: HandlerContext, task: string, trigge
 	goOn,
 });
 
-const WAITS = 'Finish the Operator\'s request as usual; if you end with a question or a report the Operator must answer, it must be in the Next part. Ask the Operator nothing about the Reset.';
+const WAITS = 'Finish the Operator\'s request as usual; the question or report the Operator must answer must be in the Next part, which the Operator sees after the /clear. Ask the Operator nothing about the Reset.';
 
-/** Auto mode at a Section close: --switch or --go-on starts the Reset from RESET_FROM; a close without them is a keep. */
+/** What the agent does before a Reset that goes on by itself. */
+const GOES_ON = 'The Next part must name the next work, because the new session goes on from it. Stop the monitors and background tasks you started, report in a few lines, and end your turn; start no new work and ask the Operator nothing. If the next step waits for the Operator after all, say so in your report: the new session tells it again.';
+
+/** Auto mode at a Section close: --switch starts the Reset from RESET_FROM, and --wait makes it wait; a close without --switch is a keep. */
 export function sectionClose(event: CoreEvent, context: HandlerContext, deps: ResetDeps): HandlerResult | undefined {
 	if (event.name !== 'section.close' || event.subagent) return undefined;
-	const goOn = !!event.goOn;
-	if (!event.switch && !goOn) {
+	const goOn = !event.wait;
+	if (!event.switch) {
 		// No Reset: logged from RESET_FROM in Auto mode, so the usage report can weigh what followed.
 		const host = hostOf(context.env);
 		const last = event.transcript && context.usage?.lastRequest(event.transcript);
@@ -156,8 +161,8 @@ export function sectionClose(event: CoreEvent, context: HandlerContext, deps: Re
 	switch (refused) {
 		case undefined:
 			return goOn
-				? { context: 'Auto mode: this session resets when your turn ends: /clear, then "continue" loads the Task\'s Handoff. Stop the monitors and background tasks you started, then end your turn now; start no new work and ask the Operator nothing.' }
-				: { context: `Auto mode: this session resets (/clear) when your turn ends, and the Operator's next prompt loads the Task's Handoff. ${WAITS}` };
+				? { context: `Auto mode: this session resets when your turn ends: /clear, then the host types "continue", which loads the Task's Handoff. ${GOES_ON}` }
+				: { context: `Auto mode: this session resets (/clear) when your turn ends and waits; the Operator's next prompt loads the Task's Handoff. ${WAITS}` };
 		case 'pending':
 			return { context: 'Auto mode: a Reset of this session already waits for your turn to end.' };
 		case 'no-host':
@@ -167,12 +172,25 @@ export function sectionClose(event: CoreEvent, context: HandlerContext, deps: Re
 	}
 }
 
-/** Auto mode at a Task close: the Reset follows the Cleanup, when the turn ends; the session then waits for the Operator. */
+/** Auto mode at a Task close: the Reset follows the Cleanup, when the turn ends; the session then goes on, or with --wait waits for the Operator. */
 export function taskClose(event: CoreEvent, context: HandlerContext, deps: ResetDeps): HandlerResult | undefined {
 	if (event.name !== 'task.close' || event.subagent) return undefined;
-	const { refused } = startReset(pointOf(event, context, event.task, 'task', false), deps);
+	const goOn = !event.wait;
+	const { refused } = startReset(pointOf(event, context, event.task, 'task', goOn), deps);
 	if (refused) return undefined;
-	return { context: `Auto mode: after the Cleanup, when your turn ends, this session resets (/clear), and the Operator's next prompt loads this Task's record. ${WAITS}` };
+	return goOn
+		? { context: `Auto mode: after the Cleanup, when your turn ends, this session resets (/clear), and the host types "continue", which loads this Task's record; the new session goes on with the work its Next names (the next Task of the Plan). ${GOES_ON}` }
+		: { context: `Auto mode: after the Cleanup, when your turn ends, this session resets (/clear) and waits; the Operator's next prompt loads this Task's record. ${WAITS}` };
+}
+
+/** The notice after a Reset: that the session goes on, or the Next it waits on, in full. */
+function resetNotice(mark: HandoffMark): string {
+	if (mark.goOn) return `kalfa: Auto mode reset this session after Task ${mark.task}; it goes on by itself.`;
+	const record = readRecord(mark.repo, mark.task);
+	const next = record && nextPart(record)?.trim();
+	return next
+		? `kalfa: Auto mode reset this session after Task ${mark.task}. It waits for you:\n${next}\nYour answer brings the Task's Handoff.`
+		: `kalfa: Auto mode reset this session after Task ${mark.task}; your next prompt brings its Handoff.`;
 }
 
 /** Auto mode at session start: the agent learns the rule once; after a Reset the first prompt brings the Handoff. */
@@ -187,7 +205,7 @@ function sessionStart(event: CoreEvent, context: HandlerContext, now = Date.now(
 	if (!mark) return rule ? { context: rule } : undefined;
 	return {
 		context: rule,
-		notice: `kalfa: Auto mode reset this session after Task ${mark.task}; your next prompt brings its Handoff.`,
+		notice: resetNotice(mark),
 		wake: { event: 'prompt.submit', data: { task: mark.task, repo: mark.repo } },
 	};
 }

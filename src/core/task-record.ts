@@ -216,7 +216,7 @@ const firstLine = (text: string | undefined) => text?.split('\n').find((line) =>
 export const nextStep = (record: TaskRecord): string | undefined => record.sections.at(-1)?.parts.get('Next')?.split('\n')[0];
 
 /** The Next part that tells where the Task stands: the close's, else the last Section's. */
-const nextPart = (record: TaskRecord): string | undefined => record.close?.get('Next') ?? record.sections.at(-1)?.parts.get('Next');
+export const nextPart = (record: TaskRecord): string | undefined => record.close?.get('Next') ?? record.sections.at(-1)?.parts.get('Next');
 
 /** The first line of the Next part that tells where the Task stands; `undefined` before one is written. */
 export const nextLine = (record: TaskRecord): string | undefined => firstLine(nextPart(record));
