@@ -7,7 +7,7 @@
 // A layer with a Root Hub loads no index lines and has no Stored tier: the
 // memory Module loads its Root Hub in their place (ADR 0003).
 import type { LayerBudget, MemoryBudgets } from '../settings.ts';
-import type { Layer } from './home.ts';
+import { type Layer, layerChoiceOf, layerTitle } from './home.ts';
 import { type MemoryRecord, ruleText } from './record.ts';
 import { rootHubOf } from './root-hub.ts';
 import { type Usage, useDay } from './usage.ts';
@@ -89,14 +89,14 @@ function indent(text: string): string {
 
 /** The text one layer injects; empty when it holds nothing active. */
 export function renderLayer(view: LayerView): string {
-	const title = view.layer.name === 'personal' ? 'Personal layer' : `Project layer (${view.layer.label})`;
+	const title = layerTitle(view.layer, { heading: true });
 	const blocks: string[] = [];
 	if (view.rules.length) blocks.push(['Rules:', ...view.rules.map((r) => `- ${indent(ruleText(r)).trimStart()} (${r.id})`)].join('\n'));
 	if (view.index.length) blocks.push(['Index (the body: kalfa memory show <id>):', ...view.index].join('\n'));
 	if (view.stored.length) {
 		const n = view.stored.length;
 		blocks.push(
-			`Stored: ${n} more active record${n === 1 ? '' : 's'}, not loaded; recall searches them. Before you rely on memory for a subject, run \`kalfa memory search "<words>"\` (or \`kalfa memory list --layer ${view.layer.name}\`).`,
+			`Stored: ${n} more active record${n === 1 ? '' : 's'}, not loaded; recall searches them. Before you rely on memory for a subject, run \`kalfa memory search "<words>"\` (or \`kalfa memory list --layer ${layerChoiceOf(view.layer)}\`).`,
 		);
 	}
 	return blocks.length ? `${title}\n${blocks.join('\n\n')}` : '';

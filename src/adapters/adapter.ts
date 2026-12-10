@@ -94,9 +94,12 @@ export interface LoadedRule {
 
 /** The rules of one layer that the Instruction files hold. */
 export interface LayerRules {
-	layer: 'personal' | 'project';
+	/** The `--layer` value that names the layer; `agent` is the layer of the repository's Agent (ADR 0005). */
+	layer: 'personal' | 'project' | 'agent';
 	/** How messages name the layer: `personal`, or the project key. */
 	label: string;
+	/** How a file's header names the layer, such as `the Personal layer`. */
+	title: string;
 	/** The rules that load in every session, with the pointer lines of skill-form rules where the harness has no skills. */
 	always: LoadedRule[];
 	/** The rules the harness loads when the agent works on a file their paths match. */

@@ -9,7 +9,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MiniSearch, { type Options, type SearchResult } from 'minisearch';
 import { machineCacheDir } from '../../src/core/machine-paths.ts';
-import { memoryHome, sessionLayers } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/home.ts';
+import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { readUsage, type Usage, useDay } from '../../src/core/memory/usage.ts';
 import { rankHits, relevantBand } from './ranking.ts';
 import { type Chunk, chunksOf, listSources, type RecordRef, type SourceFile, type SourceKind, type SourceScope } from './sources.ts';
@@ -104,7 +105,7 @@ function build(files: readonly SourceFile[]): { mini: MiniSearch<Chunk & { snipp
 
 /** Each layer's use days by its label. Read at each search, because a search marks records used. */
 function usageByLayer(scope: SourceScope): Map<string, Usage> {
-	return new Map(sessionLayers(memoryHome(scope.env), scope.project).map((layer) => [layer.label, readUsage(layer, scope.env)]));
+	return new Map(sessionLayers(scope.env, scope.project).map((layer) => [layer.label, readUsage(layer, scope.env)]));
 }
 
 /** A record's use day is the later of its last use and its confirmation; any other hit's is the day its source was written, if known. */

@@ -18,6 +18,20 @@ export interface Layer {
 	dir: string;
 	/** How messages name it: `personal`, or the project key. */
 	label: string;
+	/** Set on an Agent's layer (the Project layer of its Store) where a session in another repository sees it (ADR 0005). */
+	agent?: string;
+}
+
+/** What `--layer` names: a kind of layer, or the layer of the session's Agent. */
+export type LayerChoice = LayerName | 'agent';
+
+/** The `--layer` value that names `layer` in the session that sees it. */
+export const layerChoiceOf = (layer: Layer): LayerChoice => (layer.agent ? 'agent' : layer.name);
+
+/** How a message names a layer: `the Personal layer`, `the Project layer (key)` or `the layer of Agent work (key)`; a heading has no article. */
+export function layerTitle(layer: Layer, { heading = false } = {}): string {
+	const name = layer.name === 'personal' ? 'Personal layer' : layer.agent ? `layer of Agent ${layer.agent} (${layer.label})` : `Project layer (${layer.label})`;
+	return heading ? `${name[0]!.toUpperCase()}${name.slice(1)}` : `the ${name}`;
 }
 
 export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
@@ -64,9 +78,15 @@ export function projectLayer(home: string, project: Project): Layer {
 	return projectLayerOfKey(home, projectKey(project.root));
 }
 
+/** Whether `key` is a project key: `host/owner/repo` or `local/<folder>`, lower case, with no `.` or `..` segment. */
+export function isProjectKey(key: string): boolean {
+	const segments = key.split('/');
+	return segments.length >= 2 && segments.every((s) => /^[a-z0-9._-]+$/.test(s) && s !== '.' && s !== '..');
+}
+
 /** A project's layer from its key, wherever the command runs. */
 export function projectLayerOfKey(home: string, key: string): Layer {
-	if (!key.split('/').every((s) => /^[a-z0-9._-]+$/.test(s) && s !== '.' && s !== '..')) throw new KalfaError(`'${key}' is not a project key`);
+	if (!isProjectKey(key)) throw new KalfaError(`'${key}' is not a project key`);
 	return { name: 'project', dir: join(home, 'projects', ...key.split('/')), label: key };
 }
 
@@ -88,11 +108,6 @@ export function allLayers(home: string): Layer[] {
 	const projects = join(home, 'projects');
 	if (existsSync(projects)) walk(projects, []);
 	return layers;
-}
-
-/** The layers a session in `project` sees: the Personal layer, and the project's when there is one. */
-export function sessionLayers(home: string, project: Project | undefined): Layer[] {
-	return project ? [personalLayer(home), projectLayer(home, project)] : [personalLayer(home)];
 }
 
 /** The folder of a layer's deferred items (the `plans` Module's list); scanLayer does not read it. */

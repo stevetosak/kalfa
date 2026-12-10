@@ -1,4 +1,6 @@
-// The rules at session start (ADR 0003): no session loses a rule. Where kalfa
+// The rules at session start (ADR 0003): no session loses a rule. The layers
+// are the Personal layer, the layer of the session's Agent (ADR 0005) and the
+// project's. Where kalfa
 // install recorded the Personal layer's Instruction files, the session start
 // writes them again from the Rule pack, so the next session has the current
 // rules. A layer whose files are not there
@@ -10,7 +12,8 @@ import { join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
 import { readInstallState, writeInstallState } from '../install.ts';
-import { memoryHome, personalLayer, projectLayer } from '../memory/home.ts';
+import { type Layer, layerTitle, memoryHome, personalLayer, projectLayer } from '../memory/home.ts';
+import { sessionContext } from '../memory/session-layers.ts';
 import type { Project } from '../project.ts';
 import { loadedRules, planRuleFiles, rulesReport, staleFiles } from './files.ts';
 import { scanPack, SKILL_FILE } from './pack.ts';
@@ -63,25 +66,36 @@ function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayou
 	return { context: rulesReport(rules, 'kalfa install writes them as files') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length };
 }
 
-function projectPart(project: Project, env: NodeJS.ProcessEnv, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
-	const layer = projectLayer(memoryHome(env), project);
+/**
+ * The rules of a layer that `kalfa build` writes into the repository: the
+ * project's, and its Agent's where the Agent owns it. With `filesHere` false
+ * (an Agent the session host named for a folder it does not own) no build
+ * writes them here, so they load from the report, and that is no fault.
+ */
+function repositoryPart(layer: Layer, project: Project | undefined, filesHere: boolean, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
 	const { rules: pack, problems } = scanPack(layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
 	if (!pack.length) return { notice: notices.join('\n') || undefined, inReport: 0 };
-	if (layout) {
+	if (layout && project && filesHere) {
 		const planned = planRuleFiles(layer, pack, layout, capabilities);
 		const stale = staleFiles(project.root, planned.files);
 		const skills = planned.skills.every((skill) => existsSync(join(project.root, skill.target, SKILL_FILE)));
 		if (!stale.missing.length && !stale.changed.length && skills) return { notice: notices.join('\n') || undefined, inReport: 0 };
 	}
 	const rules = loadedRules(layer, pack, capabilities);
-	notices.push("kalfa: the project's rules are in the session report; kalfa build writes them as files here");
-	return { context: rulesReport(rules, 'kalfa build writes them as files in this repository') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length };
+	const why = filesHere ? 'kalfa build writes them as files in this repository' : 'no Agent of this folder, so no build writes them here';
+	if (filesHere) notices.push(`kalfa: the rules of ${layerTitle(layer)} are in the session report; kalfa build writes them as files here`);
+	return { context: rulesReport(rules, why) || undefined, notice: notices.join('\n') || undefined, inReport: rules.always.length + rules.scoped.length };
 }
 
 /** The rules part of the session report: empty when every layer's rules load from their files. */
 export function sessionRules(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: ReadonlySet<Capability>): RulesPart {
-	const parts = [personalPart(env, harness, layouts.user, capabilities), ...(project ? [projectPart(project, env, layouts.project, capabilities)] : [])];
+	const { agent, agentLayer } = sessionContext(env, project);
+	const parts = [
+		personalPart(env, harness, layouts.user, capabilities),
+		...(agentLayer?.agent ? [repositoryPart(agentLayer, project, agent?.by === 'owner', layouts.project, capabilities)] : []),
+		...(project ? [repositoryPart(projectLayer(memoryHome(env), project), project, true, layouts.project, capabilities)] : []),
+	];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const notice = parts.map((p) => p.notice).filter(Boolean).join('\n');
 	return { context: context || undefined, notice: notice || undefined, inReport: parts.reduce((n, p) => n + p.inReport, 0) };

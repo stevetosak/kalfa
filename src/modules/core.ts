@@ -13,6 +13,7 @@
 // after it, the summary is kept as the Task's Checkpoint.
 // After some days with no activity in the repository, a new session starts
 // with the Recap instead of the list of open Tasks.
+// The Agent of the session and its role come first, in one line (ADR 0005).
 // Rules: each layer's Rule pack loads from its Instruction files; a layer whose
 // files are not there for this harness gets its rules in the report (ADR 0003).
 // Standing memory: the Personal layer in every session, and the project's
@@ -26,7 +27,9 @@ import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { currentBranch } from '../core/git.ts';
-import { type Layer, type LayerScan, memoryHome, scanLayer, sessionLayers } from '../core/memory/home.ts';
+import { type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
+import { sessionContext, sessionLayers } from '../core/memory/session-layers.ts';
+import { sessionAgentLine } from '../core/agents.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
 import { readUsage } from '../core/memory/usage.ts';
@@ -218,7 +221,7 @@ function fitViews(scans: { layer: Layer; scan: LayerScan }[], budgets: MemoryBud
 /** Standing memory for the session report, in at most `room` characters. */
 function memoryReport(project: Project | undefined, settings: Settings, env: NodeJS.ProcessEnv, room: number | undefined): ReportPart {
 	const budgets = memoryBudgets(settings);
-	const all = sessionLayers(memoryHome(env), project).map((layer) => ({ layer, scan: scanLayer(layer) }));
+	const all = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	// The memory Module loads every Root Hub in the report, the Personal one too, each at most its limit.
 	const rootHubs = all.filter(({ scan }) => rootHubOf(scan.records)).length;
 	const views = fitViews(all, budgets, env, room === undefined ? undefined : room - rootHubs * budgets.rootHubChars);
@@ -236,6 +239,14 @@ function memoryReport(project: Project | undefined, settings: Settings, env: Nod
 	};
 }
 
+/** The session's Agent and role in one line (ADR 0005), and what does not fit in the registry. */
+function agentReport(project: Project | undefined, env: NodeJS.ProcessEnv): ReportPart {
+	const { agent, notes } = sessionContext(env, project);
+	const notice = notes.map((n) => `kalfa: agents: ${n}`).join('\n') || undefined;
+	if (!agent) return { notice };
+	return { context: `This session: ${sessionAgentLine(agent)}.`, summary: `Agent ${agent.agent.name}${agent.role ? ` (${agent.role})` : ''}`, notice };
+}
+
 /** The rules the harness cannot load from files, for the report. */
 function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities']): ReportPart {
 	const part = sessionRules(project, env, harness, layouts, capabilities);
@@ -250,13 +261,14 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 	if (event.name !== 'session.start') return undefined;
 	// Every session start is an Active day, whatever started it (a /clear on a new day too).
 	if (project) markActiveDay(project.root);
+	const agent = agentReport(project, env);
 	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities);
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event) : undefined;
 	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
-	const used = [rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
+	const used = [agent, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
-	const parts = recap ? [recap, rules, memory, rest[1]!] : [rules, memory, ...rest];
+	const parts = recap ? [recap, agent, rules, memory, rest[1]!] : [agent, rules, memory, ...rest];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const summary = parts.map((p) => p.summary).filter(Boolean).join(' · ');
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');

@@ -4,7 +4,7 @@
 // list cannot grow the session report). `kalfa defer list` and /kalfa-status
 // show the items. The rest of the Module is its skills: defer and kalfa-status.
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { memoryHome, sessionLayers } from '../../src/core/memory/home.ts';
+import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { scanDeferred } from './deferred.ts';
 
@@ -29,7 +29,7 @@ function sessionStart(event: CoreEvent, context: HandlerContext): HandlerResult 
 	if (event.name !== 'session.start' || event.subagent) return undefined;
 	const counts: LayerCount[] = [];
 	const problems: string[] = [];
-	for (const layer of sessionLayers(memoryHome(context.env), context.project)) {
+	for (const layer of sessionLayers(context.env, context.project)) {
 		const scan = scanDeferred(layer);
 		problems.push(...scan.problems);
 		const open = scan.items.filter((item) => item.header.status === 'open');

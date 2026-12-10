@@ -9,7 +9,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { globSync } from 'tinyglobby';
 import { KalfaError } from '../../src/core/errors.ts';
-import { deferredDir, memoryHome, projectTasksDir, sessionLayers } from '../../src/core/memory/home.ts';
+import { deferredDir, memoryHome, projectTasksDir } from '../../src/core/memory/home.ts';
+import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import type { Project } from '../../src/core/project.ts';
 import { parseRecord, tasksDir } from '../../src/core/task-record.ts';
@@ -96,7 +97,7 @@ export function listSources(scope: SourceScope): SourceFile[] {
 		files.push({ path, kind, label, refPath: inRepo ? relative(root, path) : path, ...stat, ...(archived ? { archived } : {}) });
 	};
 	const home = memoryHome(scope.env);
-	for (const layer of sessionLayers(home, scope.project)) {
+	for (const layer of sessionLayers(scope.env, scope.project)) {
 		for (const name of markdownIn(layer.dir)) add(join(layer.dir, name), 'memory', layer.label);
 		for (const name of markdownIn(deferredDir(layer))) add(join(deferredDir(layer), name), 'deferred', layer.label);
 	}
