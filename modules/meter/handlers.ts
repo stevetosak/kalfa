@@ -84,7 +84,7 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	if (!record) return undefined;
 	const state = record.header.status === 'open' ? 'open' : 'closed';
 	return {
-		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (kalfa task show --handoff):\n\n${handoffView(record)}`,
+		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (kalfa task show --handoff --task ${task}):\n\n${handoffView(record)}`,
 		notice: `kalfa: Handoff of Task ${task} loaded`,
 	};
 }

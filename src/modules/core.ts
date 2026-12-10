@@ -79,7 +79,7 @@ const OTHER_TASKS_SHOWN = 3;
 /** After these the session goes on with the work it had, so the Handoff loads at once. */
 const RELOAD_SOURCES: ReadonlySet<SessionStartSource> = new Set(['compact', 'fork']);
 
-const handoffContext = (record: TaskRecord) => `Continue the Task from its record (kalfa task show --handoff):\n\n${handoffView(record)}`;
+const handoffContext = (record: TaskRecord) => `Continue the Task from its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`;
 
 /** The lines of work that a continue word in a session with no line of its own lists. */
 const LINES_SHOWN = 5;
