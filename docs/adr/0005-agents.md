@@ -1,0 +1,122 @@
+---
+status: proposed
+date: 2026-12-10
+---
+
+# Agents: a store, owned repositories and sessions; request threads between Agents
+
+The Operator's projects form one ecosystem of about ten repositories, and each
+project owns its work: cloud-infra owns all infrastructure, kalfa owns the
+agent's tooling, and each app owns its code. An agent that met another
+project's work wrote a brief for that project's owner and told the Operator,
+who copied it into a session of the owner by hand. On 2026-12-09 the alarmi-mk
+agent wrote such a brief for a database on the cluster, and the Operator pasted
+it into a cloud-infra session. Context is also bound to the folder a session
+starts in: kalfa loads the Personal layer and the layer of that repository
+only, so the knowledge that keeps the apps alike (the stack, the conventions,
+the Operator's preferences) is either repeated in each app or given again at
+the start of each one.
+
+The work is organised as Agents instead: each one owns a set of repositories
+and the context to work in them, and work that belongs to another Agent goes
+to it as a request it answers by itself.
+
+**An Agent has a store, the repositories it owns and its sessions.** The store
+is the repository that holds the Agent's context: its instruction file, its
+Rule pack, its Plans and ADRs, and the Project layer of its key in the Memory
+home. The owned repositories are where it works; the live systems it owns
+(the cluster, DNS, Secrets, mail) count the same way. Three Agents start:
+
+| Agent | Store | Owns |
+|---|---|---|
+| Infra | cloud-infra | cloud-infra and its worktrees; the cluster, DNS, Secrets, mail |
+| Kalfa | kalfa | kalfa |
+| Work | its own repository | every app repository, existing and new |
+
+An Agent's main repository is its store; only an Agent without one gets a
+separate store. The Work Agent is that case: it is the general full-stack
+developer of every app, so its store holds what the apps share, and the
+practices the Operator prefers are learned once and kept alike across apps
+instead of being given at the start of each. Which Agent owns booster,
+symbiosis and pult is open. Each repository in booster's Project list has
+exactly one owner; a new repository goes to the Work Agent unless the Operator
+names another; a folder outside the list is free to any Agent. One Agent per
+repository was rejected because the Work Agent's value is the consistency
+across apps, which an Agent per app would learn once per app. Agents as roles
+with no ownership were rejected because an Agent could then change any
+repository without its owner's context, and a request between Agents would
+have no reason.
+
+**The registry is one private file.** It names each Agent, its store, its
+repositories by project key and its live systems, and it lives in the Memory
+home, not in a repository, since every project repository is public. kalfa
+reports a repository in the Project list with no owner or with two.
+
+**A session loads the Personal layer, its Agent's store and the repository it
+works in.** The session's Agent is the owner of the repository it runs in, or
+the Agent its session host names for a session in a free folder. Only the
+current repository's layer loads, never every owned repository: the Work Agent
+in alarmi-mk sees the Work store and alarmi-mk, not doma. No new kind of layer
+is needed, because the store's Project layer is the Agent's layer. Claude Code
+loads instruction files and rules from the folder a session starts in, so
+`kalfa build` writes the Agent's Rule pack into each owned repository beside
+the repository's own pack, as it writes the layer packs today (not portable:
+each Adapter names its own place, as for the layer packs). The Cleanup gets
+one more target: a finding that holds for all of an Agent's repositories goes
+to the store's layer, one about a single repository to that repository's
+layer.
+
+**Each Agent has one main session that is always live.** It starts in the
+store, its session host (booster) keeps it running, resumes it when the host
+starts and starts it again when it exits. The main session receives requests,
+answers what it can and gives larger work as kalfa Tasks to worker sessions it
+starts in an owned repository; a worker's Task close tells the main session.
+Its state lives in the request threads and Task Records, so it resets at
+logical points like any session in Auto mode and loses nothing. A live session
+costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
+tokens, since an idle session past the prompt cache costs the same on its next
+prompt as a resumed one; what it buys is an answer at once and an Agent the
+Operator can see.
+
+**Agents talk through request threads.** A request is a thread in the Memory
+home: the asking Agent and session, the receiving Agent, a status (open,
+taken, question, answered, done, dropped), a hop count, and the messages in
+order. The thread is the record and the delivery only a nudge: kalfa types a
+short prompt that names the thread into the receiver's main session through
+the session host, or starts that session when none lives. The receiver marks
+the thread taken, which is the proof of delivery; a thread not taken is nudged
+again and shown in booster, and the session start of the receiving Agent lists
+its open threads, so a nudge lost while the host was down loses no request. A
+question or an answer nudges the asking session, or the asking Agent's main
+session when that one has ended. As with a background subagent, the asker does
+not wait in its turn: the answer arrives as its next prompt. The first message
+of a request is what a brief held (what, why, which commit), and the asker
+checks the answer as proof (a merged commit, the live object) before it marks
+the thread done. With ADR 0004 the threads live in the Shared home and reach
+the Operator's other machine. Claude Code's own cross-session messages
+(`SendMessage`) were rejected as the mechanism: they exist only in Claude Code,
+address sessions rather than Agents and leave no record outside the
+transcripts; they may serve later as a faster nudge.
+
+**A request starts at once.** The receiving main session takes it on without
+the Operator, as autonomous as the work allows. The receiving Agent's own
+rules still hold: a step that needs the Operator's yes (infrastructure,
+payments, secrets) waits for it, and booster shows the Agent as waiting. A
+thread passes between Agents at most three times before it waits for the
+Operator, which stops two Agents from handing work back and forth. An Agent
+never asks another to do what its own session may not.
+
+**An Agent changes only what it owns.** It reads any repository, so that it can
+write a precise request. A change to another Agent's repositories or live
+systems, or a decision that needs that Agent's context, goes to that Agent as
+a request; a lookup stays local. This replaces the rule
+work-goes-to-its-owner-project and its brief carried by the Operator.
+
+## What this changes
+
+The map of projects in the Personal layer stops holding ownership; the
+registry does. kalfa's session start, `kalfa build` and the Cleanup learn the
+Agent of a session. booster learns Agents: it keeps their main sessions live,
+starts worker sessions for them, delivers the nudges and shows each Agent with
+its sessions and threads. The parts of this that are booster's go to booster as
+a brief.

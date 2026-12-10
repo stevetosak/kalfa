@@ -121,6 +121,32 @@ _Avoid_: autonomous compaction (for the mode), smart compaction, autopilot
 A `/clear` at a logical point of a Task, after which the session goes on from the Task Record with a small context: the Operator's next prompt, or a continue word in an autonomous run, loads the Handoff; in Auto mode the session host types it, without the Operator.
 _Avoid_: compaction (a `/compact` is not a Reset), restart, handoff
 
+### Agents
+
+**Agent**:
+A named owner of work: its Store, the repositories and live systems it owns and changes, and the sessions it runs (ADR 0005). Infra, Kalfa and Work are the first three.
+_Avoid_: bot, persona, role, subagent (a harness's in-session helper)
+
+**Store**:
+The repository that holds an Agent's context: its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key. An Agent's main repository is its Store; the Work Agent has a separate one.
+_Avoid_: context repo, home (the Memory home is another thing)
+
+**Agent registry**:
+The private file in the Memory home that names each Agent, its Store, the repositories it owns and its live systems; each repository has exactly one owner.
+_Avoid_: ownership map, project list (booster's list of repositories)
+
+**Main session**:
+The one session of an Agent that is always live: it starts in the Store, receives requests, answers them or gives the work to worker sessions, and its session host starts it again when it ends.
+_Avoid_: entrypoint, coordinator, lead session
+
+**Worker session**:
+A session an Agent's main session starts in an owned repository to do one Task; its Task close tells the main session.
+_Avoid_: subagent, child session
+
+**Request**:
+A thread from one Agent to another in the Memory home, with a status (open, taken, question, answered, done, dropped) and its messages in order; the thread is the record, and the session host's prompt that names it is only a nudge.
+_Avoid_: brief (what a request's first message holds), message, ticket
+
 ### Memory
 
 **Short-term memory**:
