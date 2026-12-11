@@ -3,14 +3,16 @@
 // answers; the asking Agent replies and marks it done; either side drops it.
 // Each write is one commit in the Memory home, then a nudge to the other side
 // (nudge.ts). `release` is the Operator's: the Module refuses it in an agent's
-// shell (handlers.ts).
-import { type Agent, agentNamed, readRegistry } from '../../src/core/agents.ts';
-import { type AgentHost, agentHostOf } from '../../src/core/agent-host.ts';
+// shell (handlers.ts). `worker` gives a taken thread's work to a worker
+// session (worker.ts).
+import { type Agent, agentNamed, readRegistry, type Role } from '../../src/core/agents.ts';
+import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { hostSessionOf } from '../../src/core/host-session.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { loadProject } from '../../src/core/project.ts';
+import { loadSettings } from '../../src/core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
@@ -18,14 +20,15 @@ import { requireModule } from '../../src/cli/project.ts';
 import { type Delivery, deliverAll, deliveryLine, nudgesOf, renudgeDue, takeText } from './nudge.ts';
 import { applyVerb, heldBy, isLive, newThreadId, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
-
-export type HostOf = (env: NodeJS.ProcessEnv) => AgentHost | undefined;
+import { startWorker } from './worker.ts';
 
 interface Context {
 	home: string;
 	agents: Agent[];
 	/** The Agent this session acts as. */
 	agent?: string;
+	/** The session's role, as its session host named it. */
+	role?: Role;
 	session?: SessionRef;
 	host: () => AgentHost | undefined;
 }
@@ -35,10 +38,12 @@ function contextOf(io: Io, hostOf: HostOf): Context {
 	requireModule(project, 'requests', io.env);
 	const home = memoryHome(io.env);
 	let host: AgentHost | undefined | null = null;
+	const agent = sessionContext(io.env, project).agent;
 	return {
 		home,
 		agents: readRegistry(home),
-		agent: sessionContext(io.env, project).agent?.agent.name,
+		agent: agent?.agent.name,
+		role: agent?.role,
 		session: hostSessionOf(io.env),
 		host: () => (host === null ? (host = hostOf(io.env)) : host),
 	};
@@ -108,7 +113,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	return 0;
 }
 
-/** take, ask, reply, answer, done, drop, release: one message on one thread, then its nudges. */
+/** take, ask, reply, note, answer, done, drop, release: one message on one thread, then its nudges. */
 function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 	return async (args: string[], io: Io): Promise<number> => {
 		const { positionals } = parseCommandArgs(args, {}, true);
@@ -128,6 +133,29 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
 		return 0;
 	};
+}
+
+/** Gives the work of a taken thread to a worker session in a repository the Agent owns. */
+async function worker(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	const { values, positionals } = parseCommandArgs(args, { repo: { type: 'string' }, branch: { type: 'string' }, base: { type: 'string' }, 'done-when': { type: 'string' } }, true);
+	const [id, ...words] = positionals;
+	const goal = words.join(' ').trim();
+	const doneWhen = values['done-when']?.replace(/\s+/g, ' ').trim();
+	if (!id || !values.repo || !values.branch || !goal || !doneWhen) throw new UsageError('give kalfa request worker <id> --repo <key> --branch <name> "<goal>" --done-when "<finish line>"');
+	const ctx = contextOf(io, hostOf);
+	const thread = readThread(ctx.home, id);
+	if (sideOf(thread, ctx, false) !== 'receiver') throw new KalfaError(`only the receiving Agent, ${thread.to}, gives '${id}' to a worker`);
+	if (ctx.role === 'worker') throw new KalfaError('a worker session starts no workers: its Task is its work');
+	const host = ctx.host();
+	if (!host) throw new KalfaError('a worker session needs a session host with Agents (booster) on this machine');
+	const agent = agentNamed(ctx.agents, thread.to)!;
+	const order = { repo: values.repo, branch: values.branch, goal, doneWhen, base: values.base };
+	const started = startWorker(thread, agent, order, { host, env: io.env, settings: loadSettings(io.env), now: now() });
+	writeThread(ctx.home, started.thread, `request note ${id} (${agent.name}): worker ${started.session}`);
+	for (const note of started.notes) io.out(note);
+	io.out(`Started worker session ${started.session} of Agent ${agent.name} in ${started.worktree.path} on Task ${started.task}; the thread notes it.`);
+	io.out('Its Task close writes the result in the thread and nudges this session: do not wait in this turn.');
+	return 0;
 }
 
 /** Sends again the nudge of each thread whose receiver has not taken it for a while. */
@@ -180,21 +208,24 @@ export function requestCommand(hostOf: HostOf = agentHostOf): Command {
 		take: act('take', hostOf),
 		ask: act('ask', hostOf),
 		reply: act('reply', hostOf),
+		note: act('note', hostOf),
 		answer: act('answer', hostOf),
 		done: act('done', hostOf),
 		drop: act('drop', hostOf),
 		release: act('release', hostOf),
+		worker: (args, io) => worker(args, io, hostOf),
 		nudge: (args, io) => nudge(args, io, hostOf),
 		list: (args, io) => list(args, io, hostOf),
 		show: (args, io) => show(args, io, hostOf),
 	};
 	return {
-		summary: 'requests Module: request threads between Agents - ask another Agent, take, ask back, answer with proof, mark done',
+		summary: 'requests Module: request threads between Agents - ask another Agent, take, ask back, give the work to a worker, answer with proof, mark done',
 		usage: [
 			'kalfa request new --to <agent> --summary "<one line>" [--for <thread>]   (the request on stdin: what, why, which commit, the proof wanted)',
 			'       kalfa request take <id>   (the receiving Agent, at once: the proof of delivery)',
-			'       kalfa request ask|answer <id>   (the receiving Agent; the text on stdin, an answer with its proof)',
+			'       kalfa request ask|note|answer <id>   (the receiving Agent; the text on stdin: a question, a step of the work, the answer with its proof)',
 			'       kalfa request reply|done <id>   (the asking Agent; reply on stdin, done after the proof is checked)',
+			'       kalfa request worker <id> --repo <key> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (the receiving Agent: a worker session does the work as a Task in its own worktree; its close reports in the thread)',
 			'       kalfa request drop <id> "<why>"   (either side)',
 			'       kalfa request release <id>   (the Operator only: a request that waits past its chain\'s hops goes on)',
 			'       kalfa request nudge   (nudge again each receiver that has not taken its thread for 5 minutes)',

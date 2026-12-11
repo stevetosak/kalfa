@@ -64,9 +64,9 @@ gets a request as a prompt, answers a small one itself, and gives a larger one
 as a Task to a worker session it starts in an owned repository; the worker's
 Task close nudges the main session, which answers the thread.
 
-- [ ] The main session's skill: take the thread, answer what it can, or start a worker with a Task; report each step in the thread.
-- [ ] `kalfa agent worker --repo <key> "<goal>" --done-when "<finish line>"`: starts a worker session through the host with its Task started and linked to the thread.
-- [ ] A worker's Task close nudges its Agent's main session with the Task's result; the Task Record names its thread.
+- [x] The main session's skill: take the thread, answer what it can, or start a worker with a Task; report each step in the thread (`kalfa request note`); a main session's start names the way.
+- [x] `kalfa request worker <id> --repo <key> --branch <name> "<goal>" --done-when "<finish line>"` (a request verb, since a worker serves a taken thread): starts a worker session through the host in its own worktree, with its Task started and linked to the thread.
+- [x] A worker's Task close notes the Task's result in the thread and nudges the session that took it (its Agent's main session); the Task Record names its thread.
 
 ## 4. Agents in booster
 

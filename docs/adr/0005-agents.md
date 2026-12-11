@@ -74,7 +74,11 @@ starts and starts it again when it exits. The main session receives requests,
 answers what it can and gives larger work as kalfa Tasks to worker sessions it
 starts in an owned repository; a worker's Task close tells the main session.
 Its state lives in the request threads and Task Records, so it resets at
-logical points like any session in Auto mode and loses nothing. A live session
+logical points like any session in Auto mode and loses nothing. A worker works
+in its own worktree next to the repository, on its Task's branch, so it never
+changes a checkout that the Operator or another session works in; its Task
+Record names the thread, and its close notes the result there for the main
+session to check before it answers (added 2026-12-11). A live session
 costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
 tokens, since an idle session past the prompt cache costs the same on its next
 prompt as a resumed one; what it buys is an answer at once and an Agent the

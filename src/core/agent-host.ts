@@ -59,5 +59,8 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 	};
 }
 
+/** Finds the Agent host of a machine; the tests give a fake one. */
+export type HostOf = (env: NodeJS.ProcessEnv) => AgentHost | undefined;
+
 /** The Agent host of this machine: booster, when its program is on PATH. */
-export const agentHostOf = (env: NodeJS.ProcessEnv): AgentHost | undefined => (onPath(env, 'booster') ? boosterAgentHost() : undefined);
+export const agentHostOf: HostOf = (env) => (onPath(env, 'booster') ? boosterAgentHost() : undefined);

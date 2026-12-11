@@ -11,8 +11,9 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { findPlans } from '../../src/core/plans.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { listRecords } from '../../src/core/task-record.ts';
+import { type GitRun, remoteDefault } from '../../src/core/worktree.ts';
 import type { Choice, Prompter } from './prompter.ts';
-import { expandHome, type FirstPrompt, type GitRun, type ModelChoice, type PresetTab, presetTabs, remoteDefault, resolveRepo, type SpaceRequest, type SpaceSettings, tabKey } from './space.ts';
+import { expandHome, type FirstPrompt, type ModelChoice, type PresetTab, presetTabs, resolveRepo, type SpaceRequest, type SpaceSettings, tabKey } from './space.ts';
 
 export interface FormContext {
 	settings: SpaceSettings;
