@@ -29,7 +29,7 @@ export interface AgentHost {
 	folderOf(key: string): string | undefined;
 	/** Starts an agent session for `agent` in `dir` with `prompt` as its first; returns its id. */
 	start(dir: string, agent: string, role: Role, prompt: string): string;
-	/** Types `text` into the session `id` and submits it. */
+	/** Sends `text` to the session `id` as its agent's next turn: booster keeps it while the agent works or asks. */
 	prompt(id: string, text: string): void;
 }
 
