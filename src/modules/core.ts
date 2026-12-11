@@ -277,13 +277,16 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 	return { context: context || undefined, notice: notice || undefined, ...(wake && { wake }) };
 };
 
+/** A continue word often follows a Reset that cleared the question from the screen: a Next that waits for the Operator is asked again. */
+const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes, a test), ask it in a few lines, with what the Operator needs to answer, and end your turn.';
+
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
 function continueContext(record: TaskRecord, repo: string, root: string): string {
 	const elsewhere = repo === root ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
-	if (record.header.status === 'open') return `The Operator continues Task ${record.id}.${elsewhere} ${handoffContext(record)}`;
+	if (record.header.status === 'open') return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record)}`;
 	return [
 		`The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
-		'Go on with the work its Next names; when that is new work, start its Task (kalfa task start). When the Next waits for the Operator (a question, a yes, a test), tell the Operator in a few lines what waits, and end your turn.',
+		`Go on with the work its Next names; when that is new work, start its Task (kalfa task start). ${ASK_WHAT_WAITS}`,
 		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`,
 	].join(' ');
 }
