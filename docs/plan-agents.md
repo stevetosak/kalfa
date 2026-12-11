@@ -2,7 +2,7 @@
 title: "Agents: a store, owned repositories and sessions; request threads between Agents"
 description: "ADR 0005 in steps: an Agent registry and the context of a session, request threads with nudges through the session host, main and worker sessions, Agents in booster, the Work Agent's store, and one live request from the Work Agent to the Infra Agent with no brief pasted by hand."
 type: plan
-status: active
+status: done
 topics: [agents, tooling]
 ---
 
@@ -100,4 +100,4 @@ Personal layer and the app layers; a session in alarmi-mk loads them.
 
 - [x] The Personal rule work-goes-to-its-owner-project becomes the Agent rule (an Agent changes only what it owns; a change elsewhere or a decision that needs another Agent's context is a request); the map of projects points to the registry for ownership. The Personal rule agent-changes-only-what-it-owns replaces it; the map of projects, the Personal Root Hub and the ecosystem decision name the registry (`kalfa agent list`) as the source of ownership and no longer list owners.
 - [x] The three main sessions live in booster. booster's keeper started them in the main instance on 2026-12-11, each in its store: infra and kalfa when the core started, work at its next five-minute read of the registry once the Work store was added. A main session with no turn yet has no transcript to resume, so a core restart starts it new.
-- [ ] One live request from a Work session in alarmi-mk to the Infra Agent, as the Done when line says.
+- [x] One live request from a Work session in alarmi-mk to the Infra Agent, as the Done when line says. On 2026-12-11 a Work session sent the shop's media brief as a request from a one-line prompt, and a second request followed from the first answer. The Infra main session took each within seconds, waited for the Operator's yes and for the Operator's work in the provider's dashboard, and answered with a runbook commit in the infrastructure repository and the live objects; the Work session checked each proof itself and marked both threads done, and booster's Board showed both Agents, their main sessions and the second thread, up to one refresh behind kalfa. One point was not met live: the question back through the thread. Every question was the Operator's to decide (a cost, a backup design, a staging bucket), so the Infra session asked the Operator in its own tab and sent no `ask`; the proof of `ask` and `reply` waits for the first real request that needs it, as an open record.
