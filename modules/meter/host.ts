@@ -15,7 +15,7 @@ export interface HostDriver {
 	waitTurnEnd(id: string, timeoutMs: number): void;
 	/** The agent's own session id (the harness's), which /clear changes. */
 	agentSession(id: string): string | undefined;
-	/** Types `text` into the session and submits it. */
+	/** Types `text` into the session and submits it; booster holds it until the agent is idle and quiet. */
 	prompt(id: string, text: string): void;
 }
 

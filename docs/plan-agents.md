@@ -79,7 +79,7 @@ and shows each Agent with its sessions, its open threads and a mark when it
 waits for the Operator; booster's tests pass, and it is merged and installed.
 
 - [x] An Agent and a role on a session: `booster new` takes both and starts the session with them in its environment (`KALFA_AGENT`, and `KALFA_AGENT_ROLE` as `main` or `worker`; kalfa reads both since part 1); `list -json` shows them as `kalfaAgent` and `kalfaRole`, since `agent` already holds the agent program's session id; `-prompt` gives the first prompt. Needed first, by part 2's nudge.
-- [ ] Delivery: `booster prompt` reaches an idle session as its next turn and waits for a busy one (`booster wait` exists); kalfa finds an Agent's main session through `list -json` and starts one through `booster new`.
+- [x] Delivery: `booster prompt` reaches an idle session as its next turn and waits for a busy one (`booster wait` exists); kalfa finds an Agent's main session through `list -json` and starts one through `booster new`. The core keeps a queue per session and types a waiting prompt once the agent is idle and quiet, one per turn, so a nudge never lands inside a turn or answers a question; `-now` types at once (booster PR #32).
 - [ ] Main sessions that stay live: one per Agent from `kalfa agent list --json`, started in its store, resumed when the core starts, started again when it exits.
 - [ ] The view: each Agent with its sessions (main first), its open threads from `kalfa request list --json` with their status, a mark when a session waits for the Operator (a permission prompt, or a turn that ended with a question to the Operator); it runs `kalfa request nudge` when it refreshes.
 
