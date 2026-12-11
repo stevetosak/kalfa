@@ -65,7 +65,7 @@ it, and the agent keeps its memory without a review by the Operator.
 - [x] `kalfa memory migrate [--dry-run]`: the existing closed Task Records are marked reconciled, since their candidates went through the old path, and those outside the window move to the archive.
 - [x] The kalfa layer: rule forms, Root Hub, subject Hubs, links and the proposed records.
 - [x] The Personal layer, the same way.
-- [ ] The infrastructure repository's layer, the same way.
+- [x] The infrastructure repository's layer, the same way.
 - [ ] The three remaining project layers.
 - [ ] The managed instruction text: the agent writes the new text; the Operator puts it in `/etc/claude-code/CLAUDE.md`, which is root's.
 - [ ] Prove it live: in each repository one session's report size, and one path-scoped rule that loads only when its file is read.
