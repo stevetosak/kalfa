@@ -2,8 +2,8 @@
 // YAML file in the `requests/` folder of the Memory home, private as the home
 // is. The thread is the record; a nudge (nudge.ts) only tells the other side
 // to read it. The receiver takes it (the proof of delivery), may ask questions
-// the asker replies to, and answers with its proof; the asker checks the proof
-// and marks it done, or replies again. Either side may drop it before it is
+// the asker replies to, notes the steps of its work, and answers with its
+// proof; the asker checks the proof and marks it done, or replies again. Either side may drop it before it is
 // done. A thread is never deleted.
 //
 // A hop is one request in a chain: a request made by a session that holds a
@@ -26,7 +26,7 @@ const LIVE: readonly Status[] = ['open', 'taken', 'question', 'answered'];
 export const isLive = (thread: Thread): boolean => LIVE.includes(thread.status);
 
 /** What a message does; `request` opens the thread. */
-export const VERBS = ['request', 'take', 'ask', 'reply', 'answer', 'done', 'drop', 'release'] as const;
+export const VERBS = ['request', 'take', 'ask', 'reply', 'note', 'answer', 'done', 'drop', 'release'] as const;
 export type Verb = (typeof VERBS)[number];
 
 /** How many requests of one chain go on by themselves; the next one waits for the Operator. */
@@ -184,6 +184,8 @@ const RULES: Record<Exclude<Verb, 'request'>, Rule> = {
 	take: { by: ['receiver'], from: ['open'], to: 'taken', text: 'none' },
 	ask: { by: ['receiver'], from: ['taken'], to: 'question', text: 'needed', what: 'the question' },
 	reply: { by: ['asker'], from: ['question', 'answered'], to: 'taken', text: 'needed', what: 'the reply' },
+	// A step of the receiver's work (a worker started, a worker's Task closed): the record only, it nudges no one.
+	note: { by: ['receiver'], from: ['taken', 'question'], text: 'needed', what: 'the step' },
 	answer: { by: ['receiver'], from: ['taken'], to: 'answered', text: 'needed', what: 'the answer and its proof' },
 	done: { by: ['asker'], from: ['answered'], to: 'done', text: 'optional' },
 	drop: { by: ['asker', 'receiver', 'operator'], from: LIVE, to: 'dropped', text: 'needed', what: 'why it is dropped' },

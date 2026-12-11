@@ -148,11 +148,11 @@ The one session of an Agent that is always live: it starts in the Store, receive
 _Avoid_: entrypoint, coordinator, lead session
 
 **Worker session**:
-A session an Agent's main session starts in an owned repository to do one Task; its Task close tells the main session.
+A session an Agent's main session starts to do the work of a request thread as one Task, in its own worktree of a repository the Agent owns; its Task Record names the thread, and its Task close notes the result in the thread and nudges the session that took it. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
-A thread from one Agent to another in the Memory home, with a status (open, taken, question, answered, done, dropped) and its messages in order; the thread is the record, and the session host's prompt that names it is only a nudge.
+A thread from one Agent to another in the Memory home, with a status (open, taken, question, answered, done, dropped) and its messages in order, among them the receiver's notes of each step of its work; the thread is the record, and the session host's prompt that names it is only a nudge.
 _Avoid_: brief (what a request's first message holds), message, ticket
 
 **Nudge**:

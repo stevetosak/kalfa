@@ -35,6 +35,8 @@ export interface TaskJson {
 	/** The Plan's path from the repository root. */
 	plan?: string;
 	doneWhen?: string;
+	/** The request thread a worker session's Task does the work of. */
+	thread?: string;
 	started: string;
 	closed?: string;
 	reconciled?: string;
@@ -194,6 +196,7 @@ export function taskJson(record: TaskRecord): TaskJson {
 		branch: header.branch,
 		plan: header.plan,
 		doneWhen: header['done-when'],
+		thread: header.thread,
 		started: header.started,
 		closed: header.closed,
 		reconciled: header.reconciled,

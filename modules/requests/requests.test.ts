@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { registryPath } from '../../src/core/agents.ts';
 import type { AgentHost, HostAgentSession } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import type { HandlerContext } from '../../src/core/modules.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
+import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
+import { cloned } from '../../test/space-fixtures.ts';
 import { requestCommand } from './command.ts';
-import { requestsModule } from './handlers.ts';
+import { mainSessionLine, requestsModule, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { readThread, threadPath } from './threads.ts';
+import { workerPrompt } from './worker.ts';
 
 const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/work', '    repositories: [github.com/o/app]', '  tools:', '    store: github.com/o/tools', ''].join('\n');
 
@@ -298,4 +303,160 @@ test("kalfa request release is refused in an agent's shell", () => {
 	assert.match(before('node dist/kalfa.mjs request   release x')?.block ?? '', /Operator's/);
 	assert.equal(before('kalfa request list'), undefined);
 	assert.equal(before('kalfa request take release-notes'), undefined);
+});
+
+test('the receiver notes the steps of its work; a note keeps the status and nudges no one', async () => {
+	const { base, app, infra } = machine();
+	const { host, calls } = fakeHost([{ id: 'w1', dir: app, agent: 'work' }]);
+	await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'Steps'], 'Please.', host);
+	assert.match((await request(infra, base, ['note', 'steps'], 'Read the code.', host)).error ?? '', /'steps' is open; note needs it taken or question/);
+	await request(infra, base, ['take', 'steps'], '', host);
+	calls.length = 0;
+	const noted = await request(infra, base, ['note', 'steps'], 'Read the code; a worker comes next.', host);
+	assert.match(noted.out, /^'steps' is taken now\.$/m);
+	assert.equal(calls.length, 0, 'a note nudges no one');
+	assert.match((await request(app, base, ['note', 'steps'], 'x', host)).error ?? '', /only the receiving Agent may note/);
+	assert.match((await request(infra, base, ['note', 'steps'], '', host)).error ?? '', /give the step on stdin/);
+	const last = readThread(memoryHome(base), 'steps').messages.at(-1);
+	assert.deepEqual([last?.verb, last?.by, last?.text], ['note', 'infra', 'Read the code; a worker comes next.']);
+});
+
+/** Agent infra's main session i1 has taken the thread `id`; its store's folder in booster's Project list is a clone with an origin. */
+async function takenByMain(summary: string, id: string) {
+	const { base, app, infra, tools } = machine();
+	const repo = cloned();
+	const main = inSession(base, 'i1');
+	const fake = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }], { 'github.com/o/infra': repo.main });
+	await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', summary], 'Please.', fake.host);
+	await request(infra, main, ['take', id], '', fake.host);
+	fake.calls.length = 0;
+	return { base, app, infra, tools, repo, main, ...fake };
+}
+
+const workerArgs = (id: string, repo = 'github.com/o/infra', branch = 'feat/bigger') => ['worker', id, '--repo', repo, '--branch', branch, 'Make the bigger change', '--done-when', 'the change is merged'];
+
+test('a main session gives a taken thread to a worker: its own worktree, its Task naming the thread, its line of work, a note', async () => {
+	const id = 'a-bigger-change';
+	const { base, infra, repo, main, host, calls } = await takenByMain('A bigger change', id);
+	const started = await request(infra, main, workerArgs(id), '', host);
+	assert.equal(started.error, undefined);
+	const worktree = join(repo.dir, 'proj.worktrees', 'feat-bigger');
+	assert.match(started.out, /^Worktree .* on the new branch feat\/bigger from origin\/(main|master)$/m);
+	assert.match(started.out, /^Task feat-bigger started: /m);
+	assert.match(started.out, /^Started worker session new1 of Agent infra in .*feat-bigger on Task feat-bigger; the thread notes it\.$/m);
+	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', id, 'feat-bigger', 'feat/bigger')]]);
+
+	const record = readRecord(repo.main, 'feat-bigger');
+	assert.deepEqual([record?.header.thread, record?.header.branch, record?.header['done-when'], record?.header.status], [id, 'feat/bigger', 'the change is merged', 'open']);
+	const line = readLine(base, { host: 'booster', id: 'new1' });
+	assert.deepEqual([line?.task, line?.repo], ['feat-bigger', worktree], "the worker's Resets go on with its Task");
+	const thread = readThread(memoryHome(base), id);
+	assert.equal(thread.status, 'taken');
+	const note = thread.messages.at(-1);
+	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
+	assert.equal(note?.text, `Worker session new1 on Task feat-bigger: Make the bigger change\nDone when: the change is merged\nRepository github.com/o/infra, worktree ${worktree}, branch feat/bigger.`);
+});
+
+test('a worker start that the host refused runs again with the same Task and worktree', async () => {
+	const id = 'flaky-host';
+	const { infra, repo, main, host } = await takenByMain('Flaky host', id);
+	const refusing = { ...host, start: () => { throw new Error('the core is down'); } };
+	const failed = await request(infra, main, workerArgs(id), '', refusing);
+	assert.match(failed.error ?? '', /booster could not start the worker session: the core is down\. Task feat-bigger and its worktree stay, so the same command can run again/);
+	assert.equal(readThread(memoryHome(main), id).messages.at(-1)?.verb, 'take', 'no note before the worker started');
+	const again = await request(infra, main, workerArgs(id), '', host);
+	assert.equal(again.error, undefined);
+	assert.match(again.out, /^Worktree .* exists: using it$/m);
+	assert.match(again.out, /^Task feat-bigger exists for this thread: using it$/m);
+	assert.equal(readRecord(repo.main, 'feat-bigger')?.header.thread, id);
+});
+
+test("a worker start is refused where its close could not report, or where the work is not this session's", async () => {
+	const id = 'work-here';
+	const { base, app, infra, repo, main, host } = await takenByMain('Work here', id);
+	const cases: [string, NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
+		[app, base, workerArgs(id), host, /only the receiving Agent, infra, gives 'work-here' to a worker/],
+		[infra, { ...main, KALFA_AGENT_ROLE: 'worker' }, workerArgs(id), host, /a worker session starts no workers: its Task is its work/],
+		[infra, main, workerArgs(id, 'github.com/o/app'), host, /Agent infra does not own github\.com\/o\/app \(it owns github\.com\/o\/infra\); work in another Agent's repository is a request to that Agent/],
+		[infra, main, workerArgs(id), fakeHost().host, /github\.com\/o\/infra is not in booster's Project list/],
+		[infra, main, workerArgs(id), undefined, /a worker session needs a session host with Agents \(booster\)/],
+		[infra, main, ['worker', id, '--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --repo <key> --branch <name>/],
+	];
+	for (const [cwd, env, args, h, says] of cases) assert.match((await request(cwd, env, args, '', h)).error ?? '', says, says.source);
+
+	writeRecord(repo.main, { id: 'feat-taken', header: { schema: 1, goal: 'Other work', status: 'open', started: '2026-12-11' }, sections: [] });
+	assert.match((await request(infra, main, workerArgs(id, undefined, 'feat/taken'), '', host)).error ?? '', /Task 'feat-taken' exists \(open\); name another branch/);
+
+});
+
+test("a worker start is refused when the requests Module is off in the worker's repository", async () => {
+	const { base, app, infra } = machine('[]');
+	for (const dir of [app, infra]) writeFileSync(join(dir, 'kalfa.yaml'), 'schema: 1\nmodules: [requests]\n');
+	const repo = cloned();
+	const main = inSession(base, 'i1');
+	const { host } = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }], { 'github.com/o/infra': repo.main });
+	await request(app, base, ['new', '--to', 'infra', '--summary', 'Off there'], 'x', host);
+	await request(infra, main, ['take', 'off-there'], '', host);
+	const refused = await request(infra, main, workerArgs('off-there'), '', host);
+	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report in the thread/);
+});
+
+/** The worker of `takenByMain`'s thread, started, with its Task closed by `close`. */
+async function closedWorker(close: [string, string][]) {
+	const id = 'a-bigger-change';
+	const setup = await takenByMain('A bigger change', id);
+	await request(setup.infra, setup.main, workerArgs(id), '', setup.host);
+	setup.calls.length = 0;
+	const worktree = join(setup.repo.dir, 'proj.worktrees', 'feat-bigger');
+	const record = readRecord(setup.repo.main, 'feat-bigger')!;
+	writeRecord(worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-11' }, close: new Map(close) });
+	const worker = { ...inSession(setup.base, 'new1'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
+	const closeIn = (env: NodeJS.ProcessEnv, task = 'feat-bigger') =>
+		taskCloseHandler(() => setup.host)({ name: 'task.close', task, record: record.path, session: 's', cwd: worktree } as never, handlerContext(worktree, env));
+	return { ...setup, id, worktree, worker, closeIn };
+}
+
+test("a worker's Task close notes its result in the thread and nudges the session that took it", async () => {
+	const { id, worktree, worker, closeIn, calls, base } = await closedWorker([
+		['Done when', 'holds — merged as abc123'],
+		['Done', 'The change, PR #3.'],
+	]);
+	const reported = await closeIn(worker);
+	assert.equal(reported?.context, `Task feat-bigger's close is noted in request thread ${id}.\nnudged Agent infra in session i1, the one on the thread`);
+	assert.deepEqual(calls, [
+		[
+			'prompt',
+			'i1',
+			`kalfa request ${id}: the worker's Task feat-bigger closed (Done when holds). Read its result (kalfa request show ${id}; kalfa task show --handoff --task feat-bigger in ${worktree}), check it, then answer the thread with its proof (kalfa request answer ${id}), or give what is left to another worker.`,
+		],
+	]);
+	const note = readThread(memoryHome(base), id).messages.at(-1);
+	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
+	assert.equal(note?.text, `Task feat-bigger closed by its worker, in ${worktree}.\nDone when: holds — merged as abc123\nDone: The change, PR #3.`);
+	assert.equal(readThread(memoryHome(base), id).status, 'taken', 'the main session answers, not the close');
+});
+
+test("a worker's close reports nothing where it cannot: another Agent's session, a finished thread, a Task with no thread", async () => {
+	const { app, base, id, worker, closeIn, calls, repo } = await closedWorker([['Done when', 'not met — the API is missing']]);
+	const other = await closeIn({ ...worker, KALFA_AGENT: 'tools' });
+	assert.match(other?.notice ?? '', /Task feat-bigger does the work of 'a-bigger-change', which Agent infra received; this session is Agent tools's, so its close is not reported there/);
+	await request(app, inSession(base, 'w1'), ['drop', id, 'not', 'needed'], '', fakeHost().host);
+	const dropped = await closeIn(worker);
+	assert.match(dropped?.notice ?? '', /the close of Task feat-bigger is not noted in request thread a-bigger-change: 'a-bigger-change' is dropped; note needs it taken or question/);
+	assert.equal(calls.length, 0);
+	writeRecord(repo.main, { id: 'feat-plain', header: { schema: 1, goal: 'Plain', status: 'closed', started: '2026-12-11', closed: '2026-12-11' }, sections: [] });
+	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
+});
+
+test('a main session is told how to work its requests, with threads or without', async () => {
+	const { base, app, infra } = machine();
+	const main = { ...base, KALFA_AGENT_ROLE: 'main' };
+	const handler = requestsModule.handlers['session.start'];
+	const start = { name: 'session.start', source: 'startup', session: 's', cwd: infra } as const;
+	assert.deepEqual(await handler(start as never, handlerContext(infra, main)), { context: mainSessionLine('infra') });
+	await request(app, base, ['new', '--to', 'infra', '--summary', 'Take me'], 'x', fakeHost().host);
+	const listed = (await handler(start as never, handlerContext(infra, main)))?.context?.split('\n');
+	assert.equal(listed?.[0], mainSessionLine('infra'));
+	assert.equal(listed?.at(-1), '- take-me (open, work → infra): Take me');
+	assert.match(mainSessionLine('infra'), /answer a small one yourself .* give a larger one to a worker session \(kalfa request worker\)/);
 });

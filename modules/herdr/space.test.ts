@@ -5,10 +5,11 @@ import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
 import { UsageError } from '../../src/cli/command.ts';
 import { DEFAULT_SETTINGS } from '../../src/core/settings.ts';
 import { readRecord } from '../../src/core/task-record.ts';
+import { prepareWorktree } from '../../src/core/worktree.ts';
 import { captureIo } from '../../test/helpers.ts';
 import { cloned, fakeHerdr, git, machine } from '../../test/space-fixtures.ts';
 import { spaceCommand } from './command.ts';
-import { prepareWorktree, resolveRepo, spaceSettings, tabTitle } from './space.ts';
+import { resolveRepo, spaceSettings, tabTitle } from './space.ts';
 
 const presets = { 'default-preset': 'dev', presets: { dev: [{ agent: 'claude' }, { label: 'git', run: 'lazygit' }] } };
 
@@ -29,17 +30,6 @@ test('a repository is a path or a bare name in space-dirs, and always its main c
 	assert.throws(() => resolveRepo('nope', '/', [dir], {}), /no repository 'nope'/);
 	const { path } = prepareWorktree(main, 'feat/side');
 	assert.equal(resolveRepo(path, '/', [], {}), main, 'a worktree path gives the main checkout');
-});
-
-test('a Task worktree: a new branch from the remote default, an existing one reused, a remote branch tracked', () => {
-	const { dir, main, origin } = cloned();
-	const made = prepareWorktree(main, 'feat/new');
-	assert.equal(made.path, join(dir, 'proj.worktrees', 'feat-new'));
-	assert.match(made.note, /new branch feat\/new from origin\/(main|master)/);
-	assert.match(prepareWorktree(main, 'feat/new').note, /exists: using it/);
-
-	git(origin, 'branch', 'feat/remote', 'HEAD');
-	assert.match(prepareWorktree(main, 'feat/remote').note, /tracking origin\/feat\/remote/);
 });
 
 test('space open: a new Workspace gets the Preset; an open one is only focused, unless --preset is given', async () => {
@@ -80,15 +70,6 @@ test('space open --task: worktree, branch and Task Record in the main checkout; 
 	const reopened = fakeHerdr([{ workspace_id: 'w3', label: 'proj' }]);
 	await space(reopened.exec, '--task', 'feat/x', '--preset', 'pair');
 	assert.equal(reopened.calls.filter((c) => c[0] === 'agent' && c[1] === 'start').length, 2, 'an open Task needs only --task');
-});
-
-test('space open --base: a new branch starts at the base (a local ref or a branch on origin); an existing branch ignores it', async () => {
-	const { main, origin } = cloned();
-	git(origin, 'branch', 'release', 'HEAD');
-	const made = prepareWorktree(main, 'feat/b', undefined, 'release');
-	assert.match(made.note, /new branch feat\/b from origin\/release/);
-	assert.match(prepareWorktree(main, 'feat/b', undefined, 'release').note, /--base release is not used, the branch exists/);
-	assert.throws(() => prepareWorktree(main, 'feat/c', undefined, 'nope'), /--base nope: no branch, tag or commit/);
 });
 
 test('space open --model and --prompt: models by tab key or for all; the first agent tab gets the prompt, or none', async () => {
