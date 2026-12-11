@@ -99,5 +99,5 @@ Personal layer and the app layers; a session in alarmi-mk loads them.
 **Done when:** the Plan's Done when line holds.
 
 - [x] The Personal rule work-goes-to-its-owner-project becomes the Agent rule (an Agent changes only what it owns; a change elsewhere or a decision that needs another Agent's context is a request); the map of projects points to the registry for ownership. The Personal rule agent-changes-only-what-it-owns replaces it; the map of projects, the Personal Root Hub and the ecosystem decision name the registry (`kalfa agent list`) as the source of ownership and no longer list owners.
-- [ ] The three main sessions live in booster.
+- [x] The three main sessions live in booster. booster's keeper started them in the main instance on 2026-12-11, each in its store: infra and kalfa when the core started, work at its next five-minute read of the registry once the Work store was added. A main session with no turn yet has no transcript to resume, so a core restart starts it new.
 - [ ] One live request from a Work session in alarmi-mk to the Infra Agent, as the Done when line says.
