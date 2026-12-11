@@ -144,11 +144,15 @@ The private file in the Memory home that names each Agent, its Store, the reposi
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is always live: it starts in the Store, receives requests, answers them or gives the work to worker sessions, and its session host starts it again when it ends.
+The one session of an Agent that is always live: it starts in the Store, it is the Operator's way in to the Agent, and its session host starts it again when it ends. It receives no requests (since 2026-12-11): each thread has its own request session, so a request never lands in work the Operator does there.
 _Avoid_: entrypoint, coordinator, lead session
 
+**Request session**:
+A session kalfa starts through the session host for one side of one request thread, in the Agent's Store, when a nudge finds no live session on the thread for that side; the thread records it. As the receiver it takes the thread, does a small request itself and gives a larger one to a worker session; as the asker it answers a question or checks an answer. It closes once the thread is done or dropped and its turn has ended.
+_Avoid_: thread session, receiver session (it may serve the asker)
+
 **Worker session**:
-A session an Agent's main session starts to do the work of a request thread as one Task, in its own worktree of a repository the Agent owns; its Task Record names the thread, and its Task close notes the result in the thread and nudges the session that took it. A worker starts no workers.
+A session an Agent's request session starts to do the work of a request thread as one Task, in its own worktree of a repository the Agent owns; its Task Record names the thread, and its Task close notes the result in the thread and nudges the thread's own session. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
@@ -156,7 +160,7 @@ A thread from one Agent to another in the Memory home, with a status (open, take
 _Avoid_: brief (what a request's first message holds), message, ticket
 
 **Nudge**:
-The one-line prompt that names a request thread, typed through the session host into a session of the other side: the session on the thread while it lives, else the Agent's main session, started with the nudge when none lives. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
+The one-line prompt that names a request thread, typed through the session host into a session of the other side: a live session on the thread for that side (the asking session or the one that took it, then its request session), else a new request session started with the nudge; never the Agent's main session. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Hop**:

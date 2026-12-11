@@ -2,7 +2,8 @@
 // A session acts as its Agent: the receiving Agent takes a thread, asks and
 // answers; the asking Agent replies and marks it done; either side drops it.
 // Each write is one commit in the Memory home, then a nudge to the other side
-// (nudge.ts). `release` is the Operator's: the Module refuses it in an agent's
+// (nudge.ts), which may start a request session for the thread; a done or a
+// drop closes the thread's request sessions. `release` is the Operator's: the Module refuses it in an agent's
 // shell (handlers.ts). `worker` gives a taken thread's work to a worker
 // session (worker.ts).
 import { type Agent, agentNamed, readRegistry, type Role } from '../../src/core/agents.ts';
@@ -17,7 +18,7 @@ import { type Command, parseCommandArgs, UsageError } from '../../src/cli/comman
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
-import { type Delivery, deliverAll, deliveryLine, nudgesOf, renudgeDue, takeText } from './nudge.ts';
+import { closeSessions, deliverAll, deliveryLine, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
 import { applyVerb, heldBy, isLive, newThreadId, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
 import { startWorker } from './worker.ts';
@@ -61,11 +62,6 @@ function sideOf(thread: Thread, ctx: Context, operatorMay: boolean): Side {
 	throw new KalfaError(ctx.agent ? `this session is Agent ${ctx.agent}'s; '${thread.id}' is between ${thread.from.agent} and ${thread.to}` : noAgent);
 }
 
-/** Writes `nudged` on a thread whose receiver a nudge reached. */
-function markNudged(ctx: Context, thread: Thread, deliveries: readonly Delivery[]): void {
-	if (deliveries.some((d) => d.agent === thread.to && d.how !== 'none')) writeThread(ctx.home, { ...thread, nudged: now() }, `request nudged ${thread.id} (${thread.to})`);
-}
-
 async function textOf(io: Io): Promise<string | undefined> {
 	return (await io.stdin()).trim() || undefined;
 }
@@ -107,13 +103,13 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return 0;
 	}
 	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.host(), ctx.agents);
-	markNudged(ctx, thread, deliveries);
+	recordDeliveries(ctx.home, thread, deliveries, true, now());
 	for (const d of deliveries) io.out(deliveryLine(d));
 	io.out('Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
 
-/** take, ask, reply, note, answer, done, drop, release: one message on one thread, then its nudges. */
+/** take, ask, reply, note, answer, done, drop, release: one message on one thread, then its nudges; a thread that ends closes its request sessions. */
 function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 	return async (args: string[], io: Io): Promise<number> => {
 		const { positionals } = parseCommandArgs(args, {}, true);
@@ -128,8 +124,9 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		writeThread(ctx.home, next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
 		io.out(`'${id}' is ${next.status} now.`);
 		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.host(), ctx.agents);
-		if (verb === 'release') markNudged(ctx, next, deliveries);
+		const written = recordDeliveries(ctx.home, next, deliveries, verb === 'release', now());
 		for (const d of deliveries) io.out(deliveryLine(d));
+		if (verb === 'done' || verb === 'drop') for (const line of closeSessions(written, ctx.host())) io.out(line);
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
 		return 0;
 	};
@@ -170,8 +167,8 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return 0;
 	}
 	for (const thread of due) {
-		const deliveries = deliverAll([{ agent: thread.to, text: takeText(thread) }], host, ctx.agents);
-		markNudged(ctx, thread, deliveries);
+		const deliveries = deliverAll([nudgeTo(thread, 'receiver', takeText(thread))], host, ctx.agents);
+		recordDeliveries(ctx.home, thread, deliveries, true, now());
 		for (const d of deliveries) io.out(`${thread.id}: ${deliveryLine(d)}`);
 	}
 	return 0;
