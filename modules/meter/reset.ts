@@ -6,13 +6,13 @@
 // session cannot clear itself while its turn runs: the waiter waits for the
 // turn to end, leaves the Handoff marker for the new session, types /clear,
 // waits for a new agent session id (the proof that it cleared) and carries
-// the meter state to it. When the work goes on by itself (the default since
-// 2026-12-10: the Operator found the cleared, waiting sessions a stop), it
-// waits until the new session's start has taken the marker, so the session's
-// wakes are written, and types the continue word that names the Task; the
-// Core loads the Handoff from the session's line of work. A point marked
-// --wait types nothing: the new session's notice shows the Next, and the
-// Operator's answer brings the Handoff (handlers.ts). Each Reset, keep and
+// the meter state to it. Then it waits until the new session's start has
+// taken the marker, so the session's wakes are written, and types the
+// continue word that names the Task; the Core loads the Handoff from the
+// session's line of work. Every Reset goes on by itself (Operator,
+// 2026-12-11): a session cleared to wait showed the Operator nothing to go on
+// with until they typed "continue", so a Next that waits for the Operator is
+// asked by the new session at once (handlers.ts). Each Reset, keep and
 // failure goes to resets.jsonl with the facts known then; the usage report
 // measures its cost and saving from the transcripts later.
 import { spawn } from 'node:child_process';
@@ -45,11 +45,10 @@ export const resetJobSchema = z.strictObject({
 	model: z.string(),
 	context: z.number(),
 	trigger: z.enum(RESET_TRIGGERS),
-	/** The session goes on by itself: the continue word follows the /clear; otherwise it waits for the Operator. */
-	goOn: z.boolean(),
 });
 
 export type ResetJob = z.infer<typeof resetJobSchema>;
+export type ResetTrigger = ResetJob['trigger'];
 
 const entrySchema = z.object({
 	at: z.number(),
@@ -70,7 +69,7 @@ const entrySchema = z.object({
 	reason: z.string().optional(),
 	/** What started it (entries from 2026-12-04 on); a keep: a Section close without --switch. */
 	trigger: z.enum(RESET_TRIGGERS).optional(),
-	/** The session went on by itself ("continue"), not waiting for the Operator. */
+	/** Entries until 2026-12-11, when a Reset could wait for the Operator: whether it went on by itself. */
 	goOn: z.boolean().optional(),
 });
 
@@ -106,20 +105,18 @@ const tag = (host: HostName, id: string) => hostTag({ host, id });
 const pendingPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.pending`);
 const handoffPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.handoff`);
 
-/** What the new session's first prompt loads: the Task's Handoff; `goOn`: the waiter types the continue word. */
-export interface HandoffMark {
-	task: string;
-	repo: string;
-	goOn?: boolean;
-}
+/** What the new session's first prompt loads: the Task's Handoff; `trigger` names the point in the notice. */
+const handoffMarkSchema = z.object({ task: z.string(), repo: z.string(), trigger: z.enum(RESET_TRIGGERS) });
+
+export type HandoffMark = z.infer<typeof handoffMarkSchema>;
 
 /** The waiter leaves it before /clear; the new session's start takes it (once, and only within the turn wait). */
 export function takeHandoff(dir: string, host: HostName, id: string, now: number): HandoffMark | undefined {
 	const path = handoffPath(dir, host, id);
 	try {
-		const fresh = now - statSync(path).mtimeMs < CLEAR_WAIT_MS;
-		const mark = JSON.parse(readFileSync(path, 'utf8')) as HandoffMark;
-		return fresh && typeof mark.task === 'string' && typeof mark.repo === 'string' ? { task: mark.task, repo: mark.repo, ...(mark.goOn && { goOn: true }) } : undefined;
+		if (now - statSync(path).mtimeMs >= CLEAR_WAIT_MS) return undefined;
+		const mark = handoffMarkSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
+		return mark.success ? mark.data : undefined;
 	} catch {
 		return undefined;
 	} finally {
@@ -158,7 +155,7 @@ export interface WaiterDeps {
 /** The Reset itself, run by the waiter; the entry it returns is also logged. */
 export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 	const { driver, dir } = deps;
-	const base = { at: deps.now(), repo: job.repo, task: job.task, model: job.model, context: job.context, from: job.session, trigger: job.trigger, goOn: job.goOn };
+	const base = { at: deps.now(), repo: job.repo, task: job.task, model: job.model, context: job.context, from: job.session, trigger: job.trigger };
 	const fail = (reason: string): ResetEntry => ({ ...base, kind: 'failed', reason });
 	let entry: ResetEntry;
 	try {
@@ -180,7 +177,7 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 		if (driver.agentSession(job.id) !== job.session) return fail('the session runs another conversation now; nothing typed');
 		mkdirSync(dir, { recursive: true });
 		const mark = handoffPath(dir, job.host, job.id);
-		writeFileSync(mark, JSON.stringify({ task: job.task, repo: job.repo, ...(job.goOn && { goOn: true }) } satisfies HandoffMark));
+		writeFileSync(mark, JSON.stringify({ task: job.task, repo: job.repo, trigger: job.trigger } satisfies HandoffMark));
 		driver.prompt(job.id, '/clear');
 		const next = waitFor(() => driver.agentSession(job.id), (id) => !!id && id !== job.session);
 		if (!next) {
@@ -189,7 +186,6 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 		}
 		const { level: _, ...carried } = readState(dir, job.session);
 		writeState(dir, next, { ...carried, level: 0 });
-		if (!job.goOn) return { ...base, kind: 'reset', to: next };
 		// Typed before the new session's start has run, the prompt would find no wake and load no Handoff.
 		if (!waitFor(() => !existsSync(mark), (taken) => taken)) {
 			rmSync(mark, { force: true });

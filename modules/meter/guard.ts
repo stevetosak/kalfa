@@ -14,8 +14,9 @@
 //   host.ts): no token count triggers anything. From RESET_FROM a logical
 //   point resets the session when its turn ends (reset.ts): a Section close
 //   with --switch, a Task close, `kalfa meter reset`; so the work, not the
-//   size, decides. The session goes on by itself after it, unless the point is
-//   marked --wait. From LARGE_AT the agent gets a note, nothing more.
+//   size, decides. The session always goes on by itself after it, and asks at
+//   once when the Next waits for the Operator. From LARGE_AT the agent gets a
+//   note, nothing more.
 //   Idle guard: after IDLE_MS without a request, from GUARD_FROM tokens,
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
@@ -58,10 +59,10 @@ export function largeLevel(context: number): number {
 }
 
 /** What Auto mode does, for the agent: at session start and in the note at a large context. */
-export const AUTO_RULE = `Close a Section (\`kalfa section close\`) at each logical end, with what the next work needs in Found and Next. Where the work moves to another subject or part, pass \`--switch\`: from ${k(RESET_FROM)} this session then resets (/clear) when your turn ends, without the Operator, and goes on by itself from the Next; a Task close resets it the same way, and \`kalfa meter reset\` at another break. When the next step waits for the Operator (a question, a yes, a test), add \`--wait\`: the session then waits, and the Operator sees the Next. Never ask the Operator to compact.`;
+export const AUTO_RULE = `Close a Section (\`kalfa section close\`) at each logical end, with what the next work needs in Found and Next. Where the work moves to another subject or part, pass \`--switch\`: from ${k(RESET_FROM)} this session then resets (/clear) when your turn ends, without the Operator, and goes on by itself from the Next; a Task close resets it the same way, and \`kalfa meter reset\` at another break. When the next step waits for the Operator (a question, a yes, a test), write it in the Next: the new session asks it at once. Never ask the Operator to compact.`;
 
 /** The rule in one short line for session start, where every character counts against the harness's hook cap. */
-export const AUTO_START = `Auto mode (kalfa meter): close a Section at each logical end; from ${k(RESET_FROM)}, \`--switch\` (the work moves on) or a Task close resets this session when your turn ends, and it goes on by itself from the Next; add \`--wait\` when the Next waits for the Operator. Never ask the Operator to compact.`;
+export const AUTO_START = `Auto mode (kalfa meter): close a Section at each logical end; from ${k(RESET_FROM)}, \`--switch\` (the work moves on) or a Task close resets this session when your turn ends, and it goes on by itself from the Next, asking at once what waits for the Operator. Never ask the Operator to compact.`;
 
 /** Auto mode's note at a large context: the size, and the rule; nothing resets. */
 export function largeNote(context: number): string {

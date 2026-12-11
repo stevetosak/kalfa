@@ -172,7 +172,7 @@ test('the first prompt after /clear: a continue word loads the Handoff once', as
 	await start('s1');
 	assert.equal(existsSync(wakePath(root, 'prompt.submit', 's1')), true);
 	const first = await prompt(' Continue! ');
-	assert.match(first.context.join('\n'), /^The Operator continues Task feat-monitoring\. Continue the Task from its record[\s\S]*\nDone when: it works\n[\s\S]*Next: render it\.$/);
+	assert.match(first.context.join('\n'), /^The Operator continues Task feat-monitoring\. When the Next waits for the Operator \(a question, a yes, a test\), ask it[\s\S]*end your turn\. Continue the Task from its record[\s\S]*\nDone when: it works\n[\s\S]*Next: render it\.$/);
 	assert.deepEqual(first.notice, ['kalfa: Handoff of Task feat-monitoring loaded']);
 	assert.equal(existsSync(wakePath(root, 'prompt.submit', 's1')), false);
 	assert.deepEqual((await prompt('continue')).context, []);
@@ -269,7 +269,7 @@ test('"continue" in a host session with no line of its own lists the lines of th
 
 	// Its own line, once it has one: the Handoff, after a start too.
 	writeLine(env, hostOf('b3'), { task: 'feat-monitoring', repo: root });
-	assert.match(await firstPrompt('s3'), /^The Operator continues Task feat-monitoring\. Continue the Task from its record/);
+	assert.match(await firstPrompt('s3'), /^The Operator continues Task feat-monitoring\. When the Next waits for the Operator[\s\S]*Continue the Task from its record/);
 });
 
 test('before a compaction the summary is told what the Task needs: goal, finish line, Decisions, Next', async () => {
@@ -336,7 +336,7 @@ test('a repository without Plans or Tasks gets no session report', async () => {
 	assert.equal(await coreModule.handlers['session.start']!({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup' }, context), undefined);
 });
 
-test('section close hands the handlers the session the harness names, --switch (or its older name --go-on) and --wait; --keep still parses', async () => {
+test('section close hands the handlers the session the harness names and --switch (or its older name --go-on); --keep and --wait still parse and change nothing', async () => {
 	const seen: unknown[] = [];
 	const spy = { name: 'docs', handlers: { 'section.close': (event: unknown) => void seen.push(event) } };
 	const withSession = new Map([['fake', { ...fakeAdapter, currentSession: (env: NodeJS.ProcessEnv) => env.FAKE_SESSION }]]);
@@ -350,13 +350,11 @@ test('section close hands the handlers the session the harness names, --switch (
 	await close.run(['close', 'four', '--keep'], io());
 	await close.run(['close', 'five'], io());
 	const fields = (e: unknown) => {
-		const { sessionId, switch: workSwitch, wait } = e as { sessionId?: string; switch?: boolean; wait?: boolean };
-		return [sessionId, workSwitch, wait];
+		const { sessionId, switch: workSwitch, ...rest } = e as { sessionId?: string; switch?: boolean; wait?: boolean };
+		return [sessionId, workSwitch, 'wait' in rest];
 	};
-	assert.deepEqual(seen.map(fields), [['s9', true, undefined], ['s9', true, undefined], ['s9', true, true], ['s9', undefined, undefined], ['s9', undefined, undefined]]);
+	assert.deepEqual(seen.map(fields), [['s9', true, false], ['s9', true, false], ['s9', true, false], ['s9', undefined, false], ['s9', undefined, false]]);
 	await assert.rejects(close.run(['close', 'x', '--keep', '--switch'], io()), /--keep cannot go with --switch/);
-	await assert.rejects(close.run(['close', 'x', '--wait'], io()), /--wait goes with --switch/);
-	await assert.rejects(close.run(['close', 'x', '--go-on', '--wait'], io()), /--wait cannot go with --go-on/);
 	assert.equal(seen.length, 5, 'a refused close raises nothing');
 	await assert.rejects(close.run(['close', 'six', '--no-reset', '4'], captureIo(root, inHarness, '**Done:** x\n')), /Unknown option '--no-reset'/);
 });

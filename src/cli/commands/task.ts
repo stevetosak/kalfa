@@ -70,6 +70,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			return 0;
 		},
 		async close(args, io) {
+			// --wait made the Reset wait for the Operator until 2026-12-11; it still parses for sessions started before then.
 			const { values } = parseCommandArgs(args, { ...taskOption, wait: { type: 'boolean' } });
 			const project = requireProject(io);
 			const record = openRecord(project, taskId(project, values.task));
@@ -79,7 +80,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			const path = writeRecord(project.root, { ...record, header: { ...record.header, status: 'closed', closed: today() }, close });
 			io.out(`Task ${record.id} closed: ${path}`);
 			markLine(io.env, { task: record.id, repo: project.root });
-			report(await raise({ name: 'task.close', task: record.id, record: path, ...(values.wait && { wait: true }) }, project, io, adapters, registry), io);
+			report(await raise({ name: 'task.close', task: record.id, record: path }, project, io, adapters, registry), io);
 			return 0;
 		},
 		async reconciled(args, io) {
@@ -126,7 +127,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 
 	return {
 		summary: 'Start, close, mark reconciled, show or list the Task Records of this repository',
-		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>] [--wait]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>; --wait: the Next waits for the Operator, so a Reset in Auto mode waits too)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]',
+		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
@@ -142,17 +143,16 @@ export const NO_DECISIONS = 'kalfa: this Section has no **Decisions:** part. If 
 export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
 	return {
 		summary: 'Record a closed Section in the Task Record (its parts as Markdown on stdin)',
-		usage: 'kalfa section close "<title>" [--task <id>] [--switch [--wait]] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF\n   (--switch: the work moves on, so Auto mode resets the session when the turn ends, and it goes on by itself from the Next; --wait: the Next waits for the Operator, so after the Reset the session waits; --go-on: the older name of --switch)',
+		usage: 'kalfa section close "<title>" [--task <id>] [--switch] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF\n   (--switch: the work moves on, so Auto mode resets the session when the turn ends, and it goes on by itself from the Next; --go-on: the older name of --switch)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			if (sub !== 'close') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
 			// --keep was the opt-out before the Reset became opt-in (2026-12-04); it is the default now and still parses.
 			// --go-on was the autonomous run's switch before every switch went on by itself (2026-12-10).
+			// --wait made the Reset wait for the Operator until 2026-12-11; it still parses and changes nothing.
 			const { values, positionals } = parseCommandArgs(rest, { ...taskOption, switch: { type: 'boolean' }, 'go-on': { type: 'boolean' }, wait: { type: 'boolean' }, keep: { type: 'boolean' } }, true);
 			const moves = values.switch || values['go-on'];
 			if (values.keep && moves) throw new UsageError('--keep cannot go with --switch or --go-on');
-			if (values.wait && !moves) throw new UsageError('--wait goes with --switch: without a switch nothing resets');
-			if (values.wait && values['go-on']) throw new UsageError('--wait cannot go with --go-on');
 			const title = positionals.join(' ').trim();
 			if (!title) throw new UsageError('give the Section title');
 			const project = requireProject(io);
@@ -162,7 +162,7 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			io.out(`Section "${title}" recorded in ${path}`);
 			if (!section.parts.has('Decisions')) io.err(NO_DECISIONS);
 			markLine(io.env, { task: record.id, repo: project.root });
-			report(await raise({ name: 'section.close', task: record.id, record: path, section, ...(moves && { switch: true }), ...(values.wait && { wait: true }) }, project, io, adapters, registry), io);
+			report(await raise({ name: 'section.close', task: record.id, record: path, section, ...(moves && { switch: true }) }, project, io, adapters, registry), io);
 			return 0;
 		},
 	};

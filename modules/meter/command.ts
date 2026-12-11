@@ -2,9 +2,9 @@
 // machine (report.ts), with the Resets of Auto mode. It reads machine data, so
 // it runs anywhere, with or without the Module on in a repository.
 // `kalfa meter auto [off]`: the agent turns Auto mode on for its own session,
-// only when the Operator asks for an autonomous run. `kalfa meter reset
-// [--wait]`: the agent asks for a Reset at a logical point that is no
-// Section or Task close. `kalfa meter reset-wait` is the detached waiter that
+// only when the Operator asks for an autonomous run. `kalfa meter reset`:
+// the agent asks for a Reset at a logical point that is no Section or Task
+// close. `kalfa meter reset-wait` is the detached waiter that
 // a logical point starts (reset.ts).
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
@@ -37,7 +37,7 @@ function sources(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): Command {
 	return {
 		summary: 'meter Module: where the usage went (API-equivalent dollars), from the sessions on this machine',
-		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset [--wait]   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close; it goes on by itself, or with --wait waits for the Operator)',
+		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close; it goes on by itself)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			if (sub === 'auto') return auto(adapters, rest, io);
@@ -95,11 +95,11 @@ const REFUSED = {
 	pending: 'a Reset of this session already waits for the turn to end',
 } as const;
 
-/** `kalfa meter reset [--wait]`: the agent's Reset at a logical point that is no Section or Task close. */
+/** `kalfa meter reset`: the agent's Reset at a logical point that is no Section or Task close. */
 function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, now: () => number): number {
-	// --go-on was the autonomous run's switch before every Reset went on by itself (2026-12-10); it still parses.
-	const { values } = parseCommandArgs(args, { wait: { type: 'boolean' }, 'go-on': { type: 'boolean' } });
-	if (values.wait && values['go-on']) throw new UsageError('--wait cannot go with --go-on');
+	// Older flags that still parse and change nothing: --go-on (every Reset went on by itself from 2026-12-10) and
+	// --wait (it made the Reset wait for the Operator until 2026-12-11; sessions started before then still pass it).
+	parseCommandArgs(args, { wait: { type: 'boolean' }, 'go-on': { type: 'boolean' } });
 	const adapter = [...adapters.values()].find((a) => a.detect(io.env));
 	const sessionId = adapter?.currentSession?.(io.env);
 	const project = loadProject(io.cwd);
@@ -116,11 +116,10 @@ function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, n
 			cwd: io.cwd,
 			task: record?.id ?? '',
 			trigger: 'command',
-			goOn: !values.wait,
 		},
 		{ spawn: spawnWaiter, now },
 	);
 	if (refused) throw new KalfaError(`kalfa meter reset: no Reset: ${REFUSED[refused]}`);
-	io.out(values.wait ? "This session resets (/clear) when your turn ends and waits; the Operator's next prompt loads the Task's Handoff." : 'This session resets when your turn ends: /clear, then "continue". End your turn now.');
+	io.out('This session resets when your turn ends: /clear, then "continue". End your turn now.');
 	return 0;
 }
