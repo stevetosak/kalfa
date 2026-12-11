@@ -17,7 +17,8 @@ export const AGENT_ENV = 'KALFA_AGENT';
 /** The session's role, as its session host names it. */
 export const ROLE_ENV = 'KALFA_AGENT_ROLE';
 
-export const ROLES = ['main', 'worker'] as const;
+/** main: the Agent's way in for the Operator, kept live by its session host; request: one session per request thread (modules/requests); worker: a session for one Task of a thread. */
+export const ROLES = ['main', 'request', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 
 const projectKeySchema = z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo');
@@ -116,7 +117,7 @@ export function sessionAgent(home: string, env: NodeJS.ProcessEnv, key: string |
 	const named = env[AGENT_ENV] || undefined;
 	const rawRole = env[ROLE_ENV] || undefined;
 	const role = ROLES.find((r) => r === rawRole);
-	if (rawRole && !role) notes.push(`${ROLE_ENV}=${rawRole} is not a role (${ROLES.join(' or ')}); the session has none`);
+	if (rawRole && !role) notes.push(`${ROLE_ENV}=${rawRole} is not a role (${ROLES.join(', ')}); the session has none`);
 	const owners = key ? ownersOf(agents, key) : [];
 	if (owners.length > 1) {
 		notes.push(`${key} has ${owners.length} owners in the registry (${owners.map((a) => a.name).join(', ')}); the session has no Agent until one is removed`);

@@ -1,6 +1,6 @@
 ---
 name: request
-description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); a main session answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>" or "kalfa worker:", when the session start lists request threads or names a main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
+description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); each thread has its own request session, which answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>" or "kalfa worker:", when the session start lists request threads or names a request or main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
 ---
 
 # Request threads
@@ -29,10 +29,24 @@ thread is one hop further in its chain; if the session works on more than one,
 name the one it serves with `--for <id>`. The fourth request in a chain waits
 for the Operator; tell the Operator its id, never release it.
 
+## Where a thread is worked
+
+Each thread has sessions of its own. A nudge goes to a live session on the
+thread for its side (the asking session, the session that took it, or the
+request session kalfa started for that side); when none lives, kalfa starts a
+request session in the Agent's store with the nudge as its first prompt. So a
+request never lands in a session that works on other work.
+
+- A request session works its side of its one thread and nothing else. When
+  the thread is done or dropped, kalfa closes it once its turn has ended.
+- A main session, or a session with no role, takes or works a thread only when
+  the Operator asks. Its session start lists the Agent's threads for the
+  Operator's view; their own sessions are nudged again.
+
 ## Receive
 
 A prompt "kalfa request <id>: Agent … asks …" is a request to this session's
-Agent.
+Agent, in a request session started for it.
 
 1. Read it: `kalfa request show <id>`.
 2. Take it at once: `kalfa request take <id>`. The take is the proof of
@@ -42,8 +56,10 @@ Agent.
 4. Choose who does the work. Do it in this session when it is small: a
    lookup, a decision from this Agent's context, or a change of a few steps
    that you finish and prove here. Give it to a worker session when it is
-   larger: a branch with tests, a pull request, or work that would fill this
-   session's context. A main session keeps its context for its requests.
+   larger: a branch with tests, a pull request, work in another of the Agent's
+   repositories, or work that would fill this session's context. This session
+   runs in the store's checkout, which another request session may share:
+   check the checkout before a change there.
 5. Note each step in the thread: `kalfa request note <id>` with the step on
    stdin (what you found, the worker you started, what waits for the
    Operator). A note nudges no one; the asker and booster read it there.
@@ -74,7 +90,8 @@ it; the worker's own rules still hold, so a push or a merge waits for the
 Operator's yes.
 
 When the worker's Task closes, its result is noted in the thread and a prompt
-"kalfa request <id>: the worker's Task <task> closed …" comes to this session.
+"kalfa request <id>: the worker's Task <task> closed …" comes to this session
+(or to a new request session for the thread, when this one has ended).
 Read the result (`kalfa request show <id>`, and the Task's Handoff), check its
 proof yourself, then answer the thread with that proof. When its Done when did
 not hold, start another worker for what is left, ask the asker, or drop the
@@ -86,9 +103,14 @@ A first prompt "kalfa worker: …" gives this session one Task for a thread.
 Work only on that Task, in its worktree, under the repository's rules; record
 each logical Section with `kalfa section close`, and close the Task with
 `kalfa task close` when its Done when holds or cannot hold. The close reports
-to the main session, which answers the thread; a worker starts no workers.
+to the thread's own session, which answers the thread; a worker starts no
+workers.
 
 ## Check
+
+A question or an answer comes to the asking session, or to a request session
+of the asking Agent when the asking session has ended; the thread holds what
+was asked and why.
 
 A prompt "kalfa request <id>: Agent … answered …": read the answer, then check
 its proof yourself (the commit is on the default branch, the live object holds

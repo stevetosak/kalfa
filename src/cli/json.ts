@@ -160,6 +160,8 @@ export interface RequestJson {
 	waits?: 'operator';
 	/** The session that took it. */
 	taker?: HostSessionJson;
+	/** The request sessions kalfa started for it, the last one of each side. */
+	sessions?: { asker?: HostSessionJson; receiver?: HostSessionJson };
 	created: string;
 	nudged?: string;
 	/** The last message without its text: what happened last, by whom and when. */

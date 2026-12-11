@@ -68,6 +68,8 @@ const fileSchema = z.strictObject({
 	parent: recordId.optional(),
 	/** The session that took it. */
 	taker: sessionRef.optional(),
+	/** The request sessions kalfa started for the thread (nudge.ts), the last one of each side. */
+	sessions: z.strictObject({ asker: sessionRef.optional(), receiver: sessionRef.optional() }).optional(),
 	/** Set while it waits for the Operator; no side acts on it but by a drop. */
 	waits: z.literal('operator').optional(),
 	created: time,
@@ -225,6 +227,10 @@ export function applyVerb(thread: Thread, verb: Exclude<Verb, 'request'>, act: A
 
 const sameSession = (a: SessionRef | undefined, b: SessionRef | undefined) => !!a && !!b && a.host === b.host && a.id === b.id;
 
-/** The threads to `agent` that the session `session` took and works on now. */
+/** The threads to `agent` that the session `session` works on now: it took them, or kalfa started it for their receiver. */
 export const heldBy = (threads: readonly Thread[], agent: string, session: SessionRef | undefined): Thread[] =>
-	threads.filter((t) => t.to === agent && (t.status === 'taken' || t.status === 'question') && sameSession(t.taker, session));
+	threads.filter((t) => t.to === agent && (t.status === 'taken' || t.status === 'question') && (sameSession(t.taker, session) || sameSession(t.sessions?.receiver, session)));
+
+/** Whether `session` is on `thread`: it asked, took it, or kalfa started it for a side. */
+export const isOn = (thread: Thread, session: SessionRef | undefined): boolean =>
+	[thread.from.session, thread.taker, thread.sessions?.asker, thread.sessions?.receiver].some((ref) => sameSession(ref, session));

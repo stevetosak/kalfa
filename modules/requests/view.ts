@@ -35,6 +35,7 @@ export function requestJson(t: Thread): RequestJson {
 		parent: t.parent,
 		waits: t.waits,
 		taker: t.taker,
+		sessions: t.sessions,
 		created: t.created,
 		nudged: t.nudged,
 		last: { verb, by, at },

@@ -4,8 +4,8 @@
 // starts the Task there with the thread in its record, starts the worker
 // through the Agent host with the Task as its first prompt, and notes it in
 // the thread. The worker's Task close writes the Task's result in the thread
-// and nudges the session that took it (else the Agent's main session), which
-// checks the result and answers the asker. A worker starts no workers.
+// and nudges the session that took it (else the thread's request session),
+// which checks the result and answers the asker. A worker starts no workers.
 import { startTask } from '../../src/cli/commands/task.ts';
 import type { Agent } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
@@ -17,7 +17,7 @@ import { mainCheckout } from '../../src/core/private-dir.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
 import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
-import type { Nudge } from './nudge.ts';
+import { type Nudge, nudgeTo } from './nudge.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 const MODULE = 'requests';
@@ -56,10 +56,10 @@ export interface WorkerStart {
 /** The worker's first prompt: one line, since the host types it into the session. */
 export const workerPrompt = (agent: string, thread: string, task: string, branch: string): string =>
 	[
-		`kalfa worker: Agent ${agent}'s main session gives this session the work of request thread ${thread} (kalfa request show ${thread}) as Task ${task}, in this worktree on branch ${branch}.`,
+		`kalfa worker: Agent ${agent} gives this session the work of request thread ${thread} (kalfa request show ${thread}) as Task ${task}, in this worktree on branch ${branch}.`,
 		`Read the Task: kalfa task show --handoff --task ${task}.`,
 		'Do it under this repository\'s rules; record each logical Section with kalfa section close, and close the Task with kalfa task close when its Done when holds or cannot hold.',
-		'The close reports to the main session, which answers the thread.',
+		"The close reports to the thread's own session, which answers the thread.",
 	].join(' ');
 
 /** The Task of an earlier start for this thread, so a start that failed after the Task is made can run again. */
@@ -121,9 +121,10 @@ export function closeNote(record: TaskRecord, root: string): string {
 	].join('\n');
 }
 
-/** The nudge of a worker's Task close: to the session that took the thread, else the Agent's main session. */
-export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nudge => ({
-	agent: thread.to,
-	session: thread.taker,
-	text: `kalfa request ${thread.id}: the worker's Task ${record.id} closed (Done when ${verdictOf(record)}). Read its result (kalfa request show ${thread.id}; kalfa task show --handoff --task ${record.id} in ${root}), check it, then answer the thread with its proof (kalfa request answer ${thread.id}), or give what is left to another worker.`,
-});
+/** The nudge of a worker's Task close: to the session that took the thread, else its request session, else a new one. */
+export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nudge =>
+	nudgeTo(
+		thread,
+		'receiver',
+		`kalfa request ${thread.id}: the worker's Task ${record.id} closed (Done when ${verdictOf(record)}). Read its result (kalfa request show ${thread.id}; kalfa task show --handoff --task ${record.id} in ${root}), check it, then answer the thread with its proof (kalfa request answer ${thread.id}), or give what is left to another worker.`,
+	);

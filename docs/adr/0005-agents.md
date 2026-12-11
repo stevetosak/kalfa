@@ -70,15 +70,38 @@ layer.
 
 **Each Agent has one main session that is always live.** It starts in the
 store, its session host (booster) keeps it running, resumes it when the host
-starts and starts it again when it exits. The main session receives requests,
-answers what it can and gives larger work as kalfa Tasks to worker sessions it
-starts in an owned repository; a worker's Task close tells the main session.
-Its state lives in the request threads and Task Records, so it resets at
-logical points like any session in Auto mode and loses nothing. A worker works
+starts and starts it again when it exits. It is the Operator's way in to the
+Agent. As first decided, the main session also received requests, answered
+what it could and gave larger work as kalfa Tasks to worker sessions it
+started in an owned repository. In use the Operator works in the main session
+too, and booster keeps a nudge until the agent's turn ends, so a request was
+taken in the context of unrelated work: on 2026-12-11 the Infra main session
+took a hosting request in the context of other work the Operator did there.
+Since then (amended 2026-12-11, the Operator's choice) each
+request thread gets sessions of its own. A nudge goes to a live session on the
+thread for its side (the asking session or the session that took it, then the
+request session kalfa started for that side); when none lives, kalfa starts a
+new request session (role `request`) in the Agent's store with the nudge as
+its first prompt and records it in the thread. A request session works only
+its side of its thread: as the receiver it takes the thread, answers what it
+can and gives larger work to worker sessions; as the asker it answers a
+question or checks an answer. When the thread is done or dropped, kalfa has
+booster close its request sessions once their turn has ended (`booster close
+-idle`), so a session may end the thread itself; the asking session and the
+main session go on. No nudge goes to a main session, and a main session's
+start lists the Agent's threads for the Operator's view only. A new session
+loads only the session start, so a request costs less than in a main session
+that has collected unrelated work; an open thread costs one more live session
+(about 160 MB) until it ends. Two request sessions may work in the store's
+checkout at once; larger work goes to workers in their own worktrees. The
+state lives in the request threads and Task Records, so a session resets at
+logical points like any session in Auto mode and loses nothing; a request
+session's start names the threads it is on. A worker works
 in its own worktree next to the repository, on its Task's branch, so it never
 changes a checkout that the Operator or another session works in; its Task
-Record names the thread, and its close notes the result there for the main
-session to check before it answers (added 2026-12-11). A live session
+Record names the thread, and its close notes the result there for the
+thread's own session to check before it answers (added 2026-12-11; the main
+session until the amendment of the same day). A live session
 costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
 tokens, since an idle session past the prompt cache costs the same on its next
 prompt as a resumed one; what it buys is an answer at once and an Agent the
@@ -88,14 +111,16 @@ Operator can see.
 home: the asking Agent and session, the receiving Agent, a status (open,
 taken, question, answered, done, dropped), a hop count, and the messages in
 order. The thread is the record and the delivery only a nudge: kalfa types a
-short prompt that names the thread into the receiver's main session through
-the session host, or starts that session when none lives. The receiver marks
-the thread taken, which is the proof of delivery; a thread not taken is nudged
+short prompt that names the thread into a session of the receiver through the
+session host (its request session since the amendment above, first the main
+session), or starts that session when none lives. The receiver marks the
+thread taken, which is the proof of delivery; a thread not taken is nudged
 again and shown in booster, and the session start of the receiving Agent lists
 its open threads, so a nudge lost while the host was down loses no request. A
-question or an answer nudges the asking session, or the asking Agent's main
-session when that one has ended. As with a background subagent, the asker does
-not wait in its turn: the answer arrives as its next prompt. The first message
+question or an answer nudges the asking session, or, when that one has ended,
+a request session of the asking Agent (first its main session). As with a
+background subagent, the asker does not wait in its turn: the answer arrives
+as its next prompt. The first message
 of a request is what a brief held (what, why, which commit), and the asker
 checks the answer as proof (a merged commit, the live object) before it marks
 the thread done. With ADR 0004 the threads live in the Shared home and reach
@@ -104,7 +129,7 @@ the Operator's other machine. Claude Code's own cross-session messages
 address sessions rather than Agents and leave no record outside the
 transcripts; they may serve later as a faster nudge.
 
-**A request starts at once.** The receiving main session takes it on without
+**A request starts at once.** The receiving Agent's session takes it on without
 the Operator, as autonomous as the work allows. The receiving Agent's own
 rules still hold: a step that needs the Operator's yes (infrastructure,
 payments, secrets) waits for it, and booster shows the Agent as waiting. A
@@ -129,6 +154,7 @@ work-goes-to-its-owner-project and its brief carried by the Operator.
 The map of projects in the Personal layer stops holding ownership; the
 registry does. kalfa's session start, `kalfa build` and the Cleanup learn the
 Agent of a session. booster learns Agents: it keeps their main sessions live,
-starts worker sessions for them, delivers the nudges and shows each Agent with
-its sessions and threads. The Kalfa Agent owns booster, so these are steps of
+starts their request and worker sessions, delivers the nudges, closes a
+session once its turn has ended, and shows each Agent with its sessions and
+threads. The Kalfa Agent owns booster, so these are steps of
 the same Plan rather than a brief.

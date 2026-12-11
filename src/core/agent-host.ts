@@ -1,7 +1,8 @@
 // The session host as the host of Agents (ADR 0005): it lists its live
 // sessions with the Agent and role each was started with, starts a session for
-// an Agent with its first prompt, and types a prompt into a live session. The
-// nudge of a request thread goes through it. booster is the only such host:
+// an Agent with its first prompt, types a prompt into a live session, and
+// closes a session once its turn has ended. The nudge of a request thread and
+// the close of its request sessions go through it. booster is the only such host:
 // Herdr knows no Agents, so a session in Herdr gets its threads at its session
 // start instead.
 import { type Role, ROLES } from './agents.ts';
@@ -31,11 +32,13 @@ export interface AgentHost {
 	start(dir: string, agent: string, role: Role, prompt: string): string;
 	/** Sends `text` to the session `id` as its agent's next turn: booster keeps it while the agent works or asks. */
 	prompt(id: string, text: string): void;
+	/** Ends the session `id` once its agent's turn has ended, after the prompts that wait in it; so a session may close itself. */
+	closeWhenIdle(id: string): void;
 }
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
-/** booster through its command line: `list -json`, `project list -json`, `new` and `prompt`. */
+/** booster through its command line: `list -json`, `project list -json`, `new`, `prompt` and `close -idle`. */
 export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 	return {
 		name: 'booster',
@@ -56,6 +59,7 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 		folderOf: (key) => boosterProjects(exec)?.find((project) => projectKey(project.dir) === key)?.dir,
 		start: (dir, agent, role, prompt) => exec(['new', '-kind', 'claude', '-dir', dir, '-agent', agent, '-role', role, '-prompt', prompt]).trim(),
 		prompt: (id, text) => void exec(['prompt', id, text]),
+		closeWhenIdle: (id) => void exec(['close', '-idle', id]),
 	};
 }
 
