@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-10
 ---
 
-# Agents: a store, owned repositories and sessions; request threads between Agents
+# Agents: one per repository, with its sessions; request threads between Agents
 
 The Operator's projects form one ecosystem of about ten repositories, and each
 project owns its work: cloud-infra owns all infrastructure, kalfa owns the
@@ -17,183 +17,296 @@ only, so the knowledge that keeps the apps alike (the stack, the conventions,
 the Operator's preferences) is either repeated in each app or given again at
 the start of each one.
 
-The work is organised as Agents instead: each one owns a set of repositories
-and the context to work in them, and work that belongs to another Agent goes
-to it as a request it answers by itself.
+The work is organised as Agents instead: each one owns a repository and the
+context to work in it, and work that belongs to another Agent goes to it as a
+request it answers by itself.
 
-**An Agent has a store, the repositories it owns and its sessions.** The store
-is the repository that holds the Agent's context: its instruction file, its
-Rule pack, its Plans and ADRs, and the Project layer of its key in the Memory
-home. The owned repositories are where it works; the live systems it owns
-(the cluster, DNS, Secrets, mail) count the same way. Three Agents start:
+**An Agent has one repository, the live systems it owns and its sessions.** The
+repository is its store: it holds the Agent's context, which is its instruction
+file, its Rule pack, its Plans and ADRs, and the Project layer of its key in the
+Memory home, and it is where the Agent works, in the main checkout and in
+worktrees. The live systems it owns (the cluster, DNS, Secrets, mail) count the
+same way. Each repository in booster's Project list has an Agent of its own, a
+new one from the day it joins the list, and no Agent owns two; a folder outside
+the list is free to any Agent. The Infra Agent is cloud-infra with the live
+systems above; kalfa, booster, symbiosis and every app, such as alarmi-mk, doma
+and pult, are an Agent each.
 
-| Agent | Store | Owns |
-|---|---|---|
-| Infra | cloud-infra | cloud-infra and its worktrees; the cluster, DNS, Secrets, mail |
-| Kalfa | kalfa | kalfa, booster, symbiosis |
-| Work | its own repository | every app repository, existing and new, and pult |
+An Agent has the name of its repository's Project in booster, in lower case,
+since that is the name the Operator already sees. Infra keeps its name, which
+the threads and the records carry. The last part of the project key would need
+no booster, but it was rejected because a key may hold a dot, which an Agent's
+name refuses, and because it would rename Infra. A name for the subject of the
+work, as Infra is one, was rejected as one more name to learn per repository.
 
-An Agent's main repository is its store; only an Agent without one gets a
-separate store. The Work Agent is that case: it is the general full-stack
-developer of every app, so its store holds what the apps share, and the
-practices the Operator prefers are learned once and kept alike across apps
-instead of being given at the start of each. The Kalfa Agent owns the agent
-tools: kalfa and booster change together (the Reset needed a new booster
-command), so that work stays in one context; pult is app work and goes to the
-Work Agent. Each repository in booster's Project list has
-exactly one owner; a new repository goes to the Work Agent unless the Operator
-names another; a folder outside the list is free to any Agent. One Agent per
-repository was rejected because the Work Agent's value is the consistency
-across apps, which an Agent per app would learn once per app. Agents as roles
-with no ownership were rejected because an Agent could then change any
-repository without its owner's context, and a request between Agents would
-have no reason.
+As first decided there were three Agents. Infra was the same as now. Kalfa owned
+kalfa, booster and symbiosis, because the agent tools change together (the Reset
+needed a new booster command). Work owned every app, as the one full-stack
+developer of all of them, and had a separate store repository for what the apps
+share. One Agent per repository was rejected then, because an Agent per app
+would learn the Operator's practices once per app. Since 2026-12-12 (amended, the
+Operator's choice after the first days of use) every repository has its own, for
+three reasons. The name of an Agent then says what the work is about, which a
+name over several repositories does not. The request threads already carry work
+between Agents, so two repositories need no common owner to change together.
+And a main session loads only the layer of the folder it runs in, so the Work
+main session planned an app without that app's records, Plans and Tasks, and the
+Kalfa one planned booster without booster's. The reason against it is met in
+another way: the practices that the apps share go to the Personal layer, which
+every session loads, a new app's too, so they are still learned once. The Work
+Agent and its store end.
 
-**The registry is one private file.** It names each Agent, its store, its
-repositories by project key and its live systems, and it lives in the Memory
-home, not in a repository, since every project repository is public. kalfa
-reports a repository in the Project list with no owner or with two.
+This has a price. A change across all apps becomes one request per app, where
+one Agent could make them all. A change in kalfa and booster together needs a
+request from one to the other. The app practices also reach sessions that work
+on no app, so a practice that holds only for some work is written as a rule for
+matching files or as a skill, which load only there (ADR 0003).
 
-**A session loads the Personal layer, its Agent's store and the repository it
-works in.** The session's Agent is the owner of the repository it runs in, or
-the Agent its session host names for a session in a free folder. Only the
-current repository's layer loads, never every owned repository: the Work Agent
-in alarmi-mk sees the Work store and alarmi-mk, not doma. No new kind of layer
-is needed, because the store's Project layer is the Agent's layer. Claude Code
-loads instruction files and rules from the folder a session starts in, so
-`kalfa build` writes the Agent's Rule pack into each owned repository beside
-the repository's own pack, as it writes the layer packs today (not portable:
-each Adapter names its own place, as for the layer packs). The Cleanup gets
-one more target: a finding that holds for all of an Agent's repositories goes
-to the store's layer, one about a single repository to that repository's
-layer.
+Agents as roles with no ownership were rejected because an Agent could then
+change any repository without its owner's context, and a request between Agents
+would have no reason.
 
-**Each Agent has one main session that is always live.** It starts in the
-store, its session host (booster) keeps it running, resumes it when the host
-starts and starts it again when it exits. It is the Operator's way in to the
-Agent. As first decided, the main session also received requests, answered
-what it could and gave larger work as kalfa Tasks to worker sessions it
-started in an owned repository. In use the Operator works in the main session
+**The registry is one private file.** It names each Agent, its repository by
+project key and its live systems, and it lives in the Memory home, not in a
+repository, since every project repository is public. kalfa reports a repository
+in the Project list with no owner or with two.
+
+**A session loads the Personal layer and the layer of its Agent's repository.**
+The session's Agent is the owner of the repository it runs in, or the Agent its
+session host names for a session in a free folder, which then loads the layer of
+that Agent's repository. No new kind of layer is needed, because the
+repository's Project layer is the Agent's layer. While an Agent owned several
+repositories, its store's layer loaded in each of them between the two, and
+`kalfa build` wrote the Agent's Rule pack into each beside the repository's own;
+with one repository per Agent (since 2026-12-12) the two are the same. In the
+Cleanup a finding about one repository goes to that repository's layer, and one
+that holds for several, such as a practice of every app, to the Personal layer.
+
+**An Agent's main session is the Operator's way in, and only that.** It starts in
+the Agent's repository. The Operator plans and talks there and watches the other
+sessions (Agent-first, since 2026-12-12), so it is always free for them: it does
+no implementation, also not a small one, and every repository change goes to a
+worker session. It keeps what needs no worker: questions, lookups, decisions,
+design talk, the text of a plan while it is discussed, memory and rules, the
+upkeep of Tasks and requests, and the read-only check of a worker's proof.
+Separate pieces start as separate workers that run side by side, and the main
+session ends its turn after the start instead of waiting for them. At first it
+still did a change of a few steps itself, and while it worked on an
+implementation the Operator could not start a new task in it. A small change
+costs a worktree and a new session more than before; what it buys is a session
+that answers at once.
+
+No other session types into the main session (amended 2026-12-12, the Operator's
+choice). Until then a worker's result was typed into it as a prompt, which
+started a turn the Operator had not asked for and took the session from them
+while it ran. What the work reports now waits, and reaches the main session as
+background with the Operator's next prompt: a worker's result, the end of an
+orchestrator's work, and the outcome of a request that the main session sent
+itself, whose questions and answers go to a request session of the asking side.
+The price is that the main session learns of a result only when the Operator
+writes there. Auto mode still resets the main session, since that is the
+session's own upkeep.
+
+The main session also checks the proof of a single worker then: it answers the
+Operator's prompt first, checks the proof with read-only commands and tells the
+Operator. Until that prompt the result rests on the worker's own proof and the
+checks of its pull request. A short session that kalfa starts at each close
+would check at once and with fresh eyes, but it was rejected because it costs a
+session start per Task, also for the smallest.
+
+An Operator who sends no prompt for hours learns of a result from booster: a
+desktop notice that stays until they have seen it, and a mark on the Agent. What
+booster has today does not reach them. Its Activity feed lists a closed Task
+only for the Agent on the screen, and its notice of an ended turn is withdrawn
+when the session ends, so the one of a finished worker goes away with it. A
+message to the phone would also reach an Operator away from the machine, but it
+needs a sender and a choice of what is worth one, so it comes only if the notice
+proves too little.
+
+A session with no role that the Operator opened in an Agent's repository works
+the same way, since the Operator talks to it too. Both do so only in a session
+of the host that starts workers and with the requests Module on
+(`src/core/delegation.ts`): elsewhere `kalfa worker` cannot run, so the session
+start says nothing of workers and the session does the work itself. After a Reset
+such a session goes on by giving the work its Next names to a worker, while a
+worker goes on with its own Task. The rule is text at the session start and in
+the worker skill; no guard refuses an edit.
+
+**Only the main sessions of the repositories in use are always live** (amended
+2026-12-12, the Operator's choice). A repository is in use from the time the
+Operator opens its Agent's main session until they close it. The session host
+(booster) resumes such a session when it starts and starts it again when it
+exits; the others start when the Operator opens them. As first decided every
+Agent's main session was always live. A live session costs about 160 MB of
+memory (the mean of 15 on 2026-12-10) and saves no tokens, since an idle session
+past the prompt cache costs the same on its next prompt as a resumed one; what
+it buys is an answer at once and an Agent the Operator can see. With an Agent
+per repository that would be about ten sessions, most of them for repositories
+where nothing happens. The price is that the first prompt to a quiet Agent waits
+for a session start. No request waits for it, since a request reaches an Agent
+without a main session through the sessions of its thread.
+
+Which main sessions stay live is kept in no list of its own: booster already
+saves its live sessions with their Agent and role and resumes them when it
+starts. After a lost session file, or on a new machine, the Operator opens them
+again. Names in booster's settings were rejected as one more list to keep, and a
+mark in the registry because the registry says who owns what on every machine,
+while the live sessions are a matter of one machine's memory.
+
+**Each request thread has sessions of its own.** As first decided, the main
+session also received requests, answered what it could and gave larger work as
+kalfa Tasks to worker sessions. In use the Operator works in the main session
 too, and booster keeps a nudge until the agent's turn ends, so a request was
-taken in the context of unrelated work: on 2026-12-11 the Infra main session
-took a hosting request in the context of other work the Operator did there.
-Since then (amended 2026-12-11, the Operator's choice) each
-request thread gets sessions of its own. A nudge goes to a live session on the
-thread for its side (the asking session or the session that took it, then the
-request session kalfa started for that side); when none lives, kalfa starts a
-new request session (role `request`) in the Agent's store with the nudge as
-its first prompt and records it in the thread. A request session works only
-its side of its thread: as the receiver it takes the thread, answers what it
-can and gives larger work to worker sessions; as the asker it answers a
-question or checks an answer. When the thread is done or dropped, kalfa has
-booster close its request sessions once their turn has ended (`booster close
--idle`), so a session may end the thread itself; the asking session and the
-main session go on. No nudge goes to a main session, and a main session's
-start lists the Agent's threads for the Operator's view only. A new session
-loads only the session start, so a request costs less than in a main session
-that has collected unrelated work; an open thread costs one more live session
-(about 160 MB) until it ends. Two request sessions may work in the store's
-checkout at once; larger work goes to workers in their own worktrees. The
-state lives in the request threads and Task Records, so a session resets at
+taken in the context of unrelated work: on 2026-12-11 the Infra main session took
+a hosting request in the context of other work the Operator did there. Since then
+(amended 2026-12-11, the Operator's choice) a nudge goes to a live session on the
+thread for its side (the asking session, unless the Operator talks to it, or the
+session that took it, then the request session kalfa started for that side); when
+none lives, kalfa starts a new request session (role `request`) in the Agent's
+repository with the nudge as its first prompt and records it in the thread. A
+request session works only its side of its thread: as the receiver it takes the
+thread, answers what it can and gives larger work to worker sessions; as the
+asker it answers a question or checks an answer. It still does a small request
+itself, because the Operator does not wait for it. When the thread is done or
+dropped, kalfa has booster close its request sessions once their turn has ended
+(`booster close -idle`), so a session may end the thread itself; the asking
+session goes on. A main session's start lists the Agent's threads for the
+Operator's view only. A new session loads only the session start, so a request
+costs less than in a main session that has collected unrelated work; an open
+thread costs one more live session until it ends. Two request sessions may work
+in the main checkout at once; larger work goes to workers in their own worktrees.
+The state lives in the request threads and Task Records, so a session resets at
 logical points like any session in Auto mode and loses nothing; a request
-session's start names the threads it is on. A worker works
-in its own worktree next to the repository, on its Task's branch, so it never
-changes a checkout that the Operator or another session works in; its Task
-Record names the thread, and its close notes the result there for the
-thread's own session to check before it answers (added 2026-12-11; the main
-session until the amendment of the same day).
+session's start names the threads it is on.
 
-The Operator works Agent-first since 2026-12-12: they talk to the main session
-and watch the others. Until then a worker started only for a request thread, so
-the main session did the Operator's larger work itself, or the Operator opened a
-session in the right repository by hand, which is the question of where to
-prompt that the main session was meant to end. `kalfa worker` (added 2026-12-12)
-gives that work to a worker with no thread: the Task Record names the session
-that started it, and the close prompts that session with the result, or the
-main session when the first has ended. A thread from an Agent to itself was
-rejected for this, since a thread carries a request across owners and has a
-take, hops and a request session that this work does not need. A worker whose
-Done when holds closes its own session once its turn has ended, for a thread as
-well: the result is in the Task Record, and finished workers would fill the
-Operator's view of the Agent. One whose Done when does not hold, or whose result
-reached no session, stays open.
+**A worker session does one Task.** It works in its own worktree next to the
+repository, on its Task's branch, so it never changes a checkout that the
+Operator or another session works in. For a request thread its Task Record names
+the thread, and its close notes the result there for the thread's own session to
+check before it answers (added 2026-12-11; the main session until the amendment
+of the same day). `kalfa worker` (added 2026-12-12) gives the Operator's own work
+to a worker with no thread: until then a worker started only for a thread, so the
+main session did the Operator's larger work itself, or the Operator opened a
+session in the right repository by hand, which is the question of where to prompt
+that the main session was meant to end. The Task Record names the session that
+started the worker, and the close reports the result to it. A thread from an
+Agent to itself was rejected for this, since a thread carries a request across
+owners and has a take, hops and a request session that this work does not need. A
+worker whose Done when holds closes its own session once its turn has ended, for
+a thread as well: the result is in the Task Record, and finished workers would
+fill the Operator's view of the Agent. One whose Done when does not hold, or
+whose result could not be reported, stays open. A worker starts no workers.
 
-The main session gives all of that work away (amended 2026-12-12, the
-Operator's choice). At first it still did a change of a few steps itself, and
-while it worked on an implementation the Operator could not start a new task in
-it. The main session is therefore for planning and talk and is always free: it
-does no implementation, also not a small one, and every repository change goes
-to a worker session. Separate pieces start as separate
-workers that run side by side, and the main session ends its turn after the
-start instead of waiting for them. It keeps what needs no worker: questions,
-lookups, decisions, design talk, the text of a plan while it is discussed,
-memory and rules, the upkeep of Tasks and requests, and the read-only check of a
-worker's proof. A small change costs a worktree and a new session more than
-before; what it buys is a session that answers at once. A session with no role
-that the Operator opened in an Agent's repository works the same way, since the
-Operator talks to it too. Both do so only in a session of the host that starts
-workers and with the requests Module on (`src/core/delegation.ts`): elsewhere
-`kalfa worker` cannot run, so the session start says nothing of workers and the
-session does the work itself. After a Reset such a session goes on by giving the
-work its Next names to a worker, while a worker goes on with its own Task. A
-request session still answers a small request itself, because the Operator does
-not wait for it. The rule is text at the session start and in the worker skill;
-no guard refuses an edit.
+**Work with several parts gets an orchestrator session** (added 2026-12-12, the
+Operator's choice). Such work spans several repositories, or takes several
+workers of one repository that depend on each other, so someone has to act on
+each result and judge the whole. The main session cannot, since no result is
+typed into it, and it would be busy with the work instead of free for the
+Operator. It starts the orchestrator with the goal and the finish line and is
+free again. The orchestrator starts the workers of its own repository, sends a
+request to each other Agent, gets the results and answers as prompts, tests the
+whole result against the finish line, reports and closes. What needs the Operator
+it asks in its own session, which booster shows as waiting. One worker in one
+repository gets none: the main session starts the worker itself, and so it does
+for several workers that do not depend on each other. An orchestrator costs one
+more live session, and the tokens of one, for as long as the work runs.
 
-A live session
-costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
-tokens, since an idle session past the prompt cache costs the same on its next
-prompt as a resumed one; what it buys is an answer at once and an Agent the
-Operator can see.
+It belongs to the Agent where the work began, and it changes that Agent's
+repository through workers and every other one through requests, as any session
+of the Agent does. It loads only its own repository's layer and knows the others
+from their answers. An Agent of its own for this work, with no repository, would
+be neutral between the parts, but it was rejected: it has no layer to learn in
+and no repository to start its request sessions in, and it would need a request
+for every part, also the first one.
+
+Its record is a Task Record in that repository, so the work survives a restart.
+One new field lists the parts, which are the Tasks of its workers and its
+request threads; their state is read from them and not copied. The rest is what
+a Task Record already has: the goal, the Done when line, the session that
+started it, the report at the close, the Handoff, the go-on after a Reset and
+the Cleanup. A Task belongs to one repository, but so does the Agent, and the
+parts in other repositories are threads. The record lives in the checkout's
+private folder, so it stays on one machine. A Plan was rejected as the record
+because it is a tracked page: each change of a part's state would be a commit in
+a repository that may be public, and it names no session and reports to none.
+Work large enough for a Plan has one as well, which the Task Record names. A
+thread from the Agent to itself was rejected as for `kalfa worker`: it has no
+finish line and no parts, both its sides are one Agent, and the requests made
+under it would start at the second hop. A new kind of record in the Memory home
+would fit and, with ADR 0004, reach the other machine, but the Handoff, the
+Reset, the Recap, the Cleanup and booster's views would all have to learn it.
+
+An orchestrator is a role of its own (`orchestrator`), with its own text at the
+session start and the close rule of a worker, and only for work the Operator
+starts. A session with no role can start workers and send requests too, but it
+is what the Operator opens to talk, so no result is typed into it, while an
+orchestrator lives on the results it gets. A request session does this work for
+its thread already, so a request that spans several repositories stays with it;
+as the orchestrator of the Operator's own work it was rejected because it would
+need the thread to itself.
 
 **Agents talk through request threads.** A request is a thread in the Memory
-home: the asking Agent and session, the receiving Agent, a status (open,
-taken, question, answered, done, dropped), a hop count, and the messages in
-order. The thread is the record and the delivery only a nudge: kalfa types a
-short prompt that names the thread into a session of the receiver through the
-session host (its request session since the amendment above, first the main
-session), or starts that session when none lives. The receiver marks the
-thread taken, which is the proof of delivery; a thread not taken is nudged
-again and shown in booster, and the session start of the receiving Agent lists
-its open threads, so a nudge lost while the host was down loses no request. A
-question or an answer nudges the asking session, or, when that one has ended,
-a request session of the asking Agent (first its main session). As with a
-background subagent, the asker does not wait in its turn: the answer arrives
-as its next prompt. The first message
-of a request is what a brief held (what, why, which commit), and the asker
-checks the answer as proof (a merged commit, the live object) before it marks
-the thread done. With ADR 0004 the threads live in the Shared home and reach
-the Operator's other machine. Claude Code's own cross-session messages
+home: the asking Agent and session, the receiving Agent, a status (open, taken,
+question, answered, done, dropped), a hop count, and the messages in order. The
+thread is the record and the delivery only a nudge: kalfa types a short prompt
+that names the thread into a session of the receiver through the session host
+(its request session since 2026-12-11, first the main session), or starts that
+session when none lives. The receiver marks the thread taken, which is the proof
+of delivery; a thread not taken is nudged again and shown in booster, and the
+session start of the receiving Agent lists its open threads, so a nudge lost
+while the host was down loses no request. A question or an answer nudges the
+asking session, or, when that one has ended or is one the Operator talks to, a
+request session of the asking Agent. As with a background subagent, the asker
+does not wait in its turn: the answer arrives as its next prompt. The first
+message of a request is what a brief held (what, why, which commit), and the
+asker checks the answer as proof (a merged commit, the live object) before it
+marks the thread done. With ADR 0004 the threads live in the Shared home and
+reach the Operator's other machine. Claude Code's own cross-session messages
 (`SendMessage`) were rejected as the mechanism: they exist only in Claude Code,
-address sessions rather than Agents and leave no record outside the
-transcripts; they may serve later as a faster nudge.
+address sessions rather than Agents and leave no record outside the transcripts;
+they may serve later as a faster nudge.
 
 **A request starts at once.** The receiving Agent's session takes it on without
-the Operator, as autonomous as the work allows. The receiving Agent's own
-rules still hold: a step that needs the Operator's yes (infrastructure,
-payments, secrets) waits for it, and booster shows the Agent as waiting. A
-chain of requests goes on by itself for three hops before it waits for the
-Operator, which stops two Agents from handing work back and forth. A hop is
-one request: a request that a session makes while it works on a taken thread
-is one hop further than that thread, so the fourth request of a chain waits
-until the Operator releases or drops it. Questions and answers inside one
-thread are no hops, since they are how a receiver gets the context it needs
-(amended 2026-12-10 at the Operator's choice, for now: counting each message
-that crosses would have stopped a request with one question at its answer).
-An Agent never asks another to do what its own session may not.
+the Operator, as autonomous as the work allows. The receiving Agent's own rules
+still hold: a step that needs the Operator's yes (infrastructure, payments,
+secrets) waits for it, and booster shows the Agent as waiting. A chain of
+requests goes on by itself for three hops before it waits for the Operator,
+which stops two Agents from handing work back and forth. A hop is one request: a
+request that a session makes while it works on a taken thread is one hop further
+than that thread, so the fourth request of a chain waits until the Operator
+releases or drops it. Questions and answers inside one thread are no hops, since
+they are how a receiver gets the context it needs (amended 2026-12-10 at the
+Operator's choice, for now: counting each message that crosses would have
+stopped a request with one question at its answer). The requests of an
+orchestrator count the same way: it works on no taken thread, so each of them is
+the first of its chain, and a follow-up to a part is a reply in its thread and
+not a new request. The hops limit how far a request travels and not how many go
+out, so a loop of ever new requests from one orchestrator would not stop by
+itself. To count the orchestrator's start as a hop was rejected because it stops
+each chain one Agent earlier, although the Operator started the work, and a
+limit on the number of parts because no use has shown the number yet; it comes
+when such a loop is seen. An Agent never asks another to do what its own session
+may not.
 
 **An Agent changes only what it owns.** It reads any repository, so that it can
-write a precise request. A change to another Agent's repositories or live
-systems, or a decision that needs that Agent's context, goes to that Agent as
-a request; a lookup stays local. This replaces the rule
-work-goes-to-its-owner-project and its brief carried by the Operator.
+write a precise request. A change to another Agent's repository or live systems,
+or a decision that needs that Agent's context, goes to that Agent as a request;
+a lookup stays local. This replaces the rule work-goes-to-its-owner-project and
+its brief carried by the Operator.
 
 ## What this changes
 
-The map of projects in the Personal layer stops holding ownership; the
-registry does. kalfa's session start, `kalfa build` and the Cleanup learn the
-Agent of a session. booster learns Agents: it keeps their main sessions live,
-starts their request and worker sessions, delivers the nudges, closes a
-session once its turn has ended, and shows each Agent with its sessions and
-threads. The Kalfa Agent owns booster, so these are steps of
-the same Plan rather than a brief.
+The map of projects in the Personal layer stops holding ownership; the registry
+does. kalfa's session start and the Cleanup learn the Agent of a session. booster
+learns Agents: it keeps the main sessions of the repositories in use live and
+starts the others when the Operator opens them, starts the request, worker and
+orchestrator sessions, delivers the nudges, closes a session once its turn has
+ended, and shows each Agent with its sessions and threads. booster has an Agent
+of its own, so a change that needs both kalfa and booster is a request between
+the two.
+
+The amendments of 2026-12-12 on the Agent per repository, the main sessions and
+the orchestrator are decided and not built yet; the Plan [An Agent per
+repository](../plan-agent-per-repository.md) builds them. Until it has, the
+registry holds the first three Agents, booster keeps each one's main session
+live, and a worker's result is typed into the session that started it.
