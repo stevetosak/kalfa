@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { registryPath } from '../../src/core/agents.ts';
-import type { AgentHost, HostAgentSession } from '../../src/core/agent-host.ts';
+import { type AgentHost, type HostAgentSession, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
@@ -56,6 +56,9 @@ function fakeHost(sessions: HostAgentSession[] = [], folders: Record<string, str
 	};
 	return { host, calls, sessions };
 }
+
+/** Every prompt the host was given, at a start or typed into a live session; each must pass the idle guard as another session's. */
+const promptsOf = (calls: readonly string[][]) => calls.flatMap((c) => (c[0] === 'start' ? [c[4]!] : c[0] === 'prompt' ? [c[2]!] : []));
 
 /** Ends the session `id` in the fake host's list. */
 const end = (sessions: HostAgentSession[], id: string) => sessions.splice(sessions.findIndex((s) => s.id === id), 1);
@@ -517,6 +520,7 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 	const reported = await closeIn(worker);
 	assert.equal(reported?.context, `Task feat-bigger's close is noted in request thread ${id}.\nnudged Agent infra in session new1, the one on the thread\n${CLOSES}`);
 	assert.deepEqual(calls.pop(), ['close', 'new2'], 'a worker that is done closes its own session');
+	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.deepEqual(calls, [
 		[
 			'prompt',
@@ -601,6 +605,7 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
 	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
 	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: { host: 'booster', id: 'i1' } }, 'feat-own', 'feat/own')]]);
+	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
 	assert.ok(!calls[0]![4]!.includes('\n'), 'the host types the prompt, so it is one line');
 	const header = readRecord(repo.main, 'feat-own')?.header;
@@ -634,6 +639,7 @@ test("the close of the Operator's own worker tells the session that started it, 
 		['prompt', 'i1', resultPrompt(closed, setup.worktree)],
 		['close', id],
 	]);
+	assert.ok(promptsOf(setup.calls).every(isAgentPrompt));
 	assert.match(setup.calls[0]![2]!, /^kalfa worker result: Task feat-own closed \(Done when holds\): Make my change\. /);
 
 	setup.calls.length = 0;

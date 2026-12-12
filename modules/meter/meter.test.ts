@@ -84,6 +84,13 @@ test('a typed prompt into a cold, large session is held once; sending it again g
 	assert.equal(decide(input({ state: held.state })).verdict.action, 'allow');
 });
 
+test("another session's prompt goes through a cold, large session, which has no one there to send it again", () => {
+	for (const prompt of ['kalfa request a-database: Agent infra answered "A database". Check its proof.', 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.', 'kalfa worker: Agent infra gives this session work.']) {
+		assert.equal(decide(input({ prompt })).verdict.action, 'allow', prompt);
+	}
+	for (const prompt of ['kalfa request list shows nothing, why?', 'kalfa worker is slow: look at it']) assert.equal(decide(input({ prompt })).verdict.action, 'block', `the Operator's own words: ${prompt}`);
+});
+
 test('notifications, slash commands and a scheduled loop go through; a Monitor expiry is dropped quietly', () => {
 	for (const prompt of ['<task-notification>\n<event>build failed</event>\n</task-notification>', '/close-task section', '<<autonomous-loop-dynamic>>']) {
 		assert.equal(decide(input({ prompt })).verdict.action, 'allow', prompt);

@@ -20,8 +20,11 @@
 //   Idle guard: after IDLE_MS without a request, from GUARD_FROM tokens,
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
-//   Operator ends the turn before the request.
+//   Operator ends the turn before the request. A prompt kalfa types for another
+//   session (a request's nudge, a worker's result) passes: with no one there to
+//   send it again, a held one is lost and its thread stands still.
 // The prompt and tool names below are Claude Code's; another harness adds its own.
+import { isAgentPrompt } from '../../src/core/agent-host.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { COMPACT_NOW_AFTER, GUARD_FROM, IDLE_MS, LARGE_AT, LARGE_EVERY, REPEAT_EVERY, RESET_FROM } from './budget.ts';
 import { rewriteCost } from './pricing.ts';
@@ -162,8 +165,8 @@ function idleVerdict(input: GuardInput): Verdict | undefined {
 	if (input.event === 'prompt' && onlyMonitorExpiry(prompt)) {
 		return { action: 'block', quiet: true, reason: `Dropped a Monitor expiry notice: this session was idle ${idle}, and a reply would write ${cost}. Nothing waits on that watch.` };
 	}
-	// Notifications, scheduled prompts and slash commands go through: they are work or asked for.
-	if (input.event === 'prompt' && (prompt.startsWith('<') || prompt.startsWith('/'))) return undefined;
+	// Notifications, scheduled prompts, slash commands and the prompts of other sessions go through: they are work or asked for.
+	if (input.event === 'prompt' && (prompt.startsWith('<') || prompt.startsWith('/') || isAgentPrompt(prompt))) return undefined;
 	if (state.guardedFor === last.at) return undefined;
 
 	if (input.event === 'prompt') {
