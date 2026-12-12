@@ -683,7 +683,7 @@ test('a main session is told that each thread has its own session, with threads 
 	const listed = (await handler(start as never, handlerContext(infra, main)))?.context?.split('\n');
 	assert.equal(listed?.[0], mainSessionLine('infra'));
 	assert.equal(listed?.at(-1), '- take-me (open, work → infra): Take me');
-	assert.match(mainSessionLine('infra'), /Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks/);
+	assert.match(mainSessionLine('infra'), /Each request thread gets its own request session, which takes and works it; take or work a thread here only when the Operator asks/);
 });
 
 test('the session start by role: a main session and one with no role give their work to workers where the session host starts them', async () => {
@@ -713,7 +713,7 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor(undefined, { ...hosted, KALFA_AGENT: 'infra' }, true, free), undefined);
 	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 
-	assert.match(DELEGATE_LINE, /do no implementation here, not even a small one\. Give each repository change to a worker session \(kalfa worker\), separate pieces to several workers at once, then end your turn/);
+	assert.match(DELEGATE_LINE, /do no implementation, not even a small one\. Give each repository change to a worker session \(kalfa worker; [^)]*\), separate pieces to parallel workers, then end your turn/);
 	assert.doesNotMatch(mainSessionLine('infra'), /small piece/);
 });
 

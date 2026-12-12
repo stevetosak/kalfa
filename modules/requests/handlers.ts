@@ -40,11 +40,11 @@ export function waitingFor(threads: readonly Thread[], agent: string): { take: T
 
 /** What a main session is, now that each thread has its own session. */
 export const mainSessionLine = (agent: string): string =>
-	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks. The request skill says how.`;
+	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Each request thread gets its own request session, which takes and works it; take or work a thread here only when the Operator asks (the request skill says how).`;
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'The Operator plans and talks in this session, so keep it free: do no implementation here, not even a small one. Give each repository change to a worker session (kalfa worker), separate pieces to several workers at once, then end your turn; each reports its result here (the worker skill says how). Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
+	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn; each reports its result here. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
