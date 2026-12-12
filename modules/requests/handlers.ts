@@ -3,23 +3,24 @@
 // no request; a request session gets its own threads and its way of working,
 // and a main session (or one with no role) learns that each thread has its own
 // session, so it works none unless the Operator asks. The report of a worker's
-// Task close in its thread, with a nudge to the thread's own session; and the
+// Task close, in its thread with a nudge to the thread's own session, or to the
+// session that started it, and the close of a worker that is done; and the
 // refusal of `kalfa request release` in an agent's shell, since the release of
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list: its Task is its work.
-import { agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
+import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { readRegistry } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { hostSessionOf } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf } from '../../src/core/host-session.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
 import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
 import { applyVerb, isLive, isOn, readThread, scanThreads, type Thread, writeThread } from './threads.ts';
 import { threadLine } from './view.ts';
-import { closeNote, closeNudge } from './worker.ts';
+import { closeNote, closeNudge, closeWorker, isDone, reportResult } from './worker.ts';
 
 /** How many threads the session start names; the rest are in kalfa request list. */
 const SHOWN = 8;
@@ -37,7 +38,7 @@ export function waitingFor(threads: readonly Thread[], agent: string): { take: T
 
 /** What a main session is, now that each thread has its own session. */
 export const mainSessionLine = (agent: string): string =>
-	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks. The request skill says how.`;
+	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Do a small piece of the Operator's work here; give a larger one (a branch with tests, a pull request, work in another of the Agent's repositories) to a worker session with kalfa worker, which reports its result here (the worker skill says how). Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks. The request skill says how.`;
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -85,27 +86,67 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 	return { context: lines.join('\n'), notice };
 };
 
-/** A worker's Task close: its result goes in the thread its record names, and the thread's own session hears of it. */
+/** What a Task close needs to report: the Task, its root, and the session that closes it. */
+interface Closing {
+	record: TaskRecord;
+	root: string;
+	agent: string | undefined;
+	context: HandlerContext;
+	host: AgentHost | undefined;
+}
+
+/** The report of a Task close: what the session reads, and whether the result is kept where its source looks for it. */
+interface Report extends HandlerResult {
+	reported: boolean;
+}
+
+/** Notes the result in the thread the Task does the work of, and nudges the thread's own session. */
+function reportInThread(id: string, { record, root, agent, context, host }: Closing): Report {
+	const home = memoryHome(context.env);
+	try {
+		const thread = readThread(home, id);
+		if (agent !== thread.to) {
+			return { reported: false, notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
+		}
+		const next = applyVerb(thread, 'note', { side: 'receiver', by: agent, at: new Date().toISOString(), text: closeNote(record, root) });
+		writeThread(home, next, `request note ${id} (${agent}): Task ${record.id} closed`);
+		const deliveries = deliverAll([closeNudge(next, record, root)], host, readRegistry(home));
+		recordDeliveries(home, next, deliveries, false, new Date().toISOString());
+		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...deliveries.map(deliveryLine)].join('\n') };
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return { reported: false, notice: `kalfa requests: the close of Task ${record.id} is not noted in request thread ${id}: ${error.message}` };
+	}
+}
+
+/** Tells the session that started the Task's worker; a session that closes the Task it started itself needs no report. */
+function reportToStarter(starter: HostSession, { record, root, agent, context, host }: Closing): Report | undefined {
+	const own = hostSessionOf(context.env);
+	if (!agent || (own?.host === starter.host && own.id === starter.id)) return undefined;
+	const { reached, line } = reportResult(record, starter, agent, root, host);
+	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa requests: ${line}` };
+}
+
+/**
+ * The close of a worker's Task: its result goes to the thread or the session
+ * the work is for, and a worker whose Done when holds then closes its own
+ * session once its turn has ended. A worker whose result reached no one, or
+ * whose Done when does not hold, stays open.
+ */
 export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'task.close' || !context.project) return undefined;
 	const root = context.project.root;
 	const record = readRecord(root, event.task);
-	const id = record?.header.thread;
-	if (!record || !id) return undefined;
-	const home = memoryHome(context.env);
-	const agent = sessionContext(context.env, context.project).agent?.agent.name;
-	try {
-		const thread = readThread(home, id);
-		if (agent !== thread.to) return { notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
-		const next = applyVerb(thread, 'note', { side: 'receiver', by: agent, at: new Date().toISOString(), text: closeNote(record, root) });
-		writeThread(home, next, `request note ${id} (${agent}): Task ${record.id} closed`);
-		const deliveries = deliverAll([closeNudge(next, record, root)], hostOf(context.env), readRegistry(home));
-		recordDeliveries(home, next, deliveries, false, new Date().toISOString());
-		return { context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...deliveries.map(deliveryLine)].join('\n') };
-	} catch (error) {
-		if (!(error instanceof KalfaError)) throw error;
-		return { notice: `kalfa requests: the close of Task ${record.id} is not noted in request thread ${id}: ${error.message}` };
-	}
+	if (!record) return undefined;
+	const { thread, starter } = record.header;
+	if (!thread && !starter) return undefined;
+	const agent = sessionContext(context.env, context.project).agent;
+	const closing: Closing = { record, root, agent: agent?.agent.name, context, host: hostOf(context.env) };
+	const report = thread ? reportInThread(thread, closing) : reportToStarter(starter!, closing);
+	if (!report) return undefined;
+	const { reported, ...result } = report;
+	const ends = reported && isDone(record) && agent?.role === 'worker' ? closeWorker(hostSessionOf(context.env), closing.host) : undefined;
+	return ends ? { ...result, context: [result.context, ends].filter(Boolean).join('\n') } : result;
 };
 
 const RELEASE = /\brequest\s+release\b/;

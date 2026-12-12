@@ -3,14 +3,12 @@
 // across /clear, while the harness's own session id changes, so it names
 // "this session" across a Reset: the line of work (line-of-work.ts) and the
 // Reset (the meter Module) are keyed by it.
+import { z } from 'zod';
 
-export type HostName = 'booster' | 'herdr';
-
-/** This session in its host: the host's name and its own id of the session (a booster session id, a Herdr pane). */
-export interface HostSession {
-	host: HostName;
-	id: string;
-}
+/** A session in its host, as a request thread and a Task Record name it: the host's name and its own id of the session (a booster session id, a Herdr pane). */
+export const hostSessionSchema = z.strictObject({ host: z.enum(['booster', 'herdr']), id: z.string().min(1) });
+export type HostSession = z.infer<typeof hostSessionSchema>;
+export type HostName = HostSession['host'];
 
 /** booster's session, from the environment booster gives the session. */
 export const boosterSession = (env: NodeJS.ProcessEnv): HostSession | undefined => (env.BOOSTER_SESSION_ID && env.BOOSTER_SOCKET ? { host: 'booster', id: env.BOOSTER_SESSION_ID } : undefined);

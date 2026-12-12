@@ -7,6 +7,7 @@ import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { parsePlan } from '../../core/plans.ts';
 import { currentBranch } from '../../core/git.ts';
+import type { HostSession } from '../../core/host-session.ts';
 import { markLine } from '../../core/line-of-work.ts';
 import type { ModuleDefinition } from '../../core/modules.ts';
 import type { Project } from '../../core/project.ts';
@@ -44,13 +45,13 @@ function requirePlan(project: Project, path: string): void {
 const today = () => new Date().toLocaleDateString('sv-SE');
 
 /** Writes a new open Task Record on the checked-out branch and returns its path; refused when the id exists. */
-export function startTask(project: Project, id: string, task: { goal: string; doneWhen: string; plan?: string; thread?: string }): string {
+export function startTask(project: Project, id: string, task: { goal: string; doneWhen: string; plan?: string; thread?: string; starter?: HostSession }): string {
 	if (task.plan) requirePlan(project, task.plan);
 	const existing = readRecord(project.root, id);
 	if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
 	return writeRecord(project.root, {
 		id,
-		header: { schema: 1, goal: task.goal, branch: currentBranch(project.root), plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, status: 'open', started: today() },
+		header: { schema: 1, goal: task.goal, branch: currentBranch(project.root), plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, status: 'open', started: today() },
 		sections: [],
 	});
 }

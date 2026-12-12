@@ -101,7 +101,24 @@ in its own worktree next to the repository, on its Task's branch, so it never
 changes a checkout that the Operator or another session works in; its Task
 Record names the thread, and its close notes the result there for the
 thread's own session to check before it answers (added 2026-12-11; the main
-session until the amendment of the same day). A live session
+session until the amendment of the same day).
+
+The Operator works Agent-first since 2026-12-12: they talk to the main session
+and watch the others. Until then a worker started only for a request thread, so
+the main session did the Operator's larger work itself, or the Operator opened a
+session in the right repository by hand, which is the question of where to
+prompt that the main session was meant to end. `kalfa worker` (added 2026-12-12)
+gives that work to a worker with no thread: the Task Record names the session
+that started it, and the close prompts that session with the result, or the
+main session when the first has ended. A thread from an Agent to itself was
+rejected for this, since a thread carries a request across owners and has a
+take, hops and a request session that this work does not need. A worker whose
+Done when holds closes its own session once its turn has ended, for a thread as
+well: the result is in the Task Record, and finished workers would fill the
+Operator's view of the Agent. One whose Done when does not hold, or whose result
+reached no session, stays open.
+
+A live session
 costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
 tokens, since an idle session past the prompt cache costs the same on its next
 prompt as a resumed one; what it buys is an answer at once and an Agent the

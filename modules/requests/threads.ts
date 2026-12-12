@@ -16,6 +16,7 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { AGENT_NAME } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { type HostSession, hostSessionSchema } from '../../src/core/host-session.ts';
 import { commitHome } from '../../src/core/memory/home.ts';
 import { recordId, slugOf } from '../../src/core/memory/record.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
@@ -42,8 +43,8 @@ const oneLine = z
 	.refine((s) => !s.includes('\n'), 'the summary is one line');
 const agentName = z.string().regex(AGENT_NAME, 'an Agent name: lower-case letters, digits and dashes');
 const time = z.iso.datetime({ offset: true });
-const sessionRef = z.strictObject({ host: z.enum(['booster', 'herdr']), id: z.string().min(1) });
-export type SessionRef = z.infer<typeof sessionRef>;
+const sessionRef = hostSessionSchema;
+export type SessionRef = HostSession;
 
 const messageSchema = z.strictObject({
 	verb: z.enum(VERBS),
