@@ -24,7 +24,7 @@ import { readState, stateDir, writeState } from './state.ts';
 const NOW = Date.parse('2026-11-13T12:00:00Z');
 const usage = { input: 0, output: 0, cacheWrite: { '5m': 0, '1h': 0 }, cacheRead: 0 };
 const last = (context: number): LastRequest => ({ id: 'r', at: NOW - 60_000, model: 'claude-opus-5-5', usage, context, trigger: 'tool-result', tools: [], ttl: '1h' });
-const input = (over: Partial<GuardInput>): GuardInput => ({ event: 'prompt', prompt: 'x', last: last(120_000), now: NOW, state: { level: 0 }, compactAt: COMPACT_AT, fresh: () => '', ...over });
+const input = (over: Partial<GuardInput>): GuardInput => ({ event: 'prompt', prompt: 'x', last: last(120_000), now: NOW, state: { level: 0 }, compactAt: COMPACT_AT, fresh: () => '', withOperator: () => false, ...over });
 
 test('/meter auto works only in a session host, keeps the compact point, and off or on end it, also over the setting', () => {
 	const outside = decide(input({ prompt: '/meter auto' }));
