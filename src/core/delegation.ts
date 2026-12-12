@@ -7,6 +7,8 @@
 // (booster), with the requests Module on. Elsewhere, as in Herdr or a plain
 // terminal, the session does the work itself. A request session gives its
 // thread's larger work to workers by its own rule, and a worker starts none.
+// Which sessions the Operator talks to is a rule of its own here: the meter's
+// idle guard (modules/meter) lets the Operator's prompts pass in them.
 import { agentHostOf, type HostOf } from './agent-host.ts';
 import { hostSessionOf } from './host-session.ts';
 import { sessionContext } from './memory/session-layers.ts';
@@ -15,11 +17,16 @@ import { type HandlerContext, isModuleOn } from './modules.ts';
 /** The Module that starts worker sessions. */
 const WORKER_MODULE = 'requests';
 
-/** Whether this session gives each repository change to a worker session instead of doing it. */
-export function delegatesWork({ project, settings, env }: Pick<HandlerContext, 'project' | 'settings' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
+/** Whether the Operator talks to this session: in the host of Agents (booster), an Agent's main session, or one with no role in a repository its Agent owns. */
+export function isOperatorSession({ project, env }: Pick<HandlerContext, 'project' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
 	const { agent } = sessionContext(env, project);
 	const withOperator = agent?.role === 'main' || (!!agent && !agent.role && agent.by === 'owner');
-	if (!withOperator || !isModuleOn(WORKER_MODULE, project, settings)) return false;
+	if (!withOperator) return false;
 	const session = hostSessionOf(env);
 	return !!session && session.host === hostOf(env)?.name;
+}
+
+/** Whether this session gives each repository change to a worker session instead of doing it. */
+export function delegatesWork(context: Pick<HandlerContext, 'project' | 'settings' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
+	return isModuleOn(WORKER_MODULE, context.project, context.settings) && isOperatorSession(context, hostOf);
 }

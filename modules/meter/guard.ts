@@ -20,9 +20,16 @@
 //   Idle guard: after IDLE_MS without a request, from GUARD_FROM tokens,
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
-//   Operator ends the turn before the request. A prompt kalfa types for another
-//   session (a request's nudge, a worker's result) passes: with no one there to
-//   send it again, a held one is lost and its thread stands still.
+//   Operator ends the turn before the request. Some prompts pass: one kalfa
+//   types for another session (a request's nudge, a worker's result), since with
+//   no one there to send it again a held one is lost and its thread stands
+//   still; notifications, scheduled prompts and slash commands; and the
+//   Operator's own in a session they talk to (isOperatorSession in
+//   src/core/delegation.ts; since 2026-12-12), so the hold is for worker and
+//   request sessions and for sessions outside booster. A prompt that passes
+//   begins a turn, and a wait counts from it: the first tools of the turn can
+//   end before the transcript holds its request, and the last request there is
+//   then the one from before the pause.
 // The prompt and tool names below are Claude Code's; another harness adds its own.
 import { isAgentPrompt } from '../../src/core/agent-host.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
@@ -37,6 +44,8 @@ export interface MeterState {
 	level: number;
 	/** The `at` of the last request when the idle guard last stopped something; the Operator has seen it. */
 	guardedFor?: number;
+	/** When the last prompt that passed was submitted: the session works since then, also while the transcript does not show it yet. */
+	promptAt?: number;
 	/** This session's compact point, set by /meter: tokens, or null when the meter is off. Unset is the project's. */
 	compactAt?: number | null;
 	/** Auto mode for this session, set by /meter or `kalfa meter auto`; unset is the `auto` setting. */
@@ -133,6 +142,8 @@ export interface GuardInput {
 	compactAt: number;
 	/** What the Operator can do instead of going on here; read only when the idle guard speaks. */
 	fresh: () => string;
+	/** The Operator talks to this session, so their own prompt is not held; read only when the idle guard would hold one. */
+	withOperator: () => boolean;
 	/** The session runs in a session host (booster, Herdr), so Auto mode can type its Reset. */
 	host?: boolean;
 	/** The `auto` setting: Auto mode for a session that /meter did not set. */
@@ -146,12 +157,15 @@ export type Verdict = { action: 'allow'; note?: string } | { action: 'block'; re
 
 /** How long the Operator kept the session waiting before this event, or 0 when it was work. */
 function operatorWait(input: GuardInput): number {
-	const sinceRequest = input.now - input.last.at;
-	if (input.event === 'prompt') return sinceRequest;
-	if (OPERATOR_TOOLS.has(input.tool ?? '')) return sinceRequest;
+	const sinceWork = input.now - Math.max(input.last.at, input.state.promptAt ?? 0);
+	if (input.event === 'prompt') return sinceWork;
+	if (OPERATOR_TOOLS.has(input.tool ?? '')) return sinceWork;
 	// The run time leaves out the approval prompt: what remains is the wait for approval.
-	return input.durationMs === undefined ? 0 : sinceRequest - input.durationMs;
+	return input.durationMs === undefined ? 0 : sinceWork - input.durationMs;
 }
+
+/** Notifications, scheduled prompts, slash commands and the prompts of other sessions: work, or asked for. */
+const isWorkPrompt = (prompt: string): boolean => prompt.startsWith('<') || prompt.startsWith('/') || isAgentPrompt(prompt);
 
 /** The idle guard's decision, or undefined when it does not apply. */
 function idleVerdict(input: GuardInput): Verdict | undefined {
@@ -165,9 +179,8 @@ function idleVerdict(input: GuardInput): Verdict | undefined {
 	if (input.event === 'prompt' && onlyMonitorExpiry(prompt)) {
 		return { action: 'block', quiet: true, reason: `Dropped a Monitor expiry notice: this session was idle ${idle}, and a reply would write ${cost}. Nothing waits on that watch.` };
 	}
-	// Notifications, scheduled prompts, slash commands and the prompts of other sessions go through: they are work or asked for.
-	if (input.event === 'prompt' && (prompt.startsWith('<') || prompt.startsWith('/') || isAgentPrompt(prompt))) return undefined;
 	if (state.guardedFor === last.at) return undefined;
+	if (input.event === 'prompt' && (isWorkPrompt(prompt) || input.withOperator())) return undefined;
 
 	if (input.event === 'prompt') {
 		return { action: 'block', quiet: false, reason: `Not sent. This session was idle ${idle}, so its prompt cache has expired: the next request writes ${cost}. ${input.fresh()} To go on here anyway, send the prompt again (↑ recalls it).` };
@@ -197,12 +210,13 @@ export function decide(input: GuardInput): { verdict: Verdict; state: MeterState
 		const seen = idle.action === 'block' && idle.quiet ? input.state.guardedFor : input.last.at;
 		return { verdict: idle, state: { ...input.state, guardedFor: seen } };
 	}
+	const passed: MeterState = input.event === 'prompt' ? { ...input.state, promptAt: input.now } : input.state;
 	const auto = autoOn(input.state, input.autoDefault, input.host);
 	const level = auto ? largeLevel(input.last.context) : meterLevel(input.last.context, compactPoint);
 	if (level > input.state.level) {
 		const note = auto ? largeNote(input.last.context) : meterNote(input.last.context, level, compactPoint ?? input.compactAt);
-		return { verdict: { action: 'allow', note }, state: { ...input.state, level } };
+		return { verdict: { action: 'allow', note }, state: { ...passed, level } };
 	}
 	// After a compact the context shrinks: start counting again.
-	return { verdict: { action: 'allow' }, state: { ...input.state, level: Math.min(level, input.state.level) } };
+	return { verdict: { action: 'allow' }, state: { ...passed, level: Math.min(level, input.state.level) } };
 }

@@ -7,6 +7,8 @@ import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
 import { loadSessions } from '../../src/adapters/claude/transcript.ts';
+import { registryPath } from '../../src/core/agents.ts';
+import { memoryHome } from '../../src/core/memory/home.ts';
 import { checkLimits } from '../../src/core/usage-limits.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { handlerContext } from '../../test/fakes.ts';
@@ -29,6 +31,7 @@ const input = (over: Partial<GuardInput>): GuardInput => ({
 	state: { level: 0 },
 	compactAt: COMPACT_AT,
 	fresh: () => 'Task t is open.',
+	withOperator: () => false,
 	...over,
 });
 const note = (input: GuardInput) => {
@@ -102,6 +105,41 @@ test('notifications, slash commands and a scheduled loop go through; a Monitor e
 	assert.equal(onlyMonitorExpiry('[Monitor expired after 30m]'), false);
 });
 
+/** The first tool result of the turn that `prompt` began, `seconds` later, while the transcript still ends before the pause. */
+const firstTool = (prompt: GuardInput, seconds = 5) => decide({ ...prompt, ...tool, prompt: undefined, now: prompt.now + seconds * 1000, state: decide(prompt).state });
+
+test('the first tool result of a turn that a passing prompt began does not stop it while the transcript still ends before the pause', () => {
+	const passing: [string, Partial<GuardInput>][] = [
+		["a worker's result", { prompt: 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.' }],
+		["a request's nudge", { prompt: 'kalfa request a-database: Agent infra answered "A database". Check its proof.' }],
+		["a worker's first prompt", { prompt: 'kalfa worker: Agent infra gives this session work.' }],
+		['a notification', { prompt: '<task-notification>\n<event>build failed</event>\n</task-notification>' }],
+		['a scheduled prompt', { prompt: '<<autonomous-loop-dynamic>>' }],
+		['a slash command', { prompt: '/close-task section' }],
+		["the Operator's own in a session they talk to", { withOperator: () => true }],
+	];
+	for (const [name, over] of passing) {
+		const prompt = input({ ...over, last: last(300_000, 575) });
+		assert.equal(decide(prompt).verdict.action, 'allow', name);
+		assert.equal(firstTool(prompt).verdict.action, 'allow', name);
+	}
+	const within = input({ last: last(300_000, 59.9) });
+	assert.equal(firstTool(within, 30).verdict.action, 'allow', 'a prompt within the hour, whose first tool ends past it');
+});
+
+test('a tool that waited an hour for the Operator still ends a turn that a passing prompt began', () => {
+	const prompt = input({ prompt: 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.' });
+	const { state } = decide(prompt);
+	const late = { ...prompt, event: 'tool' as const, prompt: undefined, now: NOW + 90 * 60_000, state };
+	assert.equal(decide({ ...late, tool: 'AskUserQuestion', durationMs: 90 * 60_000 }).verdict.action, 'stop', 'an answer');
+	assert.equal(decide({ ...late, tool: 'Bash', durationMs: 2_000 }).verdict.action, 'stop', 'an approval');
+	assert.equal(decide(input({ now: late.now, state })).verdict.action, 'block', 'the hold is back after the next hour');
+});
+
+test('a prompt the guard held or dropped begins no turn', () => {
+	for (const prompt of ['what next?', EXPIRY, '/meter']) assert.equal(decide(input({ prompt })).state.promptAt, undefined, prompt);
+});
+
 test('the guard is quiet within the hour and below GUARD_FROM', () => {
 	assert.equal(decide(input({ last: last(300_000, 59) })).verdict.action, 'allow');
 	assert.equal(decide(input({ last: last(GUARD_FROM - 1, 300) })).verdict.action, 'allow');
@@ -139,6 +177,44 @@ test('the handler reads the session through the Adapter, keeps its state in the 
 	assert.match(stopped?.stop ?? '', /Paused before the next request[\s\S]*\/clear starts a fresh, small session/);
 	const project = { ...context, project: { root: '/r', file: { schema: 1 as const, modules: ['meter'], plans: [], settings: { meter: { 'compact-at': 50_000 } } } } };
 	await assert.rejects(Promise.resolve().then(() => meterModule.handlers['tool.after'](event(path, { sessionId: 's4' }), project)), /settings\.meter \(kalfa\.yaml or the machine settings\): compact-at/);
+});
+
+/** A repository of Agent infra on a machine with booster; `session` is the environment of a booster session with a role. */
+function agentRepo() {
+	const home = tempDir();
+	const bin = tempDir();
+	writeFileSync(join(bin, 'booster'), '#!/bin/sh\n', { mode: 0o755 });
+	const root = gitRepo();
+	execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'git@github.com:o/infra.git']);
+	const base: NodeJS.ProcessEnv = { HOME: home, PATH: `${bin}:${process.env.PATH}` };
+	mkdirSync(memoryHome(base), { recursive: true });
+	writeFileSync(registryPath(memoryHome(base)), 'schema: 1\nagents:\n  infra:\n    store: github.com/o/infra\n');
+	return { base, root, session: (role?: string): NodeJS.ProcessEnv => ({ ...base, BOOSTER_SESSION_ID: 'b1', BOOSTER_SOCKET: '/run/booster.sock', KALFA_AGENT_ROLE: role }) };
+}
+
+test("the Operator's typed prompt passes a cold session they talk to, with the first tool result after it; other sessions still hold it", async () => {
+	const { base, root, session } = agentRepo();
+	const free = gitRepo();
+	const path = transcript(300_000, 575);
+	let count = 0;
+	const turn = async (env: NodeJS.ProcessEnv, prompt = 'what next?', cwd = root) => {
+		const context = { ...handlerContext(['meter'], cwd), env, usage: claudeAdapter.usage };
+		const event = { harness: 'claude', cwd, sessionId: `t${count++}`, transcript: path };
+		const typed = await meterModule.handlers['prompt.submit']({ ...event, name: 'prompt.submit', prompt }, context);
+		if (typed?.block) return typed.block;
+		const first = await meterModule.handlers['tool.after']({ ...event, name: 'tool.after', tool: 'Bash', durationMs: 10 }, context);
+		return first?.stop ?? 'passed';
+	};
+	assert.equal(await turn(session('main')), 'passed', 'a main session');
+	assert.equal(await turn(session()), 'passed', 'no role, in a repository its Agent owns');
+	assert.equal(await turn(session(), 'look at this\n\nkalfa worker result: Task feat-own closed.'), 'passed', "a result behind the Operator's draft is theirs");
+
+	assert.match(await turn(session('worker')), /^Not sent/);
+	assert.match(await turn(session('request')), /^Not sent/);
+	assert.match(await turn(base), /^Not sent/, 'a plain terminal');
+	assert.match(await turn({ ...base, HERDR_ENV: '1', HERDR_PANE_ID: 'p1' }), /^Not sent/, 'Herdr starts no Agent sessions');
+	assert.match(await turn(session(), 'what next?', free), /^Not sent/, 'a repository no Agent owns');
+	for (const role of ['main', 'request', 'worker']) assert.equal(await turn(session(role), 'kalfa request a-database: Agent infra answered "A database".'), 'passed', `a kalfa prompt in a ${role} session`);
 });
 
 test('API-equivalent prices: Opus 5.5 with an hour-long write; an unknown model costs nothing', () => {
