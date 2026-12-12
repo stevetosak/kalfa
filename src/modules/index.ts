@@ -18,7 +18,7 @@ import { meterCommand } from '../../modules/meter/command.ts';
 import { meterModule } from '../../modules/meter/handlers.ts';
 import { deferCommand } from '../../modules/plans/command.ts';
 import { plansModule } from '../../modules/plans/handlers.ts';
-import { requestCommand } from '../../modules/requests/command.ts';
+import { requestCommand, workerCommand } from '../../modules/requests/command.ts';
 import { requestsModule } from '../../modules/requests/handlers.ts';
 import { coreModule } from './core.ts';
 
@@ -36,6 +36,7 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 	meter: (adapters) => meterCommand(adapters),
 	defer: () => deferCommand(),
 	request: () => requestCommand(),
+	worker: () => workerCommand(),
 };
 
 /** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */

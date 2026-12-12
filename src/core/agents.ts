@@ -17,7 +17,7 @@ export const AGENT_ENV = 'KALFA_AGENT';
 /** The session's role, as its session host names it. */
 export const ROLE_ENV = 'KALFA_AGENT_ROLE';
 
-/** main: the Agent's way in for the Operator, kept live by its session host; request: one session per request thread (modules/requests); worker: a session for one Task of a thread. */
+/** main: the Agent's way in for the Operator, kept live by its session host; request: one session per request thread (modules/requests); worker: a session for one Task, of a thread or of the session that started it. */
 export const ROLES = ['main', 'request', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 

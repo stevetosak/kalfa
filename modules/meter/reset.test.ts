@@ -122,6 +122,8 @@ test('a Task close in Auto mode resets after the Cleanup and goes on by itself',
 	assert.match(taskClose(event(transcript(RESET_FROM)), context(boosterEnv('b1')), deps)?.context ?? '', /after the Cleanup[\s\S]*resets[\s\S]*types "continue"[\s\S]*the next Task of the Plan[\s\S]*asks that at once/);
 	assert.deepEqual(jobs.map((job) => job.trigger), ['task']);
 	assert.equal(taskClose(event(transcript(RESET_FROM - 1)), context(boosterEnv('b9')), deps), undefined, 'small: nothing');
+	assert.equal(taskClose(event(transcript(RESET_FROM)), context({ ...boosterEnv('b2'), KALFA_AGENT_ROLE: 'worker' }), deps), undefined, 'a worker has no next work to go on with');
+	assert.equal(jobs.length, 1);
 });
 
 /** A fake host: the agent's session id changes when /clear is typed, and then `started` runs (the new session's start). */

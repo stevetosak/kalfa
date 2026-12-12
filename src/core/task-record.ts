@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
+import { hostSessionSchema } from './host-session.ts';
 import { recordId } from './memory/record.ts';
 import { stateDir, statePath } from './private-dir.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
@@ -41,6 +42,8 @@ const headerSchema = z.strictObject({
 		.optional(),
 	/** The request thread a worker session's Task does the work of (ADR 0005); its close reports there. */
 	thread: recordId.optional(),
+	/** The session that started the worker of this Task for the Operator's own work (`kalfa worker`); its close reports there. */
+	starter: hostSessionSchema.optional(),
 	status: z.enum(['open', 'closed']),
 	started: z.iso.date(),
 	closed: z.iso.date().optional(),
@@ -245,6 +248,7 @@ export function handoffView(record: TaskRecord): string {
 	const lines = [`Task ${record.id}: ${header.goal} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
 	if (header['done-when']) lines.push(`Done when: ${header['done-when']}`);
 	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa request show ${header.thread}); the Task's close reports there`);
+	if (header.starter) lines.push(`Started by ${header.starter.host} session ${header.starter.id}; the Task's close reports there`);
 	lines.push(`Record: ${record.path}`);
 	if (sections.length) lines.push(`Sections closed: ${sections.map((s) => s.title).join('; ')}`);
 	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, last.parts.get('Found')!);

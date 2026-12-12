@@ -14,11 +14,11 @@ import { loadSettings } from '../../src/core/settings.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
 import { cloned } from '../../test/space-fixtures.ts';
-import { requestCommand } from './command.ts';
+import { requestCommand, workerCommand } from './command.ts';
 import { mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { readThread, threadPath } from './threads.ts';
-import { workerPrompt } from './worker.ts';
+import { resultPrompt, workerPrompt } from './worker.ts';
 
 const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/work', '    repositories: [github.com/o/app]', '  tools:', '    store: github.com/o/tools', ''].join('\n');
 
@@ -434,7 +434,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 	assert.match(started.out, /^Worktree .* on the new branch feat\/bigger from origin\/(main|master)$/m);
 	assert.match(started.out, /^Task feat-bigger started: /m);
 	assert.match(started.out, /^Started worker session new2 of Agent infra in .*feat-bigger on Task feat-bigger; the thread notes it\.$/m);
-	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', id, 'feat-bigger', 'feat/bigger')]]);
+	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { thread: id }, 'feat-bigger', 'feat/bigger')]]);
 
 	const record = readRecord(repo.main, 'feat-bigger');
 	assert.deepEqual([record?.header.thread, record?.header.branch, record?.header['done-when'], record?.header.status], [id, 'feat/bigger', 'the change is merged', 'open']);
@@ -488,8 +488,11 @@ test("a worker start is refused when the requests Module is off in the worker's 
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Off there'], 'x', host);
 	await request(infra, main, ['take', 'off-there'], '', host);
 	const refused = await request(infra, main, workerArgs('off-there'), '', host);
-	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report in the thread/);
+	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report/);
 });
+
+/** What a worker that is done reads at its Task close. */
+const CLOSES = 'This worker session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.';
 
 /** The worker of `takenByMain`'s thread, started, with its Task closed by `close`. */
 async function closedWorker(close: [string, string][]) {
@@ -512,7 +515,8 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 		['Done', 'The change, PR #3.'],
 	]);
 	const reported = await closeIn(worker);
-	assert.equal(reported?.context, `Task feat-bigger's close is noted in request thread ${id}.\nnudged Agent infra in session new1, the one on the thread`);
+	assert.equal(reported?.context, `Task feat-bigger's close is noted in request thread ${id}.\nnudged Agent infra in session new1, the one on the thread\n${CLOSES}`);
+	assert.deepEqual(calls.pop(), ['close', 'new2'], 'a worker that is done closes its own session');
 	assert.deepEqual(calls, [
 		[
 			'prompt',
@@ -545,6 +549,122 @@ test("a worker's close reports nothing where it cannot: another Agent's session,
 	assert.equal(calls.length, 0);
 	writeRecord(repo.main, { id: 'feat-plain', header: { schema: 1, goal: 'Plain', status: 'closed', started: '2026-12-11', closed: '2026-12-11' }, sections: [] });
 	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
+});
+
+/** `kalfa worker` run in `cwd`. */
+async function worker(cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) {
+	const io = captureIo(cwd, env, '');
+	try {
+		const code = await workerCommand(() => host).run(args, io);
+		return { code, out: io.stdout.join('\n'), error: undefined as string | undefined };
+	} catch (error) {
+		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), error: error.message };
+		throw error;
+	}
+}
+
+const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['--repo', repo, '--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
+
+/** The main session of Agent infra, i1, beside another session of it and a shell, with its repository on disk. */
+function ownMachine() {
+	const { base, infra, app } = machine();
+	const repo = cloned();
+	const { host, calls, sessions } = fakeHost(
+		[
+			{ id: 'i1', dir: infra, agent: 'infra', role: 'main' },
+			{ id: 'i2', dir: infra },
+			{ id: 'sh', dir: infra, shell: true },
+		],
+		{ 'github.com/o/infra': repo.main },
+	);
+	const main = { ...inSession(base, 'i1'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' };
+	return { base, infra, app, repo, host, calls, sessions, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
+}
+
+/** Starts the worker from `env`, closes its Task with `doneWhen`, and returns what its close does. */
+async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS.ProcessEnv, doneWhen: string) {
+	assert.equal((await worker(setup.infra, env, ownArgs(), setup.host)).error, undefined);
+	setup.calls.length = 0;
+	const record = readRecord(setup.repo.main, 'feat-own')!;
+	const closed = { ...record, header: { ...record.header, status: 'closed' as const, closed: '2026-12-12' }, close: new Map([['Done when', doneWhen]]) };
+	writeRecord(setup.worktree, closed);
+	const id = setup.sessions.at(-1)!.id;
+	const closeIn = (session: NodeJS.ProcessEnv) =>
+		taskCloseHandler(() => setup.host)({ name: 'task.close', task: 'feat-own', record: record.path, session: 's', cwd: setup.worktree } as never, handlerContext(setup.worktree, session));
+	return { id, closed, closeIn, worker: { ...inSession(setup.base, id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' } };
+}
+
+test("kalfa worker gives the Operator's own work to a worker with no thread, its Task naming the session that started it", async () => {
+	const { base, infra, repo, host, calls, main, worktree } = ownMachine();
+	const started = await worker(infra, main, ownArgs(), host);
+	assert.equal(started.error, undefined);
+	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
+	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
+	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: { host: 'booster', id: 'i1' } }, 'feat-own', 'feat/own')]]);
+	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
+	assert.ok(!calls[0]![4]!.includes('\n'), 'the host types the prompt, so it is one line');
+	const header = readRecord(repo.main, 'feat-own')?.header;
+	assert.deepEqual([header?.goal, header?.starter, header?.thread, header?.['done-when']], ['Make my change', { host: 'booster', id: 'i1' }, undefined, 'it is merged']);
+	assert.equal(readLine(base, { host: 'booster', id: 'new3' })?.task, 'feat-own', "the worker's Resets go on with its Task");
+});
+
+test('kalfa worker is refused where the work or its report has no place', async () => {
+	const { base, infra, repo, host, main } = ownMachine();
+	const cases: [NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
+		[{ ...main, KALFA_AGENT_ROLE: 'worker' }, ownArgs(), host, /a worker session starts no workers: its Task is its work/],
+		[{ ...main, KALFA_AGENT_ROLE: 'request' }, ownArgs(), host, /a request session gives its thread's work to a worker: kalfa request worker <id>/],
+		[main, ownArgs('feat/own', 'github.com/o/app'), host, /Agent infra does not own github\.com\/o\/app/],
+		[main, ownArgs(), undefined, /a worker session needs a session host with Agents \(booster\)/],
+		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the worker's Task close reports to the session that starts it/],
+		[main, ['--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give --repo <key> --branch <name>/],
+	];
+	for (const [env, args, h, says] of cases) assert.match((await worker(infra, env, args, h)).error ?? '', says, says.source);
+
+	writeRecord(repo.main, { id: 'feat-mine', header: { schema: 1, goal: 'My own Task', status: 'open', started: '2026-12-12' }, sections: [] });
+	assert.match((await worker(infra, main, ownArgs('feat/mine'), host)).error ?? '', /Task 'feat-mine' exists \(open\); name another branch/, "a worker takes over no other session's Task");
+	assert.equal((await worker(infra, main, ownArgs(), host)).error, undefined);
+	assert.match((await worker(infra, main, ownArgs(), host)).error ?? '', /worker session new3 already works in .*feat-own; name another branch/);
+});
+
+test("the close of the Operator's own worker tells the session that started it, and a worker that is done closes", async () => {
+	const setup = ownMachine();
+	const { id, closed, closeIn, worker: own } = await ownClose(setup, setup.main, 'holds — merged as abc123');
+	assert.equal((await closeIn(own))?.context, `told session i1, which started this worker, of the result\n${CLOSES}`);
+	assert.deepEqual(setup.calls, [
+		['prompt', 'i1', resultPrompt(closed, setup.worktree)],
+		['close', id],
+	]);
+	assert.match(setup.calls[0]![2]!, /^kalfa worker result: Task feat-own closed \(Done when holds\): Make my change\. /);
+
+	setup.calls.length = 0;
+	assert.equal(await closeIn(setup.main), undefined, 'the starting session that closes the Task itself needs no report');
+	assert.deepEqual(setup.calls, []);
+});
+
+test('a worker whose Done when does not hold, or whose result reached no one, stays open', async () => {
+	const notMet = ownMachine();
+	const first = await ownClose(notMet, notMet.main, 'not met — the API is missing');
+	assert.equal((await first.closeIn(first.worker))?.context, 'told session i1, which started this worker, of the result');
+	assert.deepEqual(notMet.calls.map((c) => c[0]), ['prompt']);
+
+	const alone = ownMachine();
+	const second = await ownClose(alone, alone.main, 'holds — merged');
+	end(alone.sessions, 'i1');
+	const unread = await second.closeIn(second.worker);
+	assert.match(unread?.notice ?? '', /the result of Task feat-own reached no session \(neither session i1 nor a main session of Agent infra lives\); its Task Record holds it/);
+	assert.deepEqual(alone.calls, []);
+});
+
+test("a result whose starting session ended, or is a shell, goes to the Agent's main session", async () => {
+	const ended = ownMachine();
+	const first = await ownClose(ended, { ...ended.main, BOOSTER_SESSION_ID: 'i2', KALFA_AGENT_ROLE: undefined }, 'holds — merged');
+	end(ended.sessions, 'i2');
+	assert.match((await first.closeIn(first.worker))?.context ?? '', /^told session i1, the main session of Agent infra, of the result$/m);
+
+	const shell = ownMachine();
+	const second = await ownClose(shell, { ...shell.main, BOOSTER_SESSION_ID: 'sh', KALFA_AGENT_ROLE: undefined }, 'holds — merged');
+	await second.closeIn(second.worker);
+	assert.deepEqual(shell.calls[0]?.slice(0, 2), ['prompt', 'i1'], 'a prompt to a shell would run as a command');
 });
 
 test('a main session is told that each thread has its own session, with threads or without', async () => {

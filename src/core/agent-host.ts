@@ -20,6 +20,8 @@ export interface HostAgentSession {
 	/** The Agent and role the session was started with; none for a session started without. */
 	agent?: string;
 	role?: Role;
+	/** A shell of the Operator's, where a prompt would be typed as a command. */
+	shell?: boolean;
 }
 
 export interface AgentHost {
@@ -50,9 +52,9 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 				throw new KalfaError(`booster list -json: ${(error as Error).message}`);
 			}
 			if (!Array.isArray(data)) throw new KalfaError('booster list -json printed no list');
-			return data.flatMap((s: { id?: unknown; dir?: unknown; kalfaAgent?: unknown; kalfaRole?: unknown }) =>
+			return data.flatMap((s: { id?: unknown; dir?: unknown; kind?: unknown; kalfaAgent?: unknown; kalfaRole?: unknown }) =>
 				typeof s.id === 'string' && typeof s.dir === 'string'
-					? [{ id: s.id, dir: s.dir, agent: typeof s.kalfaAgent === 'string' && s.kalfaAgent ? s.kalfaAgent : undefined, role: isRole(s.kalfaRole) ? s.kalfaRole : undefined }]
+					? [{ id: s.id, dir: s.dir, agent: typeof s.kalfaAgent === 'string' && s.kalfaAgent ? s.kalfaAgent : undefined, role: isRole(s.kalfaRole) ? s.kalfaRole : undefined, shell: s.kind === 'shell' }]
 					: [],
 			);
 		},

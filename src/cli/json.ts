@@ -37,6 +37,8 @@ export interface TaskJson {
 	doneWhen?: string;
 	/** The request thread a worker session's Task does the work of. */
 	thread?: string;
+	/** The session that started the Task's worker for the Operator's own work. */
+	starter?: HostSessionJson;
 	started: string;
 	closed?: string;
 	reconciled?: string;
@@ -129,7 +131,7 @@ export interface AgentJson {
 
 export const agentJson = ({ name, store, repositories, systems }: Agent): AgentJson => ({ name, store, repositories, systems });
 
-/** A session in its host, as a request thread names it. */
+/** A session in its host, as a request thread or a Task Record names it. */
 export interface HostSessionJson {
 	host: 'booster' | 'herdr';
 	id: string;
@@ -199,6 +201,7 @@ export function taskJson(record: TaskRecord): TaskJson {
 		plan: header.plan,
 		doneWhen: header['done-when'],
 		thread: header.thread,
+		starter: header.starter,
 		started: header.started,
 		closed: header.closed,
 		reconciled: header.reconciled,

@@ -1,6 +1,6 @@
 ---
 name: request
-description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); each thread has its own request session, which answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>" or "kalfa worker:", when the session start lists request threads or names a request or main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
+description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); each thread has its own request session, which answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>", when the session start lists request threads or names a request or main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
 ---
 
 # Request threads
@@ -86,8 +86,7 @@ makes a worktree next to it on the new branch (from origin's default branch;
 thread in its record, starts the worker session through booster with the Task
 as its first prompt, and notes the worker in the thread. Do not wait in the
 turn. Write the Done when line so that the answer to the asker can rest on
-it; the worker's own rules still hold, so a push or a merge waits for the
-Operator's yes.
+it; the worker's own rules still hold (the worker skill says how it works).
 
 When the worker's Task closes, its result is noted in the thread and a prompt
 "kalfa request <id>: the worker's Task <task> closed …" comes to this session
@@ -96,15 +95,6 @@ Read the result (`kalfa request show <id>`, and the Task's Handoff), check its
 proof yourself, then answer the thread with that proof. When its Done when did
 not hold, start another worker for what is left, ask the asker, or drop the
 thread with the reason.
-
-## In a worker session
-
-A first prompt "kalfa worker: …" gives this session one Task for a thread.
-Work only on that Task, in its worktree, under the repository's rules; record
-each logical Section with `kalfa section close`, and close the Task with
-`kalfa task close` when its Done when holds or cannot hold. The close reports
-to the thread's own session, which answers the thread; a worker starts no
-workers.
 
 ## Check
 
