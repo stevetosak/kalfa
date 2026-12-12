@@ -38,6 +38,9 @@ export interface AgentHost {
 	closeWhenIdle(id: string): void;
 }
 
+/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, a worker's first prompt or its result. Another session's work waits on it. */
+export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result): /.test(prompt);
+
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
 /** booster through its command line: `list -json`, `project list -json`, `new`, `prompt` and `close -idle`. */
