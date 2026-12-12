@@ -128,31 +128,35 @@ _Avoid_: pointer, last task, context
 ### Agents
 
 **Agent**:
-A named owner of work: its Store, the repositories and live systems it owns and changes, and the sessions it runs (ADR 0005). Infra, Kalfa and Work are the first three.
+A named owner of work: one repository, which is its Store, the live systems it owns and changes, and the sessions it runs (ADR 0005). Every repository in the session host's Project list has an Agent of its own (since 2026-12-12); the Infra Agent is the one with live systems.
 _Avoid_: bot, persona, role, subagent (a harness's in-session helper)
 
 **Store**:
-The repository that holds an Agent's context: its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key. An Agent's main repository is its Store; the Work Agent has a separate one.
+The repository that holds an Agent's context: its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key. It is also the repository the Agent works in: each Agent has one (since 2026-12-12).
 _Avoid_: context repo, home (the Memory home is another thing)
 
 **Agent's layer**:
-The Project layer of an Agent's Store, as a session in another of the Agent's repositories sees it: it loads between the Personal layer and the repository's own layer, `--layer agent` writes to it, and `kalfa build` writes its Rule pack into each repository the Agent owns. A finding that holds for every repository of the Agent goes there. In the Store it is the Project layer.
+The Project layer of an Agent's Store. A session in the Store has it as its Project layer; one in a folder that no Agent owns gets it from the Agent its session host names, and `--layer agent` writes to it there. A finding that holds for several repositories goes to the Personal layer, not here.
 _Avoid_: Agent layer as a third kind of Memory layer (it is a Project layer)
 
 **Agent registry**:
-The private file in the Memory home that names each Agent, its Store, the repositories it owns and its live systems; each repository has exactly one owner.
+The private file in the Memory home that names each Agent, its Store and its live systems; each repository is the Store of exactly one Agent.
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is always live: it starts in the Store, it is the Operator's way in to the Agent, and its session host starts it again when it ends. It is for planning and talk and always free for the Operator (since 2026-12-12): it does no implementation, also not a small one, but gives each repository change to a worker session and checks the result. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself. It receives no requests (since 2026-12-11): each thread has its own request session.
-_Avoid_: entrypoint, coordinator, lead session
+The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. No other session types into it: a result waits and reaches it as background with the Operator's next prompt, and each request thread has its own request session. Its session host keeps it live for a repository in use and starts it for another when the Operator opens it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
+_Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
+
+**Orchestrator session**:
+A session that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. The main session starts it with the goal and the finish line; it starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none.
+_Avoid_: coordinator, lead session, main session (the Operator's way in), request session (one side of one thread)
 
 **Request session**:
 A session kalfa starts through the session host for one side of one request thread, in the Agent's Store, when a nudge finds no live session on the thread for that side; the thread records it. As the receiver it takes the thread, does a small request itself and gives a larger one to a worker session; as the asker it answers a question or checks an answer. It closes once the thread is done or dropped and its turn has ended.
 _Avoid_: thread session, receiver session (it may serve the asker)
 
 **Worker session**:
-A session an Agent's other session starts to do one Task, in its own worktree of a repository the Agent owns: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces, and the Task close prompts that session with the result). Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
+A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces, and the result waits there for the Operator's next prompt; an orchestrator session starts it for a part of its work and gets the result as a prompt). Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
@@ -160,7 +164,7 @@ A thread from one Agent to another in the Memory home, with a status (open, take
 _Avoid_: brief (what a request's first message holds), message, ticket
 
 **Nudge**:
-The one-line prompt that names a request thread, typed through the session host into a session of the other side: a live session on the thread for that side (the asking session or the one that took it, then its request session), else a new request session started with the nudge; never the Agent's main session. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
+The one-line prompt that names a request thread, typed through the session host into a session of the other side: a live session on the thread for that side (the asking session or the one that took it, then its request session), else a new request session started with the nudge; never a session the Operator talks to, also not when that one sent the request. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Hop**:
