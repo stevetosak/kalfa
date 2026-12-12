@@ -173,19 +173,20 @@ const perRequest = (requests: RequestRecord[]) => (requests.length ? sum(request
  * assumes each request of the new session reads the whole difference less and
  * pays only the start's write; measured on 26 Resets (2026-11-19), it was
  * about three times the measured net. A keep (or an older skip) shows the
- * requests that followed, up to the session's next logged Section close.
+ * requests that followed, up to the session's next logged Section close. A
+ * dropped Reset, where the conversation went on first, is no failure.
  */
 export function resets(entries: ResetEntry[], sessions: SessionUsage[]): string[] {
 	if (entries.length === 0) return [];
 	const byId = new Map(sessions.map((s) => [s.id, s]));
 	const count = (...kinds: ResetEntry['kind'][]) => entries.filter((e) => kinds.includes(e.kind)).length;
-	const lines = [`Resets (Auto mode): ${count('reset')} done, ${count('keep', 'skip')} kept, ${count('failed')} failed.`];
+	const lines = [`Resets (Auto mode): ${count('reset')} done, ${count('keep', 'skip')} kept, ${count('dropped')} dropped, ${count('failed')} failed.`];
 	let measuredTotal = 0;
 	let measuredCount = 0;
 	for (const e of entries) {
 		const head = `  ${new Date(e.at).toISOString().slice(0, 16)} ${e.task} ${k(e.context)}`;
-		if (e.kind === 'failed') {
-			lines.push(`${head}  failed: ${e.reason ?? 'no reason'}`);
+		if (e.kind === 'failed' || e.kind === 'dropped') {
+			lines.push(`${head}  ${e.kind}: ${e.reason ?? 'no reason'}`);
 			continue;
 		}
 		if (e.kind === 'keep' || e.kind === 'skip') {

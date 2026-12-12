@@ -118,7 +118,7 @@ A mode of a session that a session host (booster or Herdr) runs, in which the se
 _Avoid_: autonomous compaction (for the mode), smart compaction, autopilot
 
 **Reset**:
-A `/clear` at a logical point of a Task, after which the session goes on from the Task Record with a small context. In Auto mode the session host types it, without the Operator, and then the continue word that names the Task, so the session goes on by itself; a point marked to wait types nothing more, shows the Next, and the Operator's answer loads the Handoff.
+A `/clear` at a logical point of a Task, after which the session goes on from the Task Record with a small context. In Auto mode the session host types it, without the Operator, and then the continue word that names the Task, so the session goes on by itself and asks at once what its Next needs from the Operator. The host types the `/clear` only at a moment when the session can take it, never over the Operator's unsent text; once the conversation goes on first, with a new prompt or a compaction, the Reset is dropped.
 _Avoid_: compaction (a `/compact` is not a Reset), restart, handoff
 
 **Line of work**:

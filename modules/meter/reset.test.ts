@@ -1,10 +1,11 @@
 // Auto mode: the setting and the /meter switch, the note at a large context,
 // the session start line, the logical points that start a Reset (a Section
 // close with --switch, a Task close; each goes on by itself), the first prompt after it,
-// the waiter's steps against a fake host, and the Resets part of the usage
+// the waiter's steps against a fake host, a /clear that the session cannot
+// take or that the conversation overtook, and the Resets part of the usage
 // report.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
@@ -16,9 +17,10 @@ import { COMPACT_AT, LARGE_AT, LARGE_EVERY, RESET_FROM } from './budget.ts';
 import { decide, type GuardInput } from './guard.ts';
 import { writeRecord } from '../../src/core/task-record.ts';
 import { meterModule, type ResetDeps, sectionClose, taskClose } from './handlers.ts';
-import type { HostDriver } from './host.ts';
+import { claimReset, holdsClaim } from './claim.ts';
+import { boosterDriver, type HostDriver } from './host.ts';
 import { resets } from './report.ts';
-import { claimPending, readResets, type ResetJob, runReset, takeHandoff } from './reset.ts';
+import { READY_WAIT_MS, readResets, type ResetJob, resetJobSchema, runReset, takeHandoff } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
 const NOW = Date.parse('2026-11-13T12:00:00Z');
@@ -109,7 +111,10 @@ test('a Section close starts a Reset only with --switch, from RESET_FROM, in Aut
 
 	const told = sectionClose(event(big, { switch: true }), context, deps)?.context ?? '';
 	assert.match(told, /then the host types "continue"[\s\S]*Next part must name the next work, or the question or yes the Operator must give[\s\S]*asks that at once[\s\S]*end your turn; start no new work/);
-	assert.deepEqual(jobs, [{ host: 'booster', id: 'b1', session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch' }]);
+	const { claim, ...job } = jobs[0]!;
+	assert.deepEqual(job, { host: 'booster', id: 'b1', session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch' });
+	assert.ok(holdsClaim(dir, job, claim), 'the waiter gets the claim it must hold');
+	assert.deepEqual(resetJobSchema.parse(JSON.parse(JSON.stringify(jobs[0]))), jobs[0], 'the job passes to the waiter whole');
 	assert.match(sectionClose(event(big, { switch: true }), context, deps)?.context ?? '', /already waits/);
 	assert.equal(jobs.length, 1, 'one waiter per session');
 });
@@ -126,54 +131,231 @@ test('a Task close in Auto mode resets after the Cleanup and goes on by itself',
 	assert.equal(jobs.length, 1);
 });
 
-/** A fake host: the agent's session id changes when /clear is typed, and then `started` runs (the new session's start). */
-function fakeHost(sessions: string[], started: () => void = () => {}) {
+interface FakeHost {
+	/** Runs when /clear is typed: the new session's start. */
+	started?: () => void;
+	/** Why the session cannot take a prompt at this try; undefined types it. */
+	refuse?: () => string | undefined;
+	/** Since when the host shows the agent idle. */
+	idleSince?: () => number | undefined;
+}
+
+/** A fake host: the agent's session id changes when /clear is typed. */
+function fakeHost(sessions: string[], { started = () => {}, refuse = () => undefined, idleSince = () => undefined }: FakeHost = {}) {
 	const calls: string[] = [];
 	let current = 0;
 	const driver: HostDriver = {
 		waitTurnEnd: () => void calls.push('wait'),
-		agentSession: () => (calls.push('session'), sessions[current]),
-		prompt: (_, text) => {
-			calls.push(`prompt ${text}`);
-			if (text !== '/clear') return;
+		view: () => (calls.push('view'), { agent: sessions[current], idleSince: idleSince() }),
+		prompt: (_, text) => void calls.push(`prompt ${text}`),
+		promptIfReady: (_, text) => {
+			const refused = refuse();
+			calls.push(refused ? `refused ${refused}` : `now ${text}`);
+			if (refused) return refused;
 			current = Math.min(current + 1, sessions.length - 1);
 			started();
+			return undefined;
 		},
 	};
-	return { driver, calls };
+	return { driver, calls, typed: () => calls.filter((c) => c.startsWith('now') || c.startsWith('prompt')) };
 }
 
-test('the waiter waits for the turn, leaves the Handoff mark, clears, proves the new session id, carries Auto mode, and types the continue word after the new session took the mark', () => {
-	const dir = tempDir();
-	const job: ResetJob = { host: 'booster', id: 'b1', session: 'old', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: 160_000, trigger: 'switch' };
-	writeState(dir, 'old', { level: 2, auto: true, compactAt: 150_000 });
-	claimPending(dir, job.host, job.id, NOW);
-	let mark: ReturnType<typeof takeHandoff>;
-	const host = fakeHost(['old', 'new'], () => (mark = takeHandoff(dir, 'booster', 'b1', Date.now())));
+const B1 = { host: 'booster', id: 'b1' } as const;
+
+/** The job of a waiter that holds its claim, as a logical point leaves it. */
+function claimedJob(dir: string, over: Partial<ResetJob> = {}): ResetJob {
+	const job = { ...B1, session: 'old', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: 160_000, trigger: 'switch' as const, ...over };
+	const claim = claimReset(dir, job, job.session, NOW);
+	assert.ok(claim, 'no earlier claim is in the way');
+	return { ...job, claim };
+}
+
+/** A clock that only a sleep moves; `during` runs in each sleep, with the time since the start. */
+function fakeClock(during: (elapsed: number) => void = () => {}) {
 	let now = NOW;
-	const entry = runReset(job, { driver: host.driver, dir, now: () => now, sleep: (ms) => (now += ms) });
+	const sleeps: number[] = [];
+	return {
+		sleeps,
+		now: () => now,
+		sleep: (ms: number) => {
+			sleeps.push(ms);
+			now += ms;
+			during(now - NOW);
+		},
+	};
+}
+
+/** The marker and the claim that a Reset may leave in its folder. */
+const leftOvers = (dir: string) => readdirSync(dir).filter((name) => /\.(handoff|pending)$/.test(name));
+
+test('the waiter waits for the turn, leaves the Handoff mark, clears at the first try, proves the new session id, carries Auto mode, and types the continue word after the new session took the mark', () => {
+	const dir = tempDir();
+	writeState(dir, 'old', { level: 2, auto: true, compactAt: 150_000 });
+	let mark: ReturnType<typeof takeHandoff>;
+	const started = () => void (mark = takeHandoff(dir, 'booster', 'b1', Date.now()));
+	const host = fakeHost(['old', 'new'], { started });
+	const entry = runReset(claimedJob(dir), { driver: host.driver, dir, ...fakeClock() });
 	assert.equal(entry.kind, 'reset');
 	assert.equal(entry.to, 'new');
-	assert.deepEqual(host.calls, ['wait', 'session', 'prompt /clear', 'session', 'prompt continue: Task t (repo)'], 'the continue word that names the Task, once the new session took the mark');
+	assert.deepEqual(host.calls, ['wait', 'view', 'now /clear', 'view', 'prompt continue: Task t (repo)'], 'the continue word that names the Task, once the new session took the mark');
 	assert.deepEqual(mark!, { task: 't', repo: '/repo', trigger: 'switch' });
-	assert.equal(takeHandoff(dir, 'booster', 'b1', Date.now()), undefined, 'taken once');
 	assert.deepEqual(readState(dir, 'new'), { auto: true, compactAt: 150_000, level: 0 });
 	assert.deepEqual(readResets(dir).map((e) => [e.kind, e.trigger, e.to]), [['reset', 'switch', 'new']]);
-	assert.ok(claimPending(dir, job.host, job.id, NOW), 'the claim is released');
+	assert.deepEqual(leftOvers(dir), [], 'taken once, and the claim is released');
 
 	const untaken = fakeHost(['old', 'next']);
-	const late = runReset(job, { driver: untaken.driver, dir, now: () => now, sleep: (ms) => (now += ms) });
+	const late = runReset(claimedJob(dir), { driver: untaken.driver, dir, ...fakeClock() });
 	assert.match(late.reason ?? '', /did not take the Handoff marker; nothing typed/);
 	assert.equal(late.to, 'next');
-	assert.equal(untaken.calls.filter((c) => c.startsWith('prompt')).length, 1, 'only /clear was typed');
-	assert.equal(takeHandoff(dir, 'booster', 'b1', Date.now()), undefined, 'no marker left behind');
+	assert.deepEqual(untaken.typed(), ['now /clear'], 'only /clear was typed');
+	assert.deepEqual(leftOvers(dir), []);
 
-	const stuck = runReset(job, { driver: fakeHost(['old']).driver, dir, now: () => now, sleep: (ms) => (now += ms) });
+	const stuck = runReset(claimedJob(dir), { driver: fakeHost(['old']).driver, dir, ...fakeClock() });
 	assert.match(stuck.reason ?? '', /no new session id/);
-	assert.equal(takeHandoff(dir, 'booster', 'b1', Date.now()), undefined, 'no mark left when /clear failed');
+	assert.deepEqual(leftOvers(dir), [], 'no mark left when /clear failed');
+
+	const broken = fakeHost(['old'], { refuse: () => assert.fail('the host is gone') });
+	assert.equal(runReset(claimedJob(dir), { driver: broken.driver, dir, ...fakeClock() }).kind, 'failed');
+	assert.deepEqual(leftOvers(dir), [], 'none when the host fails during the try');
+});
+
+test('a /clear that meets unsent text types nothing and leaves nothing, and the Reset goes on once the text is gone', () => {
+	const dir = tempDir();
+	const mark = join(dir, 'reset-booster-b1.handoff');
+	const gone = 10 * 60_000;
+	const clock = fakeClock(() => assert.deepEqual(leftOvers(dir), ['reset-booster-b1.pending'], 'between two tries only the claim stands'));
+	const refuse = () => {
+		const at = clock.now() - NOW;
+		assert.ok(existsSync(mark), 'the mark is there when /clear is typed');
+		if (at >= gone) return undefined;
+		// As old as the wait between the first try and the last: a later try must write it again.
+		utimesSync(mark, new Date(Date.now() - gone), new Date(Date.now() - gone));
+		return at < 3000 ? 'quiet' : 'draft';
+	};
+	let taken: ReturnType<typeof takeHandoff>;
+	// The turn's end settles a moment after the host told it, and the idle time stays from there.
+	const host = fakeHost(['old', 'new'], { refuse, started: () => void (taken = takeHandoff(dir, 'booster', 'b1', Date.now())), idleSince: () => NOW + 300 });
+	const entry = runReset(claimedJob(dir), { driver: host.driver, dir, now: clock.now, sleep: clock.sleep });
+	assert.equal(entry.kind, 'reset');
+	assert.deepEqual(taken!, { task: 't', repo: '/repo', trigger: 'switch' }, 'the mark of the last try is fresh');
+	assert.deepEqual(host.typed(), ['now /clear', 'prompt continue: Task t (repo)']);
+	assert.deepEqual(clock.sleeps.slice(0, 6), [1000, 2000, 4000, 8000, 15_000, 15_000], 'soon after a turn, then seldom');
+	assert.deepEqual(leftOvers(dir), []);
+});
+
+/** The meter's hooks in the host session b1, for the conversation `old` at 160k tokens. */
+function meterHooks() {
+	const env = boosterEnv('b1');
+	const context = { ...handlerContext(['meter']), env, usage: claudeAdapter.usage };
+	const common = { harness: 'claude', cwd: '/repo', transcript: transcript(160_000) };
+	return {
+		dir: stateDir(env),
+		prompt: (prompt: string, sessionId = 'old') => void meterModule.handlers['prompt.submit']({ ...common, name: 'prompt.submit', prompt, sessionId }, context),
+		start: (source: 'compact' | 'resume', sessionId = 'old') => void meterModule.handlers['session.start']({ ...common, name: 'session.start', source, sessionId }, context),
+	};
+}
+
+test('once the Operator sent a prompt the Reset is dropped: nothing typed, nothing left, no fault, and the next point resets at once', () => {
+	const { dir, prompt } = meterHooks();
+	let next: ResetJob | undefined;
+	const clock = fakeClock((elapsed) => {
+		if (next || elapsed < 60_000) return;
+		prompt('and also look at the other file');
+		next = claimedJob(dir, { task: 'next' });
+	});
+	const host = fakeHost(['old', 'new'], { refuse: () => 'draft' });
+	const entry = runReset(claimedJob(dir), { driver: host.driver, dir, now: clock.now, sleep: clock.sleep });
+	assert.equal(entry.kind, 'dropped');
+	assert.match(entry.reason ?? '', /went on with a new turn or a compaction; nothing typed/);
+	assert.deepEqual(host.typed(), []);
+	assert.ok(next, 'the next logical point claims the session while the old waiter still sleeps');
+	assert.ok(holdsClaim(dir, B1, next.claim), 'the old waiter leaves the claim of the next one');
+	assert.deepEqual(leftOvers(dir), ['reset-booster-b1.pending']);
+	assert.equal(clock.sleeps.at(-1), 15_000, 'dropped at the first look after the prompt');
+	const lines = resets(readResets(dir), []);
+	assert.equal(lines[0], 'Resets (Auto mode): 0 done, 0 kept, 1 dropped, 0 failed.');
+	assert.match(lines[1]!, /dropped: the conversation went on/);
+});
+
+test('a turn that began while the first one still ran drops the Reset before the host is asked, also when that turn outlasts the wait', () => {
+	for (const waitTurnEnd of [() => {}, () => assert.fail('timed out')]) {
+		const { dir, prompt } = meterHooks();
+		const job = claimedJob(dir);
+		const host = fakeHost(['old', 'new']);
+		const entry = runReset(job, { driver: { ...host.driver, waitTurnEnd: () => (prompt('wait, one more thing'), waitTurnEnd()) }, dir, ...fakeClock() });
+		assert.equal(entry.kind, 'dropped');
+		assert.deepEqual(host.calls, [], 'a host that cannot refuse types nothing either');
+		assert.deepEqual(leftOvers(dir), []);
+	}
+});
+
+test('what ends the claim: a prompt that begins a turn in its conversation, or a compaction; not a background task, an answered /meter or another conversation', () => {
+	const { dir, prompt, start } = meterHooks();
+	const ends = (act: () => void) => {
+		const { claim } = claimedJob(dir);
+		act();
+		const ended = !holdsClaim(dir, B1, claim);
+		for (const name of leftOvers(dir)) prompt('yes', 'old');
+		return ended;
+	};
+	assert.ok(ends(() => prompt('go on')));
+	assert.ok(ends(() => prompt('kalfa worker result: Task x closed (Done when: met).')), "another session's prompt: its turn is not in the Handoff");
+	assert.ok(ends(() => start('compact')));
+	assert.ok(!ends(() => prompt('<task-notification>\n<event>build done</event>\n</task-notification>')), 'the Reset waits for background work');
+	assert.ok(!ends(() => prompt('/meter 300k')), 'the hook answers it; no turn begins');
+	assert.ok(!ends(() => prompt('go on', 'nested')), 'an agent that runs inside the session');
+	assert.ok(!ends(() => start('resume')), 'the same conversation, after a restart of the host');
+});
+
+test('the host shows a turn whose hook did not run, and another conversation; both drop the Reset', () => {
+	const dir = tempDir();
+	let idleSince = NOW;
+	const clock = fakeClock((elapsed) => {
+		if (elapsed > 60_000) idleSince = NOW + 50_000;
+	});
+	const host = fakeHost(['old', 'new'], { refuse: () => (idleSince === NOW ? 'draft' : undefined), idleSince: () => idleSince });
+	const entry = runReset(claimedJob(dir), { driver: host.driver, dir, now: clock.now, sleep: clock.sleep });
+	assert.equal(entry.kind, 'dropped');
+	assert.match(entry.reason ?? '', /worked again after its turn ended; nothing typed/);
+	assert.deepEqual(host.typed(), []);
+
 	const moved = fakeHost(['other']);
-	assert.match(runReset(job, { driver: moved.driver, dir, now: () => now, sleep: () => {} }).reason ?? '', /another conversation/);
-	assert.ok(!moved.calls.some((c) => c.startsWith('prompt')), 'nothing typed into another conversation');
+	const other = runReset(claimedJob(dir), { driver: moved.driver, dir, ...fakeClock() });
+	assert.equal(other.kind, 'dropped');
+	assert.match(other.reason ?? '', /another conversation/);
+	assert.deepEqual(moved.typed(), [], 'nothing typed into another conversation');
+	assert.deepEqual(leftOvers(dir), []);
+});
+
+test('a session that never takes /clear fails at the limit, after few tries, and blocks no later Reset', () => {
+	const dir = tempDir();
+	const clock = fakeClock();
+	const host = fakeHost(['old', 'new'], { refuse: () => 'draft' });
+	const entry = runReset(claimedJob(dir), { driver: host.driver, dir, now: clock.now, sleep: clock.sleep });
+	assert.equal(entry.kind, 'failed');
+	assert.match(entry.reason ?? '', /could not take \/clear for 30 min after its turn \(draft\); nothing typed/);
+	assert.ok(clock.now() - NOW >= READY_WAIT_MS && clock.now() - NOW < READY_WAIT_MS + 60_000);
+	assert.ok(host.calls.length < 260, `two programs a try: ${host.calls.length}`);
+	assert.deepEqual(host.typed(), []);
+	assert.deepEqual(leftOvers(dir), []);
+	assert.ok(claimedJob(dir), 'the next point claims the session');
+});
+
+test('with a booster that does not know -if-ready the Reset works as before', () => {
+	const dir = tempDir();
+	const calls: string[] = [];
+	let agent = 'old';
+	const driver = boosterDriver((args) => {
+		calls.push(args.join(' '));
+		if (args.includes('-if-ready')) throw Object.assign(new Error('Command failed'), { status: 2, stderr: 'flag provided but not defined: -if-ready\nUsage of prompt:\n' });
+		if (args.at(-1) === '/clear') {
+			agent = 'new';
+			takeHandoff(dir, 'booster', 'b1', Date.now());
+		}
+		return args[0] === 'list' ? JSON.stringify([{ id: 'b1', agent, status: { state: 'idle', since: new Date(NOW).toISOString() } }]) : '';
+	});
+	assert.equal(runReset(claimedJob(dir), { driver, dir, ...fakeClock() }).kind, 'reset');
+	assert.deepEqual(calls, ['wait -timeout 7200s b1', 'list -json', 'prompt -if-ready b1 /clear', 'prompt b1 /clear', 'list -json', 'prompt b1 continue: Task t (repo)']);
 });
 
 test('after a Reset the new session start asks for a wake and names the point, and a first prompt that is no continue word brings the Handoff', async () => {
@@ -186,10 +368,8 @@ test('after a Reset the new session start asks for a wake and names the point, a
 	const start = () => meterModule.handlers['session.start']({ harness: 'claude', cwd: repo, name: 'session.start', source: 'clear', sessionId: 'new' }, context);
 	let started: Awaited<ReturnType<typeof start>>;
 	let pending: Promise<void> | undefined;
-	const host = fakeHost(['old', 'new'], () => void (pending = Promise.resolve(start()).then((result) => void (started = result))));
-	const job: ResetJob = { host: 'booster', id: 'b1', session: 'old', repo, task: 't', model: 'm', context: 160_000, trigger: 'task' };
-	let now = NOW;
-	assert.equal(runReset(job, { driver: host.driver, dir, now: () => now, sleep: (ms) => (now += ms) }).kind, 'reset');
+	const host = fakeHost(['old', 'new'], { started: () => void (pending = Promise.resolve(start()).then((result) => void (started = result))) });
+	assert.equal(runReset(claimedJob(dir, { repo, trigger: 'task' }), { driver: host.driver, dir, ...fakeClock() }).kind, 'reset');
 	assert.match(host.calls.at(-1) ?? '', /^prompt continue: Task t \(/);
 	await pending;
 	assert.deepEqual(started?.wake, { event: 'prompt.submit', data: { task: 't', repo } });
@@ -220,10 +400,11 @@ test('the Resets part measures the net from the cost per request before and afte
 			{ ...base, at: NOW, kind: 'skip', from: 'kept', estimate: 4 },
 			{ ...base, at: NOW + 5, kind: 'keep', from: 'kept' },
 			{ ...base, at: NOW, kind: 'failed', from: 'x', reason: '/clear showed no new session id' },
+			{ ...base, at: NOW, kind: 'dropped', from: 'y', reason: 'the conversation went on' },
 		],
 		sessions,
 	);
-	assert.equal(lines[0], 'Resets (Auto mode): 1 done, 2 kept, 1 failed.');
+	assert.equal(lines[0], 'Resets (Auto mode): 1 done, 2 kept, 1 dropped, 1 failed.');
 	// Before: 160k read at $0.20/M = $0.032 a request. After: $0.56 written once, then 75k read = $0.015;
 	// the average of 40 is $0.0287, so the net is $1.28 - $1.145 = $0.135. The estimate: 90k less read x 40 - $0.56 = $0.16.
 	assert.match(lines[1]!, /160k→70k {2}40 requests after {2}per request \$0\.03 → \$0\.03 {2}measured net \$0\.14 {2}estimate net \$0\.16/);
@@ -231,6 +412,7 @@ test('the Resets part measures the net from the cost per request before and afte
 	assert.match(lines[2]!, /kept: 4 requests expected, 1 followed/);
 	assert.match(lines[3]!, /kept: 1 followed/);
 	assert.match(lines[4]!, /failed: \/clear showed no new session id/);
-	assert.equal(lines[5], '  measured net of 1 Resets: $0.14');
+	assert.match(lines[5]!, /dropped: the conversation went on/);
+	assert.equal(lines[6], '  measured net of 1 Resets: $0.14');
 	assert.deepEqual(resets([], sessions), []);
 });

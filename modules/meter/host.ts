@@ -5,18 +5,31 @@
 import { type BoosterExec, boosterCli } from '../../src/core/booster.ts';
 import { boosterSession, herdrSession, type HostName, type HostSession } from '../../src/core/host-session.ts';
 import { onPath } from '../../src/core/path-lookup.ts';
-import { herdrCli, type HerdrExec, inHerdr } from '../herdr/launcher.ts';
+import { errorText, herdrCli, type HerdrExec, inHerdr } from '../herdr/launcher.ts';
 
 export type { HostName, HostSession };
 
-/** What the Reset waiter asks of a host; each call throws when the host refuses. */
+/** What a host shows of a session at one moment. */
+export interface HostView {
+	/** The agent's own session id (the harness's), which /clear changes. */
+	agent?: string;
+	/** Since when (epoch ms) the agent is idle; unset while it is not, or when the host does not say. */
+	idleSince?: number;
+}
+
+/** What the Reset waiter asks of a host; each call throws when the host fails. */
 export interface HostDriver {
 	/** Returns when the agent's turn ended and nothing wakes it by itself; throws after `timeoutMs`. */
 	waitTurnEnd(id: string, timeoutMs: number): void;
-	/** The agent's own session id (the harness's), which /clear changes. */
-	agentSession(id: string): string | undefined;
-	/** Types `text` into the session and submits it; booster holds it until the agent is idle and quiet. */
+	view(id: string): HostView;
+	/** Types `text` into the session and submits it; booster holds it until the agent can take it. */
 	prompt(id: string, text: string): void;
+	/**
+	 * Types `text` only if the agent can take it at this moment; else the
+	 * reason why not, with nothing typed and nothing kept. A host that cannot
+	 * tell types it as `prompt` does.
+	 */
+	promptIfReady(id: string, text: string): string | undefined;
 }
 
 /** The host of the session this runs in, if any, with its program there to drive it. */
@@ -27,37 +40,67 @@ export function hostOf(env: NodeJS.ProcessEnv): HostSession | undefined {
 	return herdr && inHerdr(env) ? herdr : undefined;
 }
 
-/** booster's CLI: `wait` for an idle agent, `list -json` for its session id, `prompt` to type. */
+/** booster's exit code for a prompt that cannot be typed at this moment. */
+const NOT_READY = 3;
+
+/** A booster from before -if-ready: Go's flag package refuses the unknown flag. */
+const lacksIfReady = (error: unknown): boolean => /not defined: -if-ready/.test(errorText(error));
+
+interface BoosterSessionInfo {
+	id?: string;
+	agent?: unknown;
+	status?: { state?: string; since?: string };
+}
+
+/** booster's CLI: `wait` for an idle agent, `list -json` for its session id and state, `prompt` to type. */
 export function boosterDriver(exec: BoosterExec = boosterCli): HostDriver {
+	const prompt = (id: string, text: string) => void exec(['prompt', id, text]);
 	return {
 		waitTurnEnd: (id, timeoutMs) => void exec(['wait', '-timeout', `${Math.ceil(timeoutMs / 1000)}s`, id]),
-		agentSession: (id) => {
-			const sessions = JSON.parse(exec(['list', '-json'])) as { id?: string; agent?: unknown }[];
-			const agent = sessions.find((s) => s.id === id)?.agent;
-			return typeof agent === 'string' && agent ? agent : undefined;
+		view: (id) => {
+			const session = (JSON.parse(exec(['list', '-json'])) as BoosterSessionInfo[]).find((s) => s.id === id);
+			const since = session?.status?.state === 'idle' ? Date.parse(session.status.since ?? '') : Number.NaN;
+			return {
+				...(typeof session?.agent === 'string' && session.agent && { agent: session.agent }),
+				...(!Number.isNaN(since) && { idleSince: since }),
+			};
 		},
-		prompt: (id, text) => void exec(['prompt', id, text]),
+		prompt,
+		promptIfReady: (id, text) => {
+			try {
+				exec(['prompt', '-if-ready', id, text]);
+			} catch (error) {
+				if ((error as { status?: unknown }).status === NOT_READY) return errorText(error).replace(/^not ready: */, '');
+				if (!lacksIfReady(error)) throw error;
+				prompt(id, text);
+			}
+			return undefined;
+		},
 	};
 }
 
 /** Herdr reports a finished turn in an unfocused pane as done, not idle; /clear through `agent prompt` errors as stalled but clears. */
 export function herdrDriver(exec: HerdrExec = herdrCli): HostDriver {
+	const prompt = (id: string, text: string) => {
+		try {
+			exec(['agent', 'prompt', id, text]);
+		} catch (error) {
+			if (text !== '/clear') throw error;
+		}
+	};
 	return {
 		waitTurnEnd: (id, timeoutMs) => void exec(['agent', 'wait', id, '--until', 'idle', '--until', 'done', '--timeout', String(timeoutMs)]),
-		agentSession: (id) => {
+		view: (id) => {
 			const answer = JSON.parse(exec(['agent', 'get', id])) as { result?: { agent?: { agent_session?: { value?: unknown } } } };
 			const value = answer.result?.agent?.agent_session?.value;
-			return typeof value === 'string' ? value : undefined;
+			return typeof value === 'string' ? { agent: value } : {};
 		},
-		prompt: (id, text) => {
-			try {
-				exec(['agent', 'prompt', id, text]);
-			} catch (error) {
-				if (text !== '/clear') throw error;
-			}
+		prompt,
+		promptIfReady: (id, text) => {
+			prompt(id, text);
+			return undefined;
 		},
 	};
 }
 
 export const driverOf = (host: HostName): HostDriver => (host === 'booster' ? boosterDriver() : herdrDriver());
-
