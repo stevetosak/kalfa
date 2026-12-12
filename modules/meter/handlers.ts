@@ -6,7 +6,8 @@
 // --switch, a Task close, or `kalfa meter reset`. The session then always goes
 // on by itself (the host types the continue word, and the Core loads the
 // Handoff); a Next that waits for the Operator is asked by the new session at
-// once. At session start the agent is told the rule.
+// once. A prompt or a compaction that comes before the /clear ends that Reset
+// (claim.ts). At session start the agent is told the rule.
 import { z } from 'zod';
 import { ROLE_ENV } from '../../src/core/agents.ts';
 import { isContinueWord } from '../../src/core/continue-word.ts';
@@ -18,9 +19,10 @@ import type { Project } from '../../src/core/project.ts';
 import { handoffView, readRecord, taskIdOf } from '../../src/core/task-record.ts';
 import type { UsageSource } from '../../src/core/usage.ts';
 import { COMPACT_AT, GUARD_FROM, RESET_FROM } from './budget.ts';
+import { claimReset, endClaimOf } from './claim.ts';
 import { AUTO_START, autoOn, decide, type Verdict } from './guard.ts';
 import { type HostSession, hostOf } from './host.ts';
-import { claimPending, type HandoffMark, logReset, type ResetJob, type ResetTrigger, type SpawnWaiter, spawnWaiter, takeHandoff } from './reset.ts';
+import { type HandoffMark, logReset, type ResetJob, type ResetTrigger, type SpawnWaiter, spawnWaiter, takeHandoff } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
 const settings = z.strictObject({
@@ -91,6 +93,26 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	};
 }
 
+/**
+ * A turn the harness begins when a background task reports: the agent's own
+ * work, which a Reset waits for, and not the conversation going on. The form
+ * is Claude Code's.
+ */
+const isNotification = (prompt: string): boolean => prompt.trimStart().startsWith('<task-notification>');
+
+/** The conversation goes on past the point of a Reset that still waits, so that Reset ends. */
+function endReset(event: CoreEvent, context: HandlerContext): void {
+	const host = event.subagent ? undefined : hostOf(context.env);
+	if (host && event.sessionId) endClaimOf(stateDir(context.env), host, event.sessionId);
+}
+
+/** Every prompt: the Handoff after a Reset, else the meter and the idle guard. One that begins a turn ends the Reset that waits. */
+function promptSubmit(event: CoreEvent, context: HandlerContext): HandlerResult | undefined {
+	const result = afterReset(event, context) ?? meter(event, context);
+	if (event.name === 'prompt.submit' && !result?.block && !isNotification(event.prompt)) endReset(event, context);
+	return result;
+}
+
 export interface ResetDeps {
 	spawn: SpawnWaiter;
 	now: () => number;
@@ -121,8 +143,9 @@ export function startReset(point: ResetPoint, deps: ResetDeps): { job?: ResetJob
 	if (!host) return { refused: 'no-host' };
 	const last = point.usage.lastRequest(point.transcript);
 	if (!last || last.context < RESET_FROM) return { refused: 'small' };
-	const job: ResetJob = { host: host.host, id: host.id, session: point.sessionId, repo: point.project?.root ?? point.cwd, task: point.task, model: last.model, context: last.context, trigger: point.trigger };
-	if (!claimPending(dir, host.host, host.id, deps.now())) return { refused: 'pending' };
+	const claim = claimReset(dir, host, point.sessionId, deps.now());
+	if (!claim) return { refused: 'pending' };
+	const job: ResetJob = { ...host, session: point.sessionId, claim, repo: point.project?.root ?? point.cwd, task: point.task, model: last.model, context: last.context, trigger: point.trigger };
 	deps.spawn(job, dir);
 	return { job };
 }
@@ -190,6 +213,7 @@ const resetNotice = (mark: HandoffMark): string => `kalfa: Auto mode reset this 
 /** Auto mode at session start: the agent learns the rule once; after a Reset the first prompt brings the Handoff. */
 function sessionStart(event: CoreEvent, context: HandlerContext, now = Date.now()): HandlerResult | undefined {
 	if (event.name !== 'session.start' || event.subagent) return undefined;
+	if (event.source === 'compact') endReset(event, context);
 	const host = hostOf(context.env);
 	if (!host) return undefined;
 	const dir = stateDir(context.env);
@@ -212,7 +236,7 @@ export function meterModuleWith(deps: ResetDeps) {
 		minContext: { 'prompt.submit': GUARD_FROM, 'tool.after': GUARD_FROM },
 		handlers: {
 			'session.start': (event, context) => sessionStart(event, context),
-			'prompt.submit': (event, context) => afterReset(event, context) ?? meter(event, context),
+			'prompt.submit': (event, context) => promptSubmit(event, context),
 			'tool.after': (event, context) => meter(event, context),
 			'section.close': (event, context) => sectionClose(event, context, deps),
 			'task.close': (event, context) => taskClose(event, context, deps),

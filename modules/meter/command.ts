@@ -84,7 +84,7 @@ function resetWait(args: string[], io: Io): number {
 	const job = resetJobSchema.parse(JSON.parse(args[0] ?? 'null'));
 	const entry = runReset(job, { driver: driverOf(job.host), dir: stateDir(io.env), now: () => Date.now(), sleep: sleepSync });
 	io.out(JSON.stringify(entry));
-	return entry.kind === 'reset' ? 0 : 1;
+	return entry.kind === 'failed' ? 1 : 0;
 }
 
 const REFUSED = {

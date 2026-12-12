@@ -12,34 +12,58 @@
 // session's line of work. Every Reset goes on by itself (Operator,
 // 2026-12-11): a session cleared to wait showed the Operator nothing to go on
 // with until they typed "continue", so a Next that waits for the Operator is
-// asked by the new session at once (handlers.ts). Each Reset, keep and
-// failure goes to resets.jsonl with the facts known then; the usage report
-// measures its cost and saving from the transcripts later.
+// asked by the new session at once (handlers.ts).
+//   /clear is typed at once or not at all. A host that keeps it until the
+// Operator's unsent text is gone would deliver it after their next prompt and
+// clear the conversation they are in. So the host refuses a /clear that it
+// cannot type at this moment (host.ts), and the waiter takes the marker back
+// and tries again, up to READY_WAIT_MS after the turn's end. Once the
+// conversation goes on, the Reset is dropped and nothing is typed. The sign
+// that decides is kalfa's own prompt hook: it runs before a turn's first
+// request and sees every turn since the point itself, and it takes the
+// waiter's claim away (claim.ts, handlers.ts), as a compaction does. The
+// second sign is the host's idle time, for a hook that did not run. Herdr, and
+// a booster from before `prompt -if-ready`, cannot refuse; they type /clear as
+// any prompt.
+//   Each Reset, keep, drop and failure goes to resets.jsonl with the facts
+// known then; the usage report measures its cost and saving from the
+// transcripts later.
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { continuePrompt } from '../../src/core/continue-word.ts';
-import { hostTag } from '../../src/core/host-session.ts';
+import { hostSessionSchema, hostTag } from '../../src/core/host-session.ts';
 import { errorText } from '../herdr/launcher.ts';
-import { type HostDriver, type HostName } from './host.ts';
+import { CLAIM_MS, holdsClaim, releaseClaim } from './claim.ts';
+import type { HostDriver, HostName } from './host.ts';
 import { readState, writeState } from './state.ts';
 
-/** How long the waiter waits for the turn to end; a pending claim older than this is stale. */
-export const TURN_WAIT_MS = 2 * 60 * 60 * 1000;
+/** How long the waiter waits for the turn to end: as long as its claim holds. */
+export const TURN_WAIT_MS = CLAIM_MS;
+/**
+ * How long after the turn's end /clear may still be typed. Long enough for a
+ * text written beside other work, and shorter than the pause after which a
+ * /clear in a session the Operator comes back to would surprise them.
+ */
+export const READY_WAIT_MS = 30 * 60_000;
+/** The pause after a refused /clear: it doubles from the first (the host wants a moment of quiet after a turn) to the last, since each try starts two programs. */
+const FIRST_PAUSE_MS = 1000;
+const LAST_PAUSE_MS = 15_000;
+/** An idle time that starts this long after the turn's end is another turn's end, not the same one settling. */
+const SETTLE_MS = 5000;
 /** How long /clear may take to show a new session id. */
 export const CLEAR_WAIT_MS = 60_000;
 const POLL_MS = 500;
 
-/** What `section close` hands the waiter. */
 /** What started a Reset: a Section close with --switch, a Task close, or `kalfa meter reset`. */
 export const RESET_TRIGGERS = ['switch', 'task', 'command'] as const;
 
-export const resetJobSchema = z.strictObject({
-	host: z.enum(['booster', 'herdr']),
-	/** The host's id of the session: a booster session id or a Herdr pane. */
-	id: z.string().min(1),
+/** What a logical point hands the waiter: the host session, and the conversation in it that the Reset clears. */
+export const resetJobSchema = hostSessionSchema.extend({
 	session: z.string().min(1),
+	/** The waiter's claim on the host session (claim.ts). */
+	claim: z.string().min(1),
 	repo: z.string(),
 	task: z.string(),
 	model: z.string(),
@@ -52,8 +76,11 @@ export type ResetTrigger = ResetJob['trigger'];
 
 const entrySchema = z.object({
 	at: z.number(),
-	/** `skip`: an older form of `keep` that came with the agent's estimate of the requests left. */
-	kind: z.enum(['reset', 'keep', 'skip', 'failed']),
+	/**
+	 * `dropped`: the conversation went on before /clear could be typed, which is no fault. `skip`: an older form of
+	 * `keep` that came with the agent's estimate of the requests left.
+	 */
+	kind: z.enum(['reset', 'keep', 'skip', 'dropped', 'failed']),
 	repo: z.string(),
 	task: z.string(),
 	model: z.string(),
@@ -101,16 +128,14 @@ export function readResets(dir: string): ResetEntry[] {
 	});
 }
 
-const tag = (host: HostName, id: string) => hostTag({ host, id });
-const pendingPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.pending`);
-const handoffPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${tag(host, id)}.handoff`);
+const handoffPath = (dir: string, host: HostName, id: string) => join(dir, `reset-${hostTag({ host, id })}.handoff`);
 
 /** What the new session's first prompt loads: the Task's Handoff; `trigger` names the point in the notice. */
 const handoffMarkSchema = z.object({ task: z.string(), repo: z.string(), trigger: z.enum(RESET_TRIGGERS) });
 
 export type HandoffMark = z.infer<typeof handoffMarkSchema>;
 
-/** The waiter leaves it before /clear; the new session's start takes it (once, and only within the turn wait). */
+/** The waiter leaves it right before each /clear it types; the new session's start takes it (once, and only within the wait for the new session). */
 export function takeHandoff(dir: string, host: HostName, id: string, now: number): HandoffMark | undefined {
 	const path = handoffPath(dir, host, id);
 	try {
@@ -123,26 +148,6 @@ export function takeHandoff(dir: string, host: HostName, id: string, now: number
 		rmSync(path, { force: true });
 	}
 }
-
-/** Claims the session for one waiter: false when another waiter has it and is not stale. */
-export function claimPending(dir: string, host: HostName, id: string, now: number): boolean {
-	mkdirSync(dir, { recursive: true });
-	const path = pendingPath(dir, host, id);
-	try {
-		if (now - statSync(path).mtimeMs < TURN_WAIT_MS) return false;
-		rmSync(path, { force: true });
-	} catch {
-		// No claim yet.
-	}
-	try {
-		closeSync(openSync(path, 'wx'));
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-export const releasePending = (dir: string, host: HostName, id: string) => rmSync(pendingPath(dir, host, id), { force: true });
 
 export interface WaiterDeps {
 	driver: HostDriver;
@@ -157,13 +162,18 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 	const { driver, dir } = deps;
 	const base = { at: deps.now(), repo: job.repo, task: job.task, model: job.model, context: job.context, from: job.session, trigger: job.trigger };
 	const fail = (reason: string): ResetEntry => ({ ...base, kind: 'failed', reason });
+	const drop = (reason: string): ResetEntry => ({ ...base, kind: 'dropped', reason: `${reason}; nothing typed` });
+	const mark = handoffPath(dir, job.host, job.id);
+	/** The marker is this waiter's: a later waiter's is not its to remove. */
+	let marked = false;
 	let entry: ResetEntry;
 	try {
 		entry = steps();
 	} catch (error) {
 		entry = fail(errorText(error));
 	} finally {
-		releasePending(dir, job.host, job.id);
+		unmark();
+		releaseClaim(dir, job, job.claim);
 	}
 	logReset(dir, entry);
 	return entry;
@@ -172,23 +182,16 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 		try {
 			driver.waitTurnEnd(job.id, TURN_WAIT_MS);
 		} catch (error) {
-			return fail(`the turn did not end: ${errorText(error)}`);
+			return claimGone() ?? fail(`the turn did not end: ${errorText(error)}`);
 		}
-		if (driver.agentSession(job.id) !== job.session) return fail('the session runs another conversation now; nothing typed');
-		mkdirSync(dir, { recursive: true });
-		const mark = handoffPath(dir, job.host, job.id);
-		writeFileSync(mark, JSON.stringify({ task: job.task, repo: job.repo, trigger: job.trigger } satisfies HandoffMark));
-		driver.prompt(job.id, '/clear');
-		const next = waitFor(() => driver.agentSession(job.id), (id) => !!id && id !== job.session);
-		if (!next) {
-			rmSync(mark, { force: true });
-			return fail('/clear showed no new session id');
-		}
+		const ended = clear();
+		if (ended) return ended;
+		const next = waitFor(() => driver.view(job.id).agent, (id) => !!id && id !== job.session);
+		if (!next) return fail('/clear showed no new session id');
 		const { level: _, ...carried } = readState(dir, job.session);
 		writeState(dir, next, { ...carried, level: 0 });
 		// Typed before the new session's start has run, the prompt would find no wake and load no Handoff.
 		if (!waitFor(() => !existsSync(mark), (taken) => taken)) {
-			rmSync(mark, { force: true });
 			return { ...fail('the new session did not take the Handoff marker; nothing typed, so it waits for the Operator'), to: next };
 		}
 		const prompt = continuePrompt(job.task, job.repo);
@@ -198,6 +201,45 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 			return { ...fail(`cleared, but "${prompt}" was not sent: ${errorText(error)}`), to: next };
 		}
 		return { ...base, kind: 'reset', to: next };
+	}
+
+	/** Types /clear as soon as the session can take it; the entry that ends the Reset when that does not come. */
+	function clear(): ResetEntry | undefined {
+		const turnEnd = deps.now();
+		const until = Math.min(turnEnd + READY_WAIT_MS, base.at + TURN_WAIT_MS);
+		for (let pause = FIRST_PAUSE_MS; ; pause = Math.min(pause * 2, LAST_PAUSE_MS)) {
+			const dropped = claimGone() ?? movedOn(turnEnd);
+			if (dropped) return dropped;
+			writeMark();
+			const refused = driver.promptIfReady(job.id, '/clear');
+			if (refused === undefined) return undefined;
+			unmark();
+			if (deps.now() >= until) return fail(`the session could not take /clear for ${Math.round((deps.now() - turnEnd) / 60_000)} min after its turn (${refused}); nothing typed`);
+			deps.sleep(pause);
+		}
+	}
+
+	/** The first sign: a hook took the claim away when the conversation went on. */
+	function claimGone(): ResetEntry | undefined {
+		return holdsClaim(dir, job, job.claim) ? undefined : drop('the conversation went on with a new turn or a compaction');
+	}
+
+	/** The second sign: what the host shows, for a turn whose hook did not run. */
+	function movedOn(turnEnd: number): ResetEntry | undefined {
+		const { agent, idleSince } = driver.view(job.id);
+		if (agent !== job.session) return drop('the session runs another conversation now');
+		if (idleSince !== undefined && idleSince > turnEnd + SETTLE_MS) return drop('the agent worked again after its turn ended');
+		return undefined;
+	}
+
+	function writeMark(): void {
+		marked = true;
+		writeFileSync(mark, JSON.stringify({ task: job.task, repo: job.repo, trigger: job.trigger } satisfies HandoffMark));
+	}
+
+	function unmark(): void {
+		if (marked) rmSync(mark, { force: true });
+		marked = false;
 	}
 
 	/** Polls `read` until `done` holds or CLEAR_WAIT_MS pass; the last value read when it holds, else undefined. */
@@ -218,7 +260,7 @@ export type SpawnWaiter = (job: ResetJob, dir: string) => void;
 
 export const spawnWaiter: SpawnWaiter = (job, dir) => {
 	mkdirSync(dir, { recursive: true });
-	const log = openSync(join(dir, `reset-${tag(job.host, job.id)}.log`), 'w');
+	const log = openSync(join(dir, `reset-${hostTag(job)}.log`), 'w');
 	const child = spawn(process.execPath, [...process.execArgv, process.argv[1]!, 'meter', 'reset-wait', JSON.stringify(job)], { detached: true, stdio: ['ignore', log, log] });
 	child.unref();
 	closeSync(log);
