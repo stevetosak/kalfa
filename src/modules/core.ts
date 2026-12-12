@@ -6,7 +6,8 @@
 // branch's open Task, and the Handoff loads only when the first prompt is a
 // continue word: any other prompt starts a new task without it. A continue
 // word in a host session with no line of its own lists the lines of all
-// sessions, and the agent asks: it never guesses. After /compact or a fork
+// sessions, and the agent asks: it never guesses. A session that gives its work
+// away (core/delegation.ts) goes on by starting a worker. After /compact or a fork
 // the session goes on with the branch's Task, so the Handoff loads at once.
 // Before a compaction (the Operator's /compact, or the harness's own near the
 // limit or after idle time) the summary is told what the branch's Task needs;
@@ -26,6 +27,7 @@ import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
+import { delegatesWork } from '../core/delegation.ts';
 import { currentBranch } from '../core/git.ts';
 import { type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../core/memory/session-layers.ts';
@@ -280,28 +282,33 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 /** A continue word often follows a Reset that cleared the question from the screen: a Next that waits for the Operator is asked again. */
 const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes, a test), ask it in a few lines, with what the Operator needs to answer, and end your turn.';
 
+/** How a session that gives its work away goes on: a worker does the next implementation. */
+const GO_ON_BY_WORKER = 'Go on with the work its Next names, but do no implementation here: give each repository change to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
+
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
-function continueContext(record: TaskRecord, repo: string, root: string): string {
+function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean): string {
 	const elsewhere = repo === root ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
-	if (record.header.status === 'open') return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record)}`;
+	const open = record.header.status === 'open';
+	if (open && !delegates) return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record)}`;
 	return [
-		`The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
-		`Go on with the work its Next names; when that is new work, start its Task (kalfa task start). ${ASK_WHAT_WAITS}`,
+		open ? `The Operator continues Task ${record.id}.${elsewhere}` : `The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
+		`${delegates ? GO_ON_BY_WORKER : 'Go on with the work its Next names; when that is new work, start its Task (kalfa task start).'} ${ASK_WHAT_WAITS}`,
 		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`,
 	].join(' ');
 }
 
 /** A continue word with no line of work to go on with: the lines of all sessions, for the Operator to choose. */
-function linesContext(env: NodeJS.ProcessEnv, now = new Date()): string {
+function linesContext(env: NodeJS.ProcessEnv, delegates: boolean, now = new Date()): string {
 	const shown = recentLines(env, LINES_SHOWN).flatMap((line) => {
 		const record = lineRecord(line);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${nextLine(record) ?? 'not recorded'}`] : [];
 	});
+	const byWorker = delegates ? ' Do no implementation here: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
 	// The Operator allows the transcripts as a fallback (2026-12-10); the lines come first.
 	const fallback = 'When no line fits, the last session transcripts are a fallback: read them, and confirm the work with the Operator before you go on.';
 	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. Do not guess it: ask the Operator what to continue (kalfa task list shows this repository's Tasks). ${fallback}`;
 	return [
-		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). Do not guess it: show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository). ${fallback}`,
+		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). Do not guess it: show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository).${byWorker} ${fallback}`,
 		...shown,
 	].join('\n');
 }
@@ -312,13 +319,14 @@ function linesContext(env: NodeJS.ProcessEnv, now = new Date()): string {
  * names, or the lines of work to choose from; any other prompt only uses up
  * the wake.
  */
-const continueWord: Handler = (event, { project, wake, env }) => {
+const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	if (event.name !== 'prompt.submit' || event.subagent || !project || !wake || !isContinueWord(event.prompt)) return undefined;
 	// A wake from before the lines of work (2026-12-10) names only a Task of this repository.
 	const repo = wake.repo ?? project.root;
 	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
-	if (!record) return { context: linesContext(env) };
-	return { context: continueContext(record, repo, project.root), notice: `kalfa: Handoff of Task ${record.id} loaded` };
+	const delegates = delegatesWork({ project, settings, env });
+	if (!record) return { context: linesContext(env, delegates) };
+	return { context: continueContext(record, repo, project.root, delegates), notice: `kalfa: Handoff of Task ${record.id} loaded` };
 };
 
 /** The open Task of the branch checked out at `root`. */

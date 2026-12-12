@@ -144,7 +144,7 @@ The private file in the Memory home that names each Agent, its Store, the reposi
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is always live: it starts in the Store, it is the Operator's way in to the Agent, and its session host starts it again when it ends. It receives no requests (since 2026-12-11): each thread has its own request session, so a request never lands in work the Operator does there.
+The one session of an Agent that is always live: it starts in the Store, it is the Operator's way in to the Agent, and its session host starts it again when it ends. It is for planning and talk and always free for the Operator (since 2026-12-12): it does no implementation, also not a small one, but gives each repository change to a worker session and checks the result. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself. It receives no requests (since 2026-12-11): each thread has its own request session.
 _Avoid_: entrypoint, coordinator, lead session
 
 **Request session**:
@@ -152,7 +152,7 @@ A session kalfa starts through the session host for one side of one request thre
 _Avoid_: thread session, receiver session (it may serve the asker)
 
 **Worker session**:
-A session an Agent's other session starts to do one Task, in its own worktree of a repository the Agent owns: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session starts it, and the Task close prompts that session with the result). Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
+A session an Agent's other session starts to do one Task, in its own worktree of a repository the Agent owns: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces, and the Task close prompts that session with the result). Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:

@@ -15,7 +15,7 @@ import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
 import { cloned } from '../../test/space-fixtures.ts';
 import { requestCommand, workerCommand } from './command.ts';
-import { mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
+import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { readThread, threadPath } from './threads.ts';
 import { resultPrompt, workerPrompt } from './worker.ts';
@@ -683,5 +683,47 @@ test('a main session is told that each thread has its own session, with threads 
 	const listed = (await handler(start as never, handlerContext(infra, main)))?.context?.split('\n');
 	assert.equal(listed?.[0], mainSessionLine('infra'));
 	assert.equal(listed?.at(-1), '- take-me (open, work → infra): Take me');
-	assert.match(mainSessionLine('infra'), /Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks/);
+	assert.match(mainSessionLine('infra'), /Each request thread gets its own request session, which takes and works it; take or work a thread here only when the Operator asks/);
+});
+
+test('the session start by role: a main session and one with no role give their work to workers where the session host starts them', async () => {
+	const { base, infra } = machine();
+	const { host } = fakeHost();
+	const start = { name: 'session.start', source: 'startup', session: 's', cwd: infra } as const;
+	const contextFor = async (role: string | undefined, env: NodeJS.ProcessEnv, withHost: boolean, cwd = infra) =>
+		(await sessionStartHandler(() => (withHost ? host : undefined))({ ...start, cwd } as never, handlerContext(cwd, { ...env, KALFA_AGENT_ROLE: role })))?.context;
+	const hosted = inSession(base, 's1');
+
+	assert.equal(await contextFor('main', hosted, true), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
+	assert.equal(await contextFor(undefined, hosted, true), DELEGATE_LINE);
+	assert.equal(await contextFor('request', hosted, true), requestSessionLine('infra'), 'a request session still answers a small request itself');
+	assert.equal(await contextFor('worker', hosted, true), undefined);
+
+	// With no host that starts workers, kalfa worker cannot run: the session does the work itself.
+	assert.equal(await contextFor('main', hosted, false), mainSessionLine('infra'));
+	assert.equal(await contextFor(undefined, hosted, false), undefined);
+	assert.equal(await contextFor('request', hosted, false), requestSessionLine('infra'));
+	assert.equal(await contextFor('worker', hosted, false), undefined);
+	// booster is on the machine, but the session runs outside it: in a plain terminal, or in Herdr.
+	assert.equal(await contextFor(undefined, base, true), undefined);
+	assert.equal(await contextFor(undefined, { ...base, HERDR_ENV: '1', HERDR_PANE_ID: 'p1' }, true), undefined);
+
+	// A folder no Agent owns has no repository for a worker, also when the host names an Agent.
+	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
+	assert.equal(await contextFor(undefined, { ...hosted, KALFA_AGENT: 'infra' }, true, free), undefined);
+	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
+
+	assert.match(DELEGATE_LINE, /do no implementation, not even a small one\. Give each repository change to a worker session \(kalfa worker; [^)]*\), separate pieces to parallel workers, then end your turn/);
+	assert.doesNotMatch(mainSessionLine('infra'), /small piece/);
+});
+
+test('a session that gives its work away still lists the threads of its Agent, after its lines', async () => {
+	const { base, app, infra } = machine();
+	const { host } = fakeHost([], { 'github.com/o/infra': infra });
+	await request(app, base, ['new', '--to', 'infra', '--summary', 'Take me'], 'x', host);
+	const start = { name: 'session.start', source: 'startup', session: 's', cwd: infra } as const;
+	const lines = (await sessionStartHandler(() => host)(start as never, handlerContext(infra, inSession(base, 's1'))))?.context?.split('\n');
+	assert.equal(lines?.[0], DELEGATE_LINE);
+	assert.match(lines?.[1] ?? '', /^Request threads of Agent infra/);
+	assert.equal(lines?.at(-1), '- take-me (open, work → infra): Take me');
 });

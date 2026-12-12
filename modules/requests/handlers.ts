@@ -2,7 +2,8 @@
 // the session's Agent, so a nudge lost while the session host was down loses
 // no request; a request session gets its own threads and its way of working,
 // and a main session (or one with no role) learns that each thread has its own
-// session, so it works none unless the Operator asks. The report of a worker's
+// session, so it works none unless the Operator asks, and that it gives each
+// repository change to a worker (src/core/delegation.ts). The report of a worker's
 // Task close, in its thread with a nudge to the thread's own session, or to the
 // session that started it, and the close of a worker that is done; and the
 // refusal of `kalfa request release` in an agent's shell, since the release of
@@ -10,6 +11,7 @@
 // session gets no list: its Task is its work.
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { readRegistry } from '../../src/core/agents.ts';
+import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf } from '../../src/core/host-session.ts';
@@ -38,7 +40,11 @@ export function waitingFor(threads: readonly Thread[], agent: string): { take: T
 
 /** What a main session is, now that each thread has its own session. */
 export const mainSessionLine = (agent: string): string =>
-	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Do a small piece of the Operator's work here; give a larger one (a branch with tests, a pull request, work in another of the Agent's repositories) to a worker session with kalfa worker, which reports its result here (the worker skill says how). Each request thread gets its own request session, which takes and works it, so no request lands in this session's work; take or work a thread here only when the Operator asks. The request skill says how.`;
+	`This is Agent ${agent}'s main session, the Operator's way in to the Agent. Each request thread gets its own request session, which takes and works it; take or work a thread here only when the Operator asks (the request skill says how).`;
+
+/** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
+export const DELEGATE_LINE =
+	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn; each reports its result here. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -61,7 +67,7 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 	const name = agent.agent.name;
 	const scan = scanThreads(memoryHome(context.env));
 	if (agent.role === 'request') return requestSessionStart(name, scan.threads, context);
-	const lead = agent.role === 'main' ? mainSessionLine(name) : undefined;
+	const lead = [...(agent.role === 'main' ? [mainSessionLine(name)] : []), ...(delegatesWork(context, hostOf) ? [DELEGATE_LINE] : [])];
 	// Without a host that starts request sessions (Herdr), this list is the delivery.
 	const hosted = !!hostOf(context.env);
 	const groups = waitingFor(scan.threads, name);
@@ -73,9 +79,9 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 	];
 	const total = parts.reduce((n, [, list]) => n + list.length, 0);
 	const left = scan.problems.length ? `kalfa: request threads left out: ${scan.problems.join('; ')}` : undefined;
-	if (!total) return lead || left ? { ...(lead && { context: lead }), ...(left && { notice: left }) } : undefined;
+	if (!total) return lead.length || left ? { ...(lead.length && { context: lead.join('\n') }), ...(left && { notice: left }) } : undefined;
 	let shown = 0;
-	const lines = [...(lead ? [lead] : []), `Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
+	const lines = [...lead, `Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
 	for (const [title, list] of parts) {
 		if (!list.length) continue;
 		lines.push(`${title}:`);

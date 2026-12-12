@@ -8,7 +8,9 @@ import { main } from '../src/cli/main.ts';
 import { continuePrompt, isContinueWord } from '../src/core/continue-word.ts';
 import { readLine, recentLines, writeLine } from '../src/core/line-of-work.ts';
 import { CHECKPOINTS_KEPT, checkpointsDir, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
+import { registryPath } from '../src/core/agents.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
+import { memoryHome } from '../src/core/memory/home.ts';
 import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
 import { wakePath } from '../src/core/wake.ts';
 import { coreModule } from '../src/modules/core.ts';
@@ -325,6 +327,63 @@ test('"continue" in a host session with no line of its own lists the lines of th
 	// Its own line, once it has one: the Handoff, after a start too.
 	writeLine(env, hostOf('b3'), { task: 'feat-monitoring', repo: root });
 	assert.match(await firstPrompt('s3'), /^The Operator continues Task feat-monitoring\. When the Next waits for the Operator[\s\S]*Continue the Task from its record/);
+});
+
+/** A repository of Agent tools with a Task open in it, on a machine whose booster starts workers. */
+async function agentRepo() {
+	const root = repo();
+	execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'git@github.com:o/tools.git']);
+	const home = tempDir();
+	mkdirSync(memoryHome({ HOME: home }), { recursive: true });
+	writeFileSync(registryPath(memoryHome({ HOME: home })), 'schema: 1\nagents:\n  tools:\n    store: github.com/o/tools\n');
+	const bin = tempDir();
+	writeFileSync(join(bin, 'booster'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+	await task.run(['start', '--done-when', 'it works', 'Build the monitoring'], captureIo(root, booster('b1', home)));
+	await section.run(['close', 'proven'], captureIo(root, booster('b1', home), '**Done:** x\n**Next:** Slice 2: the alerts.\n'));
+	/** The text a continue word brings after /clear in a session with the role `role`. */
+	const goOn = async (role: string | undefined, { id = 'b1', path = bin, on = ['requests'] } = {}) => {
+		const env = { ...booster(id, home), PATH: path, KALFA_AGENT_ROLE: role };
+		const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: on }, env, capabilities: new Set<never>() };
+		await dispatch({ harness: 'fake', cwd: root, name: 'session.start', source: 'clear', sessionId: 's1' }, modules, context);
+		return (await dispatch({ harness: 'fake', cwd: root, name: 'prompt.submit', prompt: 'continue', sessionId: 's1' }, modules, context)).context.join('\n');
+	};
+	return { root, home, goOn };
+}
+
+test('a main session, or one with no role, goes on by giving the Next to a worker; a worker goes on with its own Task', async () => {
+	const { root, home, goOn } = await agentRepo();
+	const byWorker = /Go on with the work its Next names, but do no implementation here: give each repository change to a worker session \(kalfa worker; [^)]*\), then end your turn\. When the Next waits for the Operator/;
+	const itself = /^The Operator continues Task feat-monitoring\. When the Next waits for the Operator[\s\S]*Continue the Task from its record/;
+	for (const role of ['main', undefined]) {
+		const text = await goOn(role);
+		assert.match(text, /^The Operator continues Task feat-monitoring\. Go on with/);
+		assert.match(text, byWorker);
+		assert.match(text, /\nNext: Slice 2: the alerts\.$/, 'the Handoff comes with it');
+		assert.doesNotMatch(text, /Continue the Task from its record/);
+	}
+	for (const role of ['worker', 'request']) {
+		const text = await goOn(role);
+		assert.match(text, itself);
+		assert.doesNotMatch(text, /kalfa worker/);
+	}
+	// Where kalfa worker cannot run, the session goes on with the work itself.
+	assert.match(await goOn('main', { path: tempDir() }), itself);
+	assert.match(await goOn(undefined, { on: [] }), itself);
+
+	await task.run(['close'], captureIo(root, booster('b1', home), '**Done when:** holds — it renders\n**Next:** Slice 3: the logs.\n'));
+	const closed = await goOn('main');
+	assert.match(closed, /^The Operator continues after Task feat-monitoring, which is closed\. Go on with/);
+	assert.match(closed, byWorker);
+	assert.doesNotMatch(closed, /kalfa task start/);
+	assert.match(await goOn('worker'), /Go on with the work its Next names; when that is new work, start its Task \(kalfa task start\)/);
+});
+
+test('"continue" in a main session with no line of work: the line the Operator chooses goes to a worker', async () => {
+	const { root, goOn } = await agentRepo();
+	// The branch's open Task would be what the session goes on with.
+	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'main-view']);
+	assert.match(await goOn('main', { id: 'b2' }), /ask which one to continue; then read its Handoff \([^)]*\)\. Do no implementation here: give what its Next names to a worker session \(kalfa worker\), unless a live session works on it\./);
+	assert.doesNotMatch(await goOn('worker', { id: 'b3' }), /kalfa worker/);
 });
 
 test('before a compaction the summary is told what the Task needs: goal, finish line, Decisions, Next', async () => {
