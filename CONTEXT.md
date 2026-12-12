@@ -64,7 +64,7 @@ One logical step inside a Task, recorded when it closes.
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps.
+The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed.
 _Avoid_: brief, notes, journal
 
 **Handoff**:

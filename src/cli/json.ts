@@ -39,14 +39,22 @@ export interface TaskJson {
 	thread?: string;
 	/** The session that started the Task's worker for the Operator's own work. */
 	starter?: HostSessionJson;
+	/** The local day; `startedAt` is the exact time. */
 	started: string;
+	/** ISO 8601 in UTC, as every `…At` and `…Times` here; absent for a Task started before 2026-12-12. */
+	startedAt?: string;
+	/** The local day; `closedAt` is the exact time. */
 	closed?: string;
+	/** Absent while the Task is open, and for one closed before 2026-12-12. */
+	closedAt?: string;
 	reconciled?: string;
 	/** The absolute path of the Task Record, in the main checkout. */
 	record: string;
 	/** When the Task Record was last written, ISO 8601 in UTC. */
 	updated: string;
 	sectionTitles: string[];
+	/** When each Section of `sectionTitles` closed, in the same order; null for one closed before 2026-12-12. */
+	sectionTimes: (string | null)[];
 	/** The first line of the Next part: the close's, else the last Section's. */
 	next?: string;
 }
@@ -203,11 +211,14 @@ export function taskJson(record: TaskRecord): TaskJson {
 		thread: header.thread,
 		starter: header.starter,
 		started: header.started,
+		startedAt: header['started-at'],
 		closed: header.closed,
+		closedAt: header['closed-at'],
 		reconciled: header.reconciled,
 		record: path,
 		updated: statSync(path).mtime.toISOString(),
 		sectionTitles: sections.map((s) => s.title),
+		sectionTimes: sections.map((s) => s.closedAt ?? null),
 		next: nextLine(record),
 	};
 }
