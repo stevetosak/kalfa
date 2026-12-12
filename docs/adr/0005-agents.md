@@ -118,6 +118,28 @@ well: the result is in the Task Record, and finished workers would fill the
 Operator's view of the Agent. One whose Done when does not hold, or whose result
 reached no session, stays open.
 
+The main session gives all of that work away (amended 2026-12-12, the
+Operator's choice). At first it still did a change of a few steps itself, and
+while it worked on an implementation the Operator could not start a new task in
+it. The main session is therefore for planning and talk and is always free: it
+does no implementation, also not a small one, and every repository change goes
+to a worker session. Separate pieces start as separate
+workers that run side by side, and the main session ends its turn after the
+start instead of waiting for them. It keeps what needs no worker: questions,
+lookups, decisions, design talk, the text of a plan while it is discussed,
+memory and rules, the upkeep of Tasks and requests, and the read-only check of a
+worker's proof. A small change costs a worktree and a new session more than
+before; what it buys is a session that answers at once. A session with no role
+that the Operator opened in an Agent's repository works the same way, since the
+Operator talks to it too. Both do so only in a session of the host that starts
+workers and with the requests Module on (`src/core/delegation.ts`): elsewhere
+`kalfa worker` cannot run, so the session start says nothing of workers and the
+session does the work itself. After a Reset such a session goes on by giving the
+work its Next names to a worker, while a worker goes on with its own Task. A
+request session still answers a small request itself, because the Operator does
+not wait for it. The rule is text at the session start and in the worker skill;
+no guard refuses an edit.
+
 A live session
 costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
 tokens, since an idle session past the prompt cache costs the same on its next

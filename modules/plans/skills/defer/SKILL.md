@@ -42,6 +42,10 @@ kalfa defer add --layer project --summary "<what>" [--when "<what brings it back
 
 ## 2b. Plan: a page with status proposed
 
+A session that gives its repository changes to workers (the worker skill)
+settles the text with the Operator here, writes it to a file outside the
+repository and gives the steps below to a worker, whose goal names that file.
+
 1. Find where Plans live: the `plans:` globs in `kalfa.yaml`, and the paths
    that `kalfa plan list --all` shows. Put the new page next to the others.
 2. If the repository publishes its docs through a docs-writing skill (its

@@ -1,21 +1,31 @@
 ---
 name: worker
-description: Starts a worker session for the Operator's own work with kalfa worker, checks its result, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for work that is larger than a few steps - a branch with tests, a pull request, work in another repository of this session's Agent, or several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:".
+description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in a repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:".
 ---
 
 # Worker sessions
 
-The Operator talks to one session of an Agent, its main session, and watches
-the others. That session keeps the talk and the decisions; the work that would
-fill it goes to worker sessions, one Task each, in worktrees of their own.
+The Operator talks to one session of an Agent, its main session or one they
+opened with no role, and watches the others. That session plans and talks, and
+it is always free for the Operator: it does no implementation, also not a small
+one. Each repository change goes to a worker session, one Task each, in a
+worktree of its own.
 
-## Do it here, or start a worker
+## What stays here, and what goes to a worker
 
-Do it in this session when it is a question, a lookup, a decision, a design
-talk, or a change of a few steps. Start a worker when it is a branch with
-tests, a pull request, work in another of the Agent's repositories, or a piece
-that can run beside others. A repository of another Agent is a request to that
-Agent, never a worker (the request skill).
+Do in this session what needs no worker: questions, lookups, decisions, design
+talk, the text of a plan while it is discussed, memory and rules, the upkeep of
+Tasks and requests, the start of workers and the read-only check of their
+proof. Everything that changes a repository goes to a worker, whatever its
+size. A repository of another Agent is a request to that Agent, never a worker
+(the request skill).
+
+Where `kalfa worker` cannot run (no booster session, so the session start does
+not name workers), this session does the work itself.
+
+Work in separate pieces starts as several workers in one go, each with its own
+branch and Task, so they run side by side. Pieces that change the same files, or
+where one needs the other's result, are one Task or follow each other.
 
 Settle first what only the Operator can decide, and put the answer in the goal:
 the worker sees the Task, not this talk.
@@ -29,9 +39,15 @@ kalfa worker --repo <project key> --branch <type>/<name> "<goal>" \
 makes a worktree next to it on the new branch (from origin's default branch;
 `--base <ref>` for another start), starts the Task there with this session as
 its starter, and starts the worker through booster with the Task as its first
-prompt. Tell the Operator in one line which worker runs and where, and do not
-wait in the turn. A plan page, an issue or a Memory record that the work needs
-belongs in the goal by name, since the worker can read it.
+prompt. Tell the Operator in one line per worker which one runs and where, then
+end the turn: never wait for a worker in it, since the Operator cannot talk to
+this session while it waits. A plan page, an issue or a Memory record that the
+work needs belongs in the goal by name, since the worker can read it.
+
+An open Task that this session itself has in work goes to a worker too. Commit
+its changes on their branch, start the worker on a new branch with `--base
+<that branch>` and a goal that names the Task, then close the Task: its Done
+when is "not met", and its Next names the worker's Task.
 
 ## The result
 
