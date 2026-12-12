@@ -9,6 +9,5 @@ commands:
     - git checkout -- *
     - git restore *
     - git clean *
-    - git branch -D *
     - git stash drop*
     - git stash clear
