@@ -22,6 +22,9 @@ with a commit or the live object; the Work session checks that proof and marks
 the thread done; booster shows both Agents, their sessions and the thread all
 along.
 
+The amendments of 2026-12-12 to ADR 0005 are built in a Plan of their own,
+[An Agent per repository](plan-agent-per-repository.md).
+
 ## 1. The registry and the context of a session
 
 **Done when:** the registry in the Memory home holds Infra, Kalfa and Work;
