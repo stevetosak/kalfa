@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { ROLE_ENV } from '../../src/core/agents.ts';
 import { isContinueWord } from '../../src/core/continue-word.ts';
+import { isOperatorSession } from '../../src/core/delegation.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { currentBranch } from '../../src/core/git.ts';
 import { type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
@@ -68,6 +69,7 @@ function meter(event: CoreEvent, context: HandlerContext, now = Date.now()): Han
 		state: before,
 		compactAt: compactPointOf(context),
 		fresh: () => freshStart(context.project),
+		withOperator: () => isOperatorSession(context),
 		host: !!hostOf(context.env),
 		autoDefault: settingsOf(context).auto,
 	});
