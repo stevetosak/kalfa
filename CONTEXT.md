@@ -64,7 +64,7 @@ One logical step inside a Task, recorded when it closes.
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed.
+The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. That of an orchestrator session also lists the parts of its work.
 _Avoid_: brief, notes, journal
 
 **Handoff**:
@@ -128,7 +128,7 @@ _Avoid_: pointer, last task, context
 ### Agents
 
 **Agent**:
-A named owner of work: one repository, which is its Store, the live systems it owns and changes, and the sessions it runs (ADR 0005). Every repository in the session host's Project list has an Agent of its own (since 2026-12-12); the Infra Agent is the one with live systems.
+A named owner of work: one repository, which is its Store, the live systems it owns and changes, and the sessions it runs (ADR 0005). Every repository in the session host's Project list has an Agent of its own (since 2026-12-12), with the name of its Project in lower case; the Infra Agent is the one with live systems, and keeps its name.
 _Avoid_: bot, persona, role, subagent (a harness's in-session helper)
 
 **Store**:
@@ -144,11 +144,11 @@ The private file in the Memory home that names each Agent, its Store and its liv
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. No other session types into it: a result waits and reaches it as background with the Operator's next prompt, and each request thread has its own request session. Its session host keeps it live for a repository in use and starts it for another when the Operator opens it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
+The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. No other session types into it: a result waits and reaches it as background with the Operator's next prompt, which it answers before it checks the result's proof, and each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
-A session that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. The main session starts it with the goal and the finish line; it starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none.
+A session (role `orchestrator`) that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. It belongs to the Agent where the work began, and its record is a Task Record there that lists the parts: the Tasks of its workers and its request threads. The main session starts it with the goal and the finish line; it starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none, and a request that spans several repositories stays with its request session.
 _Avoid_: coordinator, lead session, main session (the Operator's way in), request session (one side of one thread)
 
 **Request session**:
@@ -168,7 +168,7 @@ The one-line prompt that names a request thread, typed through the session host 
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Hop**:
-One request in a chain of requests: a request that a session makes while it works on a taken thread is one hop further than that thread. The fourth request of a chain waits for the Operator's release; questions and answers inside one thread are no hops.
+One request in a chain of requests: a request that a session makes while it works on a taken thread is one hop further than that thread. The fourth request of a chain waits for the Operator's release; questions and answers inside one thread are no hops, and each request of an orchestrator is the first of its chain.
 _Avoid_: round, bounce, a message that crosses to the other Agent
 
 ### Memory

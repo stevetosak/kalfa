@@ -32,6 +32,13 @@ the list is free to any Agent. The Infra Agent is cloud-infra with the live
 systems above; kalfa, booster, symbiosis and every app, such as alarmi-mk, doma
 and pult, are an Agent each.
 
+An Agent has the name of its repository's Project in booster, in lower case,
+since that is the name the Operator already sees. Infra keeps its name, which
+the threads and the records carry. The last part of the project key would need
+no booster, but it was rejected because a key may hold a dot, which an Agent's
+name refuses, and because it would rename Infra. A name for the subject of the
+work, as Infra is one, was rejected as one more name to learn per repository.
+
 As first decided there were three Agents. Infra was the same as now. Kalfa owned
 kalfa, booster and symbiosis, because the agent tools change together (the Reset
 needed a new booster command). Work owned every app, as the one full-stack
@@ -100,6 +107,22 @@ The price is that the main session learns of a result only when the Operator
 writes there. Auto mode still resets the main session, since that is the
 session's own upkeep.
 
+The main session also checks the proof of a single worker then: it answers the
+Operator's prompt first, checks the proof with read-only commands and tells the
+Operator. Until that prompt the result rests on the worker's own proof and the
+checks of its pull request. A short session that kalfa starts at each close
+would check at once and with fresh eyes, but it was rejected because it costs a
+session start per Task, also for the smallest.
+
+An Operator who sends no prompt for hours learns of a result from booster: a
+desktop notice that stays until they have seen it, and a mark on the Agent. What
+booster has today does not reach them. Its Activity feed lists a closed Task
+only for the Agent on the screen, and its notice of an ended turn is withdrawn
+when the session ends, so the one of a finished worker goes away with it. A
+message to the phone would also reach an Operator away from the machine, but it
+needs a sender and a choice of what is worth one, so it comes only if the notice
+proves too little.
+
 A session with no role that the Operator opened in an Agent's repository works
 the same way, since the Operator talks to it too. Both do so only in a session
 of the host that starts workers and with the requests Module on
@@ -110,17 +133,25 @@ worker goes on with its own Task. The rule is text at the session start and in
 the worker skill; no guard refuses an edit.
 
 **Only the main sessions of the repositories in use are always live** (amended
-2026-12-12, the Operator's choice). The session host (booster) resumes those when
-it starts and starts one again when it exits; the others start when the Operator
-opens them. As first decided every Agent's main session was always live. A live
-session costs about 160 MB of memory (the mean of 15 on 2026-12-10) and saves no
-tokens, since an idle session past the prompt cache costs the same on its next
-prompt as a resumed one; what it buys is an answer at once and an Agent the
-Operator can see. With an Agent per repository that would be about ten sessions,
-most of them for repositories where nothing happens. The price is that the first
-prompt to a quiet Agent waits for a session start. No request waits for it, since
-a request reaches an Agent without a main session through the sessions of its
-thread.
+2026-12-12, the Operator's choice). A repository is in use from the time the
+Operator opens its Agent's main session until they close it. The session host
+(booster) resumes such a session when it starts and starts it again when it
+exits; the others start when the Operator opens them. As first decided every
+Agent's main session was always live. A live session costs about 160 MB of
+memory (the mean of 15 on 2026-12-10) and saves no tokens, since an idle session
+past the prompt cache costs the same on its next prompt as a resumed one; what
+it buys is an answer at once and an Agent the Operator can see. With an Agent
+per repository that would be about ten sessions, most of them for repositories
+where nothing happens. The price is that the first prompt to a quiet Agent waits
+for a session start. No request waits for it, since a request reaches an Agent
+without a main session through the sessions of its thread.
+
+Which main sessions stay live is kept in no list of its own: booster already
+saves its live sessions with their Agent and role and resumes them when it
+starts. After a lost session file, or on a new machine, the Operator opens them
+again. Names in booster's settings were rejected as one more list to keep, and a
+mark in the registry because the registry says who owns what on every machine,
+while the live sessions are a matter of one machine's memory.
 
 **Each request thread has sessions of its own.** As first decided, the main
 session also received requests, answered what it could and gave larger work as
@@ -180,6 +211,40 @@ repository gets none: the main session starts the worker itself, and so it does
 for several workers that do not depend on each other. An orchestrator costs one
 more live session, and the tokens of one, for as long as the work runs.
 
+It belongs to the Agent where the work began, and it changes that Agent's
+repository through workers and every other one through requests, as any session
+of the Agent does. It loads only its own repository's layer and knows the others
+from their answers. An Agent of its own for this work, with no repository, would
+be neutral between the parts, but it was rejected: it has no layer to learn in
+and no repository to start its request sessions in, and it would need a request
+for every part, also the first one.
+
+Its record is a Task Record in that repository, so the work survives a restart.
+One new field lists the parts, which are the Tasks of its workers and its
+request threads; their state is read from them and not copied. The rest is what
+a Task Record already has: the goal, the Done when line, the session that
+started it, the report at the close, the Handoff, the go-on after a Reset and
+the Cleanup. A Task belongs to one repository, but so does the Agent, and the
+parts in other repositories are threads. The record lives in the checkout's
+private folder, so it stays on one machine. A Plan was rejected as the record
+because it is a tracked page: each change of a part's state would be a commit in
+a repository that may be public, and it names no session and reports to none.
+Work large enough for a Plan has one as well, which the Task Record names. A
+thread from the Agent to itself was rejected as for `kalfa worker`: it has no
+finish line and no parts, both its sides are one Agent, and the requests made
+under it would start at the second hop. A new kind of record in the Memory home
+would fit and, with ADR 0004, reach the other machine, but the Handoff, the
+Reset, the Recap, the Cleanup and booster's views would all have to learn it.
+
+An orchestrator is a role of its own (`orchestrator`), with its own text at the
+session start and the close rule of a worker, and only for work the Operator
+starts. A session with no role can start workers and send requests too, but it
+is what the Operator opens to talk, so no result is typed into it, while an
+orchestrator lives on the results it gets. A request session does this work for
+its thread already, so a request that spans several repositories stays with it;
+as the orchestrator of the Operator's own work it was rejected because it would
+need the thread to itself.
+
 **Agents talk through request threads.** A request is a thread in the Memory
 home: the asking Agent and session, the receiving Agent, a status (open, taken,
 question, answered, done, dropped), a hop count, and the messages in order. The
@@ -202,18 +267,26 @@ address sessions rather than Agents and leave no record outside the transcripts;
 they may serve later as a faster nudge.
 
 **A request starts at once.** The receiving Agent's session takes it on without
-the Operator, as autonomous as the work allows. The receiving Agent's own
-rules still hold: a step that needs the Operator's yes (infrastructure,
-payments, secrets) waits for it, and booster shows the Agent as waiting. A
-chain of requests goes on by itself for three hops before it waits for the
-Operator, which stops two Agents from handing work back and forth. A hop is
-one request: a request that a session makes while it works on a taken thread
-is one hop further than that thread, so the fourth request of a chain waits
-until the Operator releases or drops it. Questions and answers inside one
-thread are no hops, since they are how a receiver gets the context it needs
-(amended 2026-12-10 at the Operator's choice, for now: counting each message
-that crosses would have stopped a request with one question at its answer).
-An Agent never asks another to do what its own session may not.
+the Operator, as autonomous as the work allows. The receiving Agent's own rules
+still hold: a step that needs the Operator's yes (infrastructure, payments,
+secrets) waits for it, and booster shows the Agent as waiting. A chain of
+requests goes on by itself for three hops before it waits for the Operator,
+which stops two Agents from handing work back and forth. A hop is one request: a
+request that a session makes while it works on a taken thread is one hop further
+than that thread, so the fourth request of a chain waits until the Operator
+releases or drops it. Questions and answers inside one thread are no hops, since
+they are how a receiver gets the context it needs (amended 2026-12-10 at the
+Operator's choice, for now: counting each message that crosses would have
+stopped a request with one question at its answer). The requests of an
+orchestrator count the same way: it works on no taken thread, so each of them is
+the first of its chain, and a follow-up to a part is a reply in its thread and
+not a new request. The hops limit how far a request travels and not how many go
+out, so a loop of ever new requests from one orchestrator would not stop by
+itself. To count the orchestrator's start as a hop was rejected because it stops
+each chain one Agent earlier, although the Operator started the work, and a
+limit on the number of parts because no use has shown the number yet; it comes
+when such a loop is seen. An Agent never asks another to do what its own session
+may not.
 
 **An Agent changes only what it owns.** It reads any repository, so that it can
 write a precise request. A change to another Agent's repository or live systems,
@@ -233,105 +306,7 @@ of its own, so a change that needs both kalfa and booster is a request between
 the two.
 
 The amendments of 2026-12-12 on the Agent per repository, the main sessions and
-the orchestrator are decided and not built yet. Until they are, the registry
-holds the first three Agents, booster keeps each one's main session live, and a
-worker's result is typed into the session that started it.
-
-## Open points
-
-*The Operator decides these; each answer then moves to its place above, and this
-section goes away. The options of each point stand with the cheapest first,
-measured by what the code holds on 2026-12-12.*
-
-**Whose session is the orchestrator?** It can belong to the Agent where the work
-began: that Agent's repository changes through its workers and every other one
-through requests, as for any session of the Agent. It then loads only its own
-repository's layer, and knows the others from their answers. Or it belongs to an
-Agent of its own with no repository, which is neutral between the parts, but has
-no layer to learn in and no repository to start its request sessions in, and
-would need a request for every part, also the first one. Recommended: the Agent
-where the work began, so that no Agent without a repository is needed.
-
-**What is the orchestrator's record?** The work must survive a restart, so its
-goal, its finish line and the list of its parts are written down.
-
-- A Task Record in the orchestrator's repository, with one new field that lists
-  its parts: the Tasks of its workers and its request threads, whose state is
-  read from them and not copied. The goal, the Done when line, the session that
-  started it, the report at the close, the Handoff, the go-on after a Reset and
-  the Cleanup exist. A Task belongs to one repository, but so does the Agent, and
-  the parts in other repositories are threads. It lives in the checkout's private
-  folder, so it stays on one machine.
-- A Plan, which has parts with finish lines and needs no new format. It is a
-  tracked page, so each change of a part's state is a commit in a repository that
-  may be public, and it names no session and reports to none.
-- A thread from the Agent to itself. It has the messages and the nudges, but no
-  finish line and no parts, both its sides are one Agent, and the requests its
-  session makes would start at the second hop. It was rejected for `kalfa worker`
-  already, as more than that work needs.
-- A new kind of record in the Memory home. It fits exactly, and with ADR 0004 it
-  reaches the other machine, but the Handoff, the Reset, the Recap, the Cleanup
-  and booster's views would all have to learn it.
-
-Recommended: the Task Record with its parts. Work that is large enough for a Plan
-has one as well, named in the Task Record as today.
-
-**Is the orchestrator a new role?** A session with no role can start workers and
-send requests today, but it is what the Operator opens to talk: its start says so
-and no result is typed into it, while an orchestrator lives on the results it
-gets. A request session already does this work for its thread: it starts workers,
-sends requests and tests the result before it answers. It is bound to a thread,
-though, so for the Operator's own work it needs the thread to itself that the
-point above argues against. A new role `orchestrator` is one more value in the
-role lists of kalfa and booster, with its own text at the session start and the
-close rule of a worker. Recommended: the new role, only for the work the Operator
-starts; a request that spans several repositories stays with its request session.
-
-**How do the orchestrator's requests count in the hops?** They can count as they
-do today: it works on no taken thread, so each of its requests is the first of a
-chain. The hops limit how far a request travels and not how many go out, so a
-loop of ever new requests from one orchestrator would not stop by itself. Or the
-start of the orchestrator counts as a hop, which stops each chain one Agent
-earlier, although the Operator started the work. Or the number of parts gets a
-limit past which the next one waits for the Operator, which needs a number that
-no use has shown yet. Recommended: as today, with a follow-up to a part sent as a
-reply in its thread and not as a new request; a limit on the parts only when a
-loop is seen.
-
-**Who checks the proof of a single worker?** With no orchestrator, the main
-session can check it as it does today, only later: the result comes with the
-Operator's next prompt, and the session answers that prompt first, then checks the
-proof with read-only commands and tells the Operator. Until then the result rests
-on the worker's own proof and the checks of its pull request. Or kalfa starts a
-short session at each close that checks the proof at once, with fresh eyes, for
-the price of a session start per Task, also the smallest. Recommended: the main
-session, with the next prompt. A worker whose Done when does not hold stays open
-in any case.
-
-**How does a result reach an Operator who sends no prompt for hours?** booster's
-Activity feed already lists a closed Task, but only for the Agent on the screen.
-booster's desktop notice of an ended turn is withdrawn when the session ends, so
-the one of a finished worker goes away with it. A notice of the result that stays
-until the Operator has seen it, with a mark on the Agent, reaches them at the
-machine whatever is on the screen. A message to the phone reaches them away from
-it, and needs a sender and a choice of what is worth one. Recommended: the notice
-and the mark in booster; the phone later, if the notice proves too little.
-
-**Where is it kept which main sessions stay live?** booster can read it from what
-it has: it already saves its live sessions with their Agent and role and resumes
-them when it starts, so a main session that the Operator opened stays live until
-they close it, and no list is kept. A lost session file or a new machine then
-means opening them again. Or booster's settings name the Agents, which is
-explicit and one more list to keep. Or the registry marks them, beside the rest
-of what is known of an Agent, but the registry says who owns what on every
-machine, and the live sessions are a matter of one machine's memory. Recommended:
-booster's own session list.
-
-**What are the new Agents called?** The name of the repository's Project in
-booster, in lower case, is the one the Operator already sees: `kalfa`, `booster`,
-`symbiosis`, `alarmi-mk`, `doma`, `pult` and the others in the same way. `infra`
-keeps its name, since threads and records carry it. The last part of the project
-key would need no booster, but a key may hold a dot, which an Agent's name
-refuses, and it would rename `infra`. A name for the subject of the work, as
-`infra` is one, reads well and is one more name to learn per repository.
-Recommended: the Project's name.
+the orchestrator are decided and not built yet; the Plan [An Agent per
+repository](../plan-agent-per-repository.md) builds them. Until it has, the
+registry holds the first three Agents, booster keeps each one's main session
+live, and a worker's result is typed into the session that started it.
