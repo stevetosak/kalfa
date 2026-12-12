@@ -268,7 +268,7 @@ goal, its finish line and the list of its parts are written down.
 - A thread from the Agent to itself. It has the messages and the nudges, but no
   finish line and no parts, both its sides are one Agent, and the requests its
   session makes would start at the second hop. It was rejected for `kalfa worker`
-  for the same reasons.
+  already, as more than that work needs.
 - A new kind of record in the Memory home. It fits exactly, and with ADR 0004 it
   reaches the other machine, but the Handoff, the Reset, the Recap, the Cleanup
   and booster's views would all have to learn it.
