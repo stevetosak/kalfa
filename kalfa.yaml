@@ -8,3 +8,4 @@ plans:
   - docs/plan-usage-improvements.md
   - docs/plan-memory-revision.md
   - docs/plan-agents.md
+  - docs/plan-agent-per-repository.md
