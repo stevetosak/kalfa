@@ -43,8 +43,10 @@ export function hostOf(env: NodeJS.ProcessEnv): HostSession | undefined {
 /** booster's exit code for a prompt that cannot be typed at this moment. */
 const NOT_READY = 3;
 
-/** A booster from before -if-ready: Go's flag package refuses the unknown flag. */
+/** A booster from before -if-ready: Go's flag package refuses the unknown flag, and nothing was sent. */
 const lacksIfReady = (error: unknown): boolean => /not defined: -if-ready/.test(errorText(error));
+/** A new booster command whose running core is from before -if-ready: the core took the prompt as a plain one, and keeps it. */
+const queuedByOlderCore = (error: unknown): boolean => /older than -if-ready and queued/.test(errorText(error));
 
 interface BoosterSessionInfo {
 	id?: string;
@@ -71,8 +73,8 @@ export function boosterDriver(exec: BoosterExec = boosterCli): HostDriver {
 				exec(['prompt', '-if-ready', id, text]);
 			} catch (error) {
 				if ((error as { status?: unknown }).status === NOT_READY) return errorText(error).replace(/^not ready: */, '');
-				if (!lacksIfReady(error)) throw error;
-				prompt(id, text);
+				if (lacksIfReady(error)) prompt(id, text);
+				else if (!queuedByOlderCore(error)) throw error;
 			}
 			return undefined;
 		},

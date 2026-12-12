@@ -56,6 +56,10 @@ test('booster refuses a prompt it cannot type now with its reason; a booster wit
 	assert.equal(answering(exited(2, usage)).promptIfReady('b1', '/clear'), undefined);
 	assert.deepEqual(calls, [['prompt', '-if-ready', 'b1', '/clear'], ['prompt', 'b1', '/clear']]);
 	calls.length = 0;
+	const olderCore = 'the running core is older than -if-ready and queued the prompt: the agent gets it as its next turn\n';
+	assert.equal(answering(exited(1, olderCore)).promptIfReady('b1', '/clear'), undefined);
+	assert.equal(calls.length, 1, 'the older core has the prompt already');
+	calls.length = 0;
 	assert.throws(() => answering(exited(1, 'booster: no session b1')).promptIfReady('b1', '/clear'));
 	assert.throws(() => answering(exited(2, 'booster: usage: booster prompt')).promptIfReady('b1', '/clear'), 'a usage error of another kind');
 	assert.equal(calls.length, 2, 'no plain prompt after a fault');
