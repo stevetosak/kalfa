@@ -34,15 +34,23 @@ function taskRepo() {
 	};
 	const closed = write({
 		id: 'a-closed',
-		header: { schema: 1, goal: 'Build it', branch: 'a/closed', plan: 'docs/plan.md', 'done-when': 'it works', status: 'closed', started: '2026-11-20', closed: '2026-11-21', reconciled: '2026-11-22' },
+		header: { schema: 1, goal: 'Build it', branch: 'a/closed', plan: 'docs/plan.md', 'done-when': 'it works', status: 'closed', started: '2026-11-20', 'started-at': '2026-11-20T08:00:00.000Z', closed: '2026-11-21', 'closed-at': '2026-11-21T18:30:00.500Z', reconciled: '2026-11-22' },
 		sections: [
-			{ title: 'One', parts: new Map([['Done', 'x'], ['Next', 'old next']]) },
-			{ title: 'Two', parts: new Map([['Next', 'two\nlines'], ['Done', 'y']]) },
+			{ title: 'One', closedAt: '2026-11-20T12:00:00.000Z', parts: new Map([['Done', 'x'], ['Next', 'old next']]) },
+			{ title: 'Two', closedAt: '2026-11-21T18:00:00.000Z', parts: new Map([['Next', 'two\nlines'], ['Done', 'y']]) },
 		],
 		close: new Map([['Done when', 'holds — tested'], ['Next', 'the step after\nmore']]),
 	});
 	const open = write({ id: 'b-open', header: { schema: 1, goal: 'Start it', status: 'open', started: '2026-11-22' }, sections: [] });
-	const going = write({ id: 'c-going', header: { schema: 1, goal: 'Go on', status: 'open', started: '2026-11-22' }, sections: [{ title: 'One', parts: new Map([['Done', 'x'], ['Next', 'the next\nand more']]) }] });
+	// A Task from before the times were kept, which closed one Section before them and one after.
+	const going = write({
+		id: 'c-going',
+		header: { schema: 1, goal: 'Go on', status: 'open', started: '2026-11-22' },
+		sections: [
+			{ title: 'Old', parts: new Map([['Done', 'x']]) },
+			{ title: 'New', closedAt: '2026-11-22T09:00:00.000Z', parts: new Map([['Done', 'x'], ['Next', 'the next\nand more']]) },
+		],
+	});
 	return { root, closed, open, going };
 }
 
@@ -54,23 +62,26 @@ const closedTask = (record: string) => ({
 	plan: 'docs/plan.md',
 	doneWhen: 'it works',
 	started: '2026-11-20',
+	startedAt: '2026-11-20T08:00:00.000Z',
 	closed: '2026-11-21',
+	closedAt: '2026-11-21T18:30:00.500Z',
 	reconciled: '2026-11-22',
 	record,
 	updated: '2026-11-22T10:00:00.000Z',
 	sectionTitles: ['One', 'Two'],
+	sectionTimes: ['2026-11-20T12:00:00.000Z', '2026-11-21T18:00:00.000Z'],
 	next: 'the step after',
 });
 
-test('task list --json: every Task; the close\'s Next before the last Section\'s, absent values without a key', async () => {
+test('task list --json: every Task; the close\'s Next before the last Section\'s, absent values without a key, null for a Section without a time', async () => {
 	const { root, closed, open, going } = taskRepo();
 	const updated = '2026-11-22T10:00:00.000Z';
 	assert.deepEqual(await json(root, 'task', 'list'), {
 		schema: 1,
 		tasks: [
 			closedTask(closed),
-			{ id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated, sectionTitles: [] },
-			{ id: 'c-going', goal: 'Go on', status: 'open', started: '2026-11-22', record: going, updated, sectionTitles: ['One'], next: 'the next' },
+			{ id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated, sectionTitles: [], sectionTimes: [] },
+			{ id: 'c-going', goal: 'Go on', status: 'open', started: '2026-11-22', record: going, updated, sectionTitles: ['Old', 'New'], sectionTimes: [null, '2026-11-22T09:00:00.000Z'], next: 'the next' },
 		],
 	});
 });
@@ -104,7 +115,7 @@ test('task show --json: the Sections\' and the close\'s parts in their written o
 	});
 	assert.deepEqual(await json(root, 'task', 'show', '--task', 'b-open'), {
 		schema: 1,
-		task: { id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated: '2026-11-22T10:00:00.000Z', sectionTitles: [], sections: [] },
+		task: { id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated: '2026-11-22T10:00:00.000Z', sectionTitles: [], sectionTimes: [], sections: [] },
 	});
 });
 

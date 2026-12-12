@@ -41,6 +41,33 @@ test('a record survives a render and a parse unchanged', () => {
 	assert.deepEqual(parseRecord(text, '/r.md', 'feat-monitoring'), { ...record, id: 'feat-monitoring', path: '/r.md' });
 });
 
+test('the times are in the header and in one line under a Section heading, and survive a render and a parse', () => {
+	const [first, second] = record.sections;
+	const timed = {
+		header: { ...record.header, status: 'closed' as const, 'started-at': '2026-10-27T08:00:00.000Z', closed: '2026-10-28', 'closed-at': '2026-10-28T09:00:00.000Z' },
+		sections: [first!, { ...second!, closedAt: '2026-10-28T08:59:00.123Z' }],
+	};
+	const text = renderRecord(timed);
+	assert.match(text, /\nstarted: 2026-10-27\nstarted-at: 2026-10-27T08:00:00\.000Z\nclosed: 2026-10-28\nclosed-at: 2026-10-28T09:00:00\.000Z\n---\n/);
+	assert.match(text, /## Section: platforms proven\n\n\*\*Done:\*\* proved\./, 'a Section without a time gets no line');
+	assert.match(text, /## Section: render\n\n\*Closed 2026-10-28T08:59:00\.123Z\*\n\n\*\*Done:\*\* rendered\./);
+	assert.deepEqual(parseRecord(text, '/r.md', 'x'), { ...timed, id: 'x', path: '/r.md' });
+});
+
+test('a Closed line inside a part is the part\'s text, not the time of the Section', () => {
+	const done = 'a list:\n\n*Closed 2026-10-28T08:59:00.123Z*';
+	const text = renderRecord({ ...record, sections: [{ title: 'one', parts: new Map([['Done', done]]) }] });
+	assert.deepEqual(parseRecord(text, '/r.md', 'x').sections, [{ title: 'one', parts: new Map([['Done', done]]) }]);
+});
+
+test('a time that is not ISO 8601 in UTC is refused', () => {
+	const closed = (closedAt: string) => renderRecord({ ...record, sections: [{ ...record.sections[0]!, closedAt }] });
+	for (const time of ['yesterday', '2026-10-28', '2026-10-28T08:59:00+02:00']) {
+		assert.throws(() => parseRecord(closed(time), '/r.md', 'x'), { name: 'KalfaError', message: /^\/r\.md: Section "platforms proven": '.*' is not a time in UTC/ });
+		assert.throws(() => parseRecord(renderRecord({ ...record, header: { ...record.header, 'started-at': time } }), '/r.md', 'x'), { name: 'KalfaError' });
+	}
+});
+
 test('a record of a newer schema is refused', () => {
 	assert.throws(() => parseRecord(renderRecord({ ...record, header: { ...record.header, schema: 2 as 1 } }), '/r.md', 'x'), { message: /newer than this kalfa reads/ });
 });

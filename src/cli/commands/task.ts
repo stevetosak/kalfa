@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
+import { localDay } from '../../core/active-days.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { parsePlan } from '../../core/plans.ts';
 import { currentBranch } from '../../core/git.ts';
@@ -42,16 +43,15 @@ function requirePlan(project: Project, path: string): void {
 	if (!parsePlan(readFileSync(file, 'utf8'), path)) throw new KalfaError(`--plan: '${path}' is not a Plan (no \`type: plan\` frontmatter)`);
 }
 
-const today = () => new Date().toLocaleDateString('sv-SE');
-
 /** Writes a new open Task Record on the checked-out branch and returns its path; refused when the id exists. */
 export function startTask(project: Project, id: string, task: { goal: string; doneWhen: string; plan?: string; thread?: string; starter?: HostSession }): string {
 	if (task.plan) requirePlan(project, task.plan);
 	const existing = readRecord(project.root, id);
 	if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
+	const now = new Date();
 	return writeRecord(project.root, {
 		id,
-		header: { schema: 1, goal: task.goal, branch: currentBranch(project.root), plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, status: 'open', started: today() },
+		header: { schema: 1, goal: task.goal, branch: currentBranch(project.root), plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, status: 'open', started: localDay(now), 'started-at': now.toISOString() },
 		sections: [],
 	});
 }
@@ -78,7 +78,8 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			const text = await io.stdin();
 			const close = text.trim() ? closeParts(text, project.file?.modules ?? []) : undefined;
 			checkDoneWhen(record.header, close);
-			const path = writeRecord(project.root, { ...record, header: { ...record.header, status: 'closed', closed: today() }, close });
+			const now = new Date();
+			const path = writeRecord(project.root, { ...record, header: { ...record.header, status: 'closed', closed: localDay(now), 'closed-at': now.toISOString() }, close });
 			io.out(`Task ${record.id} closed: ${path}`);
 			markLine(io.env, { task: record.id, repo: project.root });
 			report(await raise({ name: 'task.close', task: record.id, record: path }, project, io, adapters, registry), io);
@@ -95,7 +96,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 				io.out(`Task ${id} was reconciled on ${record.header.reconciled}`);
 				return 0;
 			}
-			const path = writeRecord(project.root, { ...record, header: { ...record.header, reconciled: today() } });
+			const path = writeRecord(project.root, { ...record, header: { ...record.header, reconciled: localDay(new Date()) } });
 			io.out(`Task ${id} reconciled: ${path}`);
 			return 0;
 		},
@@ -158,7 +159,8 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			if (!title) throw new UsageError('give the Section title');
 			const project = requireProject(io);
 			const record = openRecord(project, taskId(project, values.task));
-			const section = { title, parts: sectionParts(await io.stdin(), project.file?.modules ?? []) };
+			const parts = sectionParts(await io.stdin(), project.file?.modules ?? []);
+			const section = { title, closedAt: new Date().toISOString(), parts };
 			const path = writeRecord(project.root, { ...record, sections: [...record.sections, section] });
 			io.out(`Section "${title}" recorded in ${path}`);
 			if (!section.parts.has('Decisions')) io.err(NO_DECISIONS);

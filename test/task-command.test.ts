@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
@@ -60,10 +60,65 @@ test('start, close Sections, close: the whole Task in one record', async () => {
 	assert.deepEqual(io.stdout, [`Task feat-monitoring closed: ${path}`, 'docs closes']);
 	const text = readFileSync(path, 'utf8');
 	assert.match(text, /done-when: it works\nstatus: closed\n/);
-	assert.match(text, /## Section: platforms proven\n\n\*\*Done:\*\* proved\.\n\n\*\*docs\.pages:\*\* runbook/);
+	assert.match(text, /## Section: platforms proven\n\n\*Closed .*Z\*\n\n\*\*Done:\*\* proved\.\n\n\*\*docs\.pages:\*\* runbook/);
 	assert.match(text, /## Close\n\n\*\*Done:\*\* all done\.\n\n\*\*Done when:\*\* holds — the test reads it back\.\n$/);
 
 	await assert.rejects(section.run(['close', 'late'], captureIo(root, inHarness, '**Done:** x\n')), /Task 'feat-monitoring' is closed/);
+});
+
+interface Times {
+	startedAt?: string;
+	closedAt?: string;
+	sectionTitles: string[];
+	sectionTimes: (string | null)[];
+}
+
+/** The times of the repository's one Task, which `task list` and `task show` must give alike. */
+async function timesOf(root: string): Promise<Times> {
+	const document = async (...args: string[]) => {
+		const io = captureIo(root);
+		assert.equal(await task.run([...args, '--json'], io), 0);
+		return JSON.parse(io.stdout[0]!);
+	};
+	const pick = ({ startedAt, closedAt, sectionTitles, sectionTimes }: Times): Times => ({ startedAt, closedAt, sectionTitles, sectionTimes });
+	const listed = pick((await document('list')).tasks[0]);
+	assert.deepEqual(pick((await document('show', '--task', 'feat/monitoring')).task), listed);
+	return listed;
+}
+
+test('the start, each Section close and the Task close keep their exact time', async () => {
+	const root = repo();
+	const before = new Date().toISOString();
+	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root));
+	assert.equal((await timesOf(root)).closedAt, undefined, 'an open Task has no closing time');
+	for (const title of ['one', 'two']) await section.run(['close', title], captureIo(root, inHarness, '**Done:** x\n'));
+	await task.run(['close'], captureIo(root, inHarness, '**Done when:** holds — the test closed it.\n'));
+	const after = new Date().toISOString();
+
+	const { startedAt, closedAt, sectionTitles, sectionTimes } = await timesOf(root);
+	assert.deepEqual(sectionTitles, ['one', 'two']);
+	const times = [before, startedAt, ...sectionTimes, closedAt, after];
+	for (const time of times) assert.match(time ?? '', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+	assert.deepEqual(times, [...times].sort(), 'in the order they happened');
+});
+
+test('a record from before the times reads, takes a Section and closes; nothing is filled in for the old part', async () => {
+	const root = repo();
+	const old = '---\nschema: 1\ngoal: old\nstatus: open\nstarted: 2026-10-01\n---\n\n## Section: first\n\n**Done:** x\n';
+	const path = join(root, '.kalfa', 'tasks', 'feat-monitoring.md');
+	mkdirSync(join(root, '.kalfa', 'tasks'), { recursive: true });
+	writeFileSync(path, old);
+	assert.deepEqual(await timesOf(root), { startedAt: undefined, closedAt: undefined, sectionTitles: ['first'], sectionTimes: [null] });
+
+	await section.run(['close', 'second'], captureIo(root, inHarness, '**Done:** y\n'));
+	await task.run(['close'], captureIo(root, inHarness));
+	const { startedAt, closedAt, sectionTitles, sectionTimes } = await timesOf(root);
+	assert.equal(startedAt, undefined);
+	assert.ok(closedAt);
+	assert.deepEqual(sectionTitles, ['first', 'second']);
+	assert.equal(sectionTimes[0], null);
+	assert.ok(sectionTimes[1]);
+	assert.match(readFileSync(path, 'utf8'), /started: 2026-10-01\nclosed: [\s\S]*## Section: first\n\n\*\*Done:\*\* x\n\n## Section: second\n\n\*Closed /);
 });
 
 test('kalfa task reconciled marks a closed record once, refuses an open one, and --task names it from another branch', async () => {
@@ -78,7 +133,7 @@ test('kalfa task reconciled marks a closed record once, refuses an open one, and
 	assert.equal(await task.run(['reconciled', '--task', 'feat-monitoring'], io), 0);
 	assert.deepEqual(io.stdout, [`Task feat-monitoring reconciled: ${path}`]);
 	const text = readFileSync(path, 'utf8');
-	assert.match(text, new RegExp(`\\nclosed: ${day}\\nreconciled: ${day}\\n---\\n`));
+	assert.match(text, new RegExp(`\\nclosed: ${day}\\nclosed-at: .*Z\\nreconciled: ${day}\\n---\\n`));
 	io = captureIo(root);
 	assert.equal(await task.run(['reconciled', '--task', 'feat-monitoring'], io), 0);
 	assert.deepEqual(io.stdout, [`Task feat-monitoring was reconciled on ${day}`]);

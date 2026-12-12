@@ -1,7 +1,9 @@
 // The Task Record: one Task's Sections with what was done, found with proof,
 // decided, what to remember and the next step. It lives in
 // `<repo>/.kalfa/tasks/<task>.md`: a YAML header, then one `## Section:`
-// block per closed Section, each made of `**Part:** text` parts.
+// block per closed Section, each made of a `*Closed <time>*` line and
+// `**Part:** text` parts. A record from before 2026-12-12 has days only: no
+// `started-at`, `closed-at` or Closed line, and nothing fills them in later.
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -27,6 +29,10 @@ const PART_LINE = /^\*\*([^*:]+):\*\*[ \t]*(.*)$/;
 const MODULE_PART = /^([a-z][a-z0-9-]*)\.([a-z][a-z0-9-]*)$/;
 const SECTION_HEADING = '## Section: ';
 const CLOSE_HEADING = '## Close';
+/** The line under a Section heading that tells when the Section closed. */
+const CLOSED_LINE = /^\s*\*Closed ([^*\n]*)\*[ \t]*(?:\n|$)/;
+/** An exact time: ISO 8601 in UTC, as `Date.toISOString()` writes it. */
+const exactTime = z.iso.datetime();
 
 const headerSchema = z.strictObject({
 	schema: z.literal(1),
@@ -45,8 +51,11 @@ const headerSchema = z.strictObject({
 	/** The session that started the worker of this Task for the Operator's own work (`kalfa worker`); its close reports there. */
 	starter: hostSessionSchema.optional(),
 	status: z.enum(['open', 'closed']),
+	/** The local day, and the exact time beside it. */
 	started: z.iso.date(),
+	'started-at': exactTime.optional(),
 	closed: z.iso.date().optional(),
+	'closed-at': exactTime.optional(),
 	/** The day the Cleanup took the closed record's findings into Long-term memory (ADR 0003). */
 	reconciled: z.iso.date().optional(),
 });
@@ -60,6 +69,8 @@ export type Parts = Map<string, string>;
 
 export interface Section {
 	title: string;
+	/** When it closed, ISO 8601 in UTC; absent in a Section from before the times were kept. */
+	closedAt?: string;
 	parts: Parts;
 }
 
@@ -154,9 +165,21 @@ function renderParts(parts: Parts): string {
 	return [...parts].map(([name, body]) => `**${name}:** ${body}`).join('\n\n');
 }
 
+function renderSection({ title, closedAt, parts }: Section): string {
+	return [`${SECTION_HEADING}${title}`, ...(closedAt ? [`*Closed ${closedAt}*`] : []), renderParts(parts)].join('\n\n');
+}
+
+/** A Section's closing time, when its block starts with one, and the parts below it. */
+function parseSection(title: string, body: string, isEnabled: (module: string) => boolean, path: string): Section {
+	const closedAt = CLOSED_LINE.exec(body)?.[1];
+	if (closedAt === undefined) return { title, parts: parseParts(body, isEnabled, path) };
+	if (!exactTime.safeParse(closedAt).success) throw new KalfaError(`${path}: Section "${title}": '${closedAt}' is not a time in UTC such as 2026-12-12T08:14:03.000Z`);
+	return { title, closedAt, parts: parseParts(body.replace(CLOSED_LINE, ''), isEnabled, path) };
+}
+
 export function renderRecord(record: Omit<TaskRecord, 'id' | 'path'>): string {
 	const blocks = [`---\n${stringify(record.header).trimEnd()}\n---`];
-	for (const section of record.sections) blocks.push(`${SECTION_HEADING}${section.title}\n\n${renderParts(section.parts)}`);
+	blocks.push(...record.sections.map(renderSection));
 	if (record.close) blocks.push(`${CLOSE_HEADING}\n\n${renderParts(record.close)}`);
 	return `${blocks.join('\n\n')}\n`;
 }
@@ -174,7 +197,7 @@ export function parseRecord(text: string, path: string, id: string): TaskRecord 
 		const [heading = '', ...rest] = block.split('\n');
 		const body = rest.join('\n');
 		if (heading.startsWith(SECTION_HEADING)) {
-			record.sections.push({ title: heading.slice(SECTION_HEADING.length).trim(), parts: parseParts(body, anyModule, path) });
+			record.sections.push(parseSection(heading.slice(SECTION_HEADING.length).trim(), body, anyModule, path));
 		} else if (heading.trim() === CLOSE_HEADING) {
 			record.close = parseParts(body, anyModule, path, CLOSE_PARTS);
 		} else {
