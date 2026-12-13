@@ -12,9 +12,10 @@ files and errors. Read the hit at its reference before you rely on it; a hit
 is a pointer, not a proof. Hits come in tiers: the Memory records, the docs and
 the open deferred items; then the Task Records of the project; then the
 closed records, the archived Task Records and the old archives; the most recently used first in each. A weak match comes
-after every strong one, whatever its tier. kalfa searches for you once: the
-first prompt of a session brings the relevant hits for the prompt and the
-branch's Task. After that, search yourself.
+after every strong one, whatever its tier, and a record of another machine
+(`on <name>`) after both: it is true there, not here. kalfa searches for you
+once: the first prompt of a session brings the relevant hits for the prompt and
+the branch's Task. After that, search yourself.
 
 **The Root Hub is the map.** At session start each layer that has a Root Hub
 (the Hub `root`) loads it in place of its index lines. Follow a link `[[id]]`
@@ -33,8 +34,10 @@ memory add`.
 the Remember parts and the commands for it. Check each finding against the later Sections, which may
 correct it; search for its subject; then confirm, supersede or add its record
 (the Task as its source), or add a rule with `kalfa rule add`. Link it to the
-related records and into the Hub of its subject. When a layer is over its
-budget, the steps also list its likely duplicates and its open items: merge
+related records and into the Hub of its subject. One that holds on one machine
+only (its hardware, its programs, its paths) gets `--machine <name>`; `kalfa
+memory label <id> --machine <name>` gives it to a record that is there. When a
+layer is over its budget, the steps also list its likely duplicates and its open items: merge
 the duplicates and close each item whose work you can show is done. You
 decide; do not ask the Operator. Then mark the record with `kalfa task
 reconciled --task <id>`. The steps also list up to three closed records that

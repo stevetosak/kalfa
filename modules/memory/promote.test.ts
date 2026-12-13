@@ -73,6 +73,16 @@ for (const layer of ['personal', 'project'] as const) {
 	});
 }
 
+test('a record of one machine moves with its name, whatever machine that is', async () => {
+	const world = await filled();
+	const { ok, local, shared } = world;
+	await ok(local, ['memory', 'label', FACT.project, '--machine', 'elsewhere']);
+	assert.match((await ok(local, ['memory', 'promote', FACT.project])).out, /\nmachine: elsewhere\n/, 'the text that is shown has it');
+	await ok(local, ['memory', 'promote', FACT.project, '--yes']);
+	assert.match((await ok(shared, ['memory', 'show', FACT.project])).out, /\nIt holds on elsewhere only, not on this machine \(box\): no session here loads it\n/);
+	assert.deepEqual(await faults(world, shared), []);
+});
+
 test('records that stay and link to it go on reaching it, and a record it replaced has its successor still', async () => {
 	const world = await filled();
 	const { ok, local, shared } = world;

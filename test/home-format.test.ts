@@ -17,8 +17,7 @@ import { commitHome, homeProblems, projectLayerOfKey, recordPath, scanLayer } fr
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat } from '../src/core/memory/home-format.ts';
 import { type MemoryRecord, recordFormat, renderMemoryRecord } from '../src/core/memory/record.ts';
-import { ruleHeader } from '../src/core/module-source.ts';
-import { type PackRule, packPath, packText, scanPack, skillHeader } from '../src/core/rules/pack.ts';
+import { type PackRule, packPath, packRuleHeader, packText, scanPack, skillHeader } from '../src/core/rules/pack.ts';
 import { CORE_PARTS, DONE_WHEN_PART, parseRecord, renderRecord, type Section, type TaskHeader, type TaskRecord, taskRecordFormat } from '../src/core/task-record.ts';
 import { archiveOf, copiesIn, readRecordOf } from '../src/core/task-store.ts';
 import { tempDir } from './helpers.ts';
@@ -37,7 +36,7 @@ const session: Required<HostSession> = { host: 'booster', id: 's1', machine: 'on
 const commit = '0123456789abcdef0123456789abcdef01234567';
 const record: Required<MemoryRecord> = {
 	id: 'old-fact',
-	header: { schema: 1, type: 'fact', status: 'superseded', summary: 'An old fact.', created: day, confirmed: day, 'superseded-by': 'new-fact', source: 'Task feat-x' } satisfies Required<MemoryRecord['header']>,
+	header: { schema: 1, type: 'fact', status: 'superseded', summary: 'An old fact.', created: day, confirmed: day, 'superseded-by': 'new-fact', source: 'Task feat-x', machine: 'one' } satisfies Required<MemoryRecord['header']>,
 	body: 'More on it.',
 };
 const section: Required<Section> = { title: 'One', closedAt: time, machine: 'one', commit, unpushed: 2, parts: new Map([...CORE_PARTS.map((part) => [part, `The ${part} part.`] as const), ['docs.pages', 'A part of a Module.']]) };
@@ -90,6 +89,9 @@ const rules: PackRule[] = [
 	{ id: 'always', form: 'always', text: 'A rule.\nIts reason.' },
 	{ id: 'by-path', form: 'path', text: 'A rule for some files.', paths: ['src/**'] },
 	{ id: 'a-skill', form: 'skill', text: 'The procedure.', description: 'Use when it fits.' },
+	{ id: 'on-one', form: 'always', text: 'A rule of one machine.', machine: 'one' },
+	{ id: 'on-one-by-path', form: 'path', text: 'A rule for some files there.', paths: ['src/**'], machine: 'one' },
+	{ id: 'on-one-a-skill', form: 'skill', text: 'The procedure there.', description: 'Use when it fits there.', machine: 'one' },
 ];
 // No command writes the registry; the Operator does.
 const registry = 'schema: 1\nagents:\n  work:\n    store: example.org/team/app\n    systems:\n      - cluster\n';
@@ -115,7 +117,7 @@ function formatsNow() {
 		fields: {
 			...Object.fromEntries([recordFormat, taskRecordFormat, registryFormat, threadFormat, deferredFormat].map(({ name, schema }) => [name, fields(schema)])),
 			'Task Record parts': [...CORE_PARTS, DONE_WHEN_PART],
-			rule: fields(ruleHeader),
+			rule: fields(packRuleHeader),
 			'skill rule': fields(skillHeader),
 		},
 		files: Object.fromEntries(files.map(({ path, text }) => [path.slice(home.length + 1), text])),
@@ -150,7 +152,8 @@ test('a home of every format there was is read whole', () => {
 		const layer = layerOf(home);
 		const [records, pack, items, threads] = [scanLayer(layer), scanPack(layer), scanDeferred(layer), scanThreads([home])];
 		assert.deepEqual([records, pack, items, threads].flatMap((scan) => scan.problems), [], `format ${format}`);
-		assert.deepEqual([records.records.length, pack.rules.length, items.items.length, threads.threads.length], [1, 3, 1, 1], `format ${format}`);
+		assert.deepEqual([records.records.length, pack.rules.length, items.items.length, threads.threads.length], [1, format >= 4 ? rules.length : 3, 1, 1], `format ${format}`);
+		if (format >= 4) assert.deepEqual([records.records[0]?.header.machine, ...pack.rules.flatMap((rule) => rule.machine ?? [])], ['one', 'one', 'one', 'one']);
 		assert.equal(readRegistry(home).length, 1);
 		const path = join(layer.dir, 'tasks', 'feat-x.md');
 		assert.equal(parseRecord(readFileSync(path, 'utf8'), path, 'feat-x').sections.length, 1);
@@ -195,7 +198,7 @@ test('a home with a newer number is read and written, keeps its number, and says
 	const header = { ...record.header, status: 'active' as const, 'superseded-by': undefined };
 	commitHome(home, { write: [{ path: recordPath(layer, 'known'), text: renderMemoryRecord({ header, body: '' }) }] }, 'a record');
 	const newer = HOME_FORMAT + 1;
-	writeFileSync(recordPath(layer, 'newer'), renderMemoryRecord({ header, body: '' }).replace('type: fact', 'type: fact\nmachine: one'));
+	writeFileSync(recordPath(layer, 'newer'), renderMemoryRecord({ header, body: '' }).replace('type: fact', 'type: fact\nadded-later: one'));
 	setFormat(home, newer);
 
 	const scan = scanLayer(layer);

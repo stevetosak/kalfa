@@ -106,7 +106,7 @@ test('the lint reports stale records, broken links, duplicates and unreadable fi
 	put('stage-b', { type: 'rule', summary: 'Stage files by name, never a whole folder', confirmed: '2026-10-30' });
 	writeFileSync(join(layer.dir, 'broken.md'), 'no header');
 	const settings = memorySettings.parse({});
-	const findings = lint({ scans: [{ layer, scan: scanLayer(layer) }], budgets: DEFAULT_MEMORY_BUDGETS, ageLimits: settings['age-limits'], today: '2026-10-31' });
+	const findings = lint({ scans: [{ layer, scan: scanLayer(layer) }], budgets: DEFAULT_MEMORY_BUDGETS, ageLimits: settings['age-limits'], today: '2026-10-31', here: () => true });
 	const text = findings.map((f) => `${f.id ?? ''}: ${f.problem}`).join('\n');
 	assert.match(text, /old-fact: stale: last confirmed 2026-01-01 \(303 days; a fact is checked every 90\)/);
 	assert.doesNotMatch(text, /old-decision/);

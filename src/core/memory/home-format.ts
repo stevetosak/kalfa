@@ -18,7 +18,7 @@ import { KalfaError } from '../errors.ts';
  * it; a new kind of file in the home joins that test. booster's notes are none
  * of them: kalfa never reads one, and their form is booster's to change.
  */
-export const HOME_FORMAT = 3;
+export const HOME_FORMAT = 4;
 
 export const formatPath = (home: string): string => join(home, 'format.yaml');
 

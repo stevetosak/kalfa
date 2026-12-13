@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import MiniSearch, { type Options, type SearchResult } from 'minisearch';
 import { machineCacheDir } from '../../src/core/machine-paths.ts';
 import { placeOfProject } from '../../src/core/memory/homes.ts';
+import { holdsHere } from '../../src/core/memory/on-machine.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { readUsage, type Usage, useDay } from '../../src/core/memory/usage.ts';
 import { rankHits, relevantBand } from './ranking.ts';
@@ -17,10 +18,10 @@ import { type Chunk, chunksOf, listSources, type RecordRef, type SourceFile, typ
 import { keepTerm } from './words.ts';
 
 /** Changes when the chunks or the options change, so an old cache is not read. */
-const INDEX_VERSION = 5;
+const INDEX_VERSION = 6;
 const SNIPPET_CHARS = 240;
 
-type Stored = Pick<Chunk, 'kind' | 'title' | 'ref' | 'task' | 'record' | 'closed' | 'touched'> & { snippet: string };
+type Stored = Pick<Chunk, 'kind' | 'title' | 'ref' | 'task' | 'record' | 'closed' | 'machine' | 'touched'> & { snippet: string };
 
 export interface Hit extends Stored {
 	score: number;
@@ -28,7 +29,7 @@ export interface Hit extends Stored {
 
 const OPTIONS: Options<Chunk & { snippet: string }> = {
 	fields: ['title', 'text'],
-	storeFields: ['kind', 'title', 'ref', 'task', 'record', 'closed', 'touched', 'snippet'],
+	storeFields: ['kind', 'title', 'ref', 'task', 'record', 'closed', 'machine', 'touched', 'snippet'],
 	processTerm: keepTerm,
 	searchOptions: {
 		boost: { title: 2 },
@@ -46,7 +47,7 @@ export interface SearchOptions {
 }
 
 export interface SearchIndex {
-	/** The best `limit` hits, in the order of ranking.ts. */
+	/** The best `limit` hits, in the order of ranking.ts; the records of another machine among them stand last. */
 	search(query: string, limit: number, options?: SearchOptions): Hit[];
 	/** Source files that could not be read as their kind; they are left out. */
 	problems: string[];
@@ -123,6 +124,7 @@ const toHit = (result: SearchResult): Hit => ({
 	...(result.task ? { task: result.task as string } : {}),
 	...(result.record ? { record: result.record as RecordRef } : {}),
 	...(result.closed ? { closed: true } : {}),
+	...(result.machine ? { machine: result.machine as string } : {}),
 	...(result.touched ? { touched: result.touched as string } : {}),
 });
 
@@ -141,7 +143,10 @@ export function openIndex(scope: SourceScope): SearchIndex {
 			if (!query.trim()) return [];
 			// Every match is ranked before the cut, because a hit with a lower score can rank first.
 			const kept = mini.search(query).map(toHit).filter(keep);
-			return rankHits(relevantOnly ? relevantBand(kept) : kept, useDayOf(usageByLayer(scope))).slice(0, limit);
+			const best = rankHits(relevantOnly ? relevantBand(kept) : kept, useDayOf(usageByLayer(scope))).slice(0, limit);
+			// After the cut: nearly every query matches more than it shows, so a record of another machine that ranked last of all would never be found.
+			const here = holdsHere(scope.env);
+			return [...best.filter(here), ...best.filter((hit) => !here(hit))];
 		},
 	};
 }

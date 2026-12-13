@@ -10,6 +10,7 @@ import { activeDays } from '../../src/core/active-days.ts';
 import { type ContextPart, cutEnd } from '../../src/core/context-fit.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../../src/core/events.ts';
 import { commitHome, layerChoiceOf, projectKey, scanLayer } from '../../src/core/memory/home.ts';
+import { holdsHere, recordsHere } from '../../src/core/memory/on-machine.ts';
 import { sessionContext, sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { type GateContext, type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import { ownOpenTask } from '../../src/core/own-task.ts';
@@ -17,11 +18,11 @@ import type { Project } from '../../src/core/project.ts';
 import { memoryBudgets, type Settings } from '../../src/core/settings.ts';
 import type { TaskRecord } from '../../src/core/task-record.ts';
 import { changeStore, listRecords, readRecord, tasksLayer } from '../../src/core/task-store.ts';
-import { cleanupSteps, MISSED_PER_CLOSE, type MissedCleanup, rememberFindings, upkeepHere } from './cleanup.ts';
+import { cleanupSteps, machineToName, MISSED_PER_CLOSE, type MissedCleanup, rememberFindings, upkeepHere } from './cleanup.ts';
 import { lint } from './lint.ts';
 import { rootHubOf } from '../../src/core/memory/root-hub.ts';
 import { type RootHubText, rootHubText } from './root-hubs.ts';
-import { type Hit, hitLine, openIndex, type SearchIndex } from './search.ts';
+import { type Hit, hitLine, openIndex, type SearchIndex, type SearchOptions } from './search.ts';
 import { type MemorySettings, memorySettings } from './settings.ts';
 import { appendShadow, shadowEntry } from './shadow.ts';
 import { idleTasks, lastWriteDay, missedCleanups, shortTermReport } from './short-term.ts';
@@ -46,7 +47,7 @@ export const sourceScope = (project: Project | undefined, settings: MemorySettin
 /** The lint over the layers a session in `project` sees. */
 export function lintHere(project: Project | undefined, coreSettings: Settings, settings: MemorySettings, env: NodeJS.ProcessEnv) {
 	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
-	return lint({ scans, budgets: memoryBudgets(coreSettings), ageLimits: settings['age-limits'], today: today() });
+	return lint({ scans, budgets: memoryBudgets(coreSettings), ageLimits: settings['age-limits'], today: today(), here: holdsHere(env) });
 }
 
 /** What recall searches with for a Task: its goal and its last Next step. */
@@ -78,7 +79,8 @@ const ROOT_HUB_LEAST = 400;
 /** Each layer's Root Hub, the Personal one first, cut at its limit; the Core left out these layers' index lines. */
 function rootHubsPart(context: HandlerContext): Part {
 	const limit = memoryBudgets(context.settings).rootHubChars;
-	const layers = sessionLayers(context.env, context.project).map((layer) => ({ layer, records: scanLayer(layer).records }));
+	const here = holdsHere(context.env);
+	const layers = sessionLayers(context.env, context.project).map((layer) => ({ layer, records: recordsHere(scanLayer(layer).records, here) }));
 	const hubsWithin = (max: number) => layers.flatMap(({ layer, records }) => rootHubText(layer, records, max) ?? []);
 	const textOf = (shown: readonly RootHubText[]) => shown.map((h) => h.text).join('\n\n');
 	const hubs = hubsWithin(limit);
@@ -160,9 +162,10 @@ export const SEARCHABLE_PROMPT = `"prompt"[[:space:]]*:[[:space:]]*"${GAP}*${FIR
 
 /** The Root Hubs the session start loaded, as `<layer label> <id>`; a hit on one adds nothing. */
 function rootHubKeys(project: Project | undefined, env: NodeJS.ProcessEnv): Set<string> {
+	const here = holdsHere(env);
 	return new Set(
 		sessionLayers(env, project).flatMap((layer) => {
-			const hub = rootHubOf(scanLayer(layer).records);
+			const hub = rootHubOf(recordsHere(scanLayer(layer).records, here));
 			return hub ? [`${layer.label} ${hub.id}`] : [];
 		}),
 	);
@@ -170,7 +173,7 @@ function rootHubKeys(project: Project | undefined, env: NodeJS.ProcessEnv): Set<
 
 const searchNotice = (problems: readonly string[]) => (problems.length ? `kalfa: memory search left out: ${problems.join('; ')}` : undefined);
 
-/** One prompt's search: its words, the branch's Task, what the session already holds, and the index, opened once on first use. */
+/** One prompt's search: its words, the branch's Task, what the session already holds, and the index, opened once on first use. A record of another machine is no hit of it: only `kalfa memory search` finds one. */
 interface PromptScope {
 	prompt: string;
 	words: string;
@@ -178,19 +181,23 @@ interface PromptScope {
 	/** The Task's own record and the Root Hubs the session start loaded. */
 	held: (hit: Hit) => boolean;
 	index: () => SearchIndex;
+	search: (query: string, limit: number, options?: SearchOptions) => Hit[];
 }
 
 function promptScope(prompt: string, context: HandlerContext, settings: MemorySettings): PromptScope {
 	const task = context.project && ownOpenTask(context.project.root, context.env);
+	const here = holdsHere(context.env);
 	let hubs: Set<string> | undefined;
-	let index: SearchIndex | undefined;
+	let opened: SearchIndex | undefined;
+	const index = () => (opened ??= openIndex(sourceScope(context.project, settings, context.env)));
 	return {
 		prompt,
 		words: promptWords(prompt),
 		task,
 		held: (hit) =>
 			(task !== undefined && hit.task === task.id) || (hit.record !== undefined && (hubs ??= rootHubKeys(context.project, context.env)).has(`${hit.record.layer} ${hit.record.id}`)),
-		index: () => (index ??= openIndex(sourceScope(context.project, settings, context.env))),
+		index,
+		search: (query, limit, { keep = () => true, ...options } = {}) => index().search(query, limit, { ...options, keep: (hit) => here(hit) && keep(hit) }),
 	};
 }
 
@@ -219,10 +226,9 @@ function recallContext(lead: string, hits: readonly Hit[]): Required<Pick<Handle
 function firstPromptRecall(scope: PromptScope, settings: MemorySettings): Recall {
 	const { words, task } = scope;
 	if (scope.prompt.trim().startsWith('/') || (!words && !task)) return { result: { wake: { event: 'prompt.submit' } }, injected: [] };
-	const index = scope.index();
 	const query = [words, ...(task ? [taskQuery(task)] : [])].filter(Boolean).join('\n');
-	const hits = index.search(query, settings['recall-hits'], { keep: (hit) => !scope.held(hit), relevantOnly: true });
-	const problems = searchNotice(index.problems);
+	const hits = scope.search(query, settings['recall-hits'], { keep: (hit) => !scope.held(hit), relevantOnly: true });
+	const problems = searchNotice(scope.index().problems);
 	if (!hits.length) return { result: problems ? { notice: problems } : {}, injected: [] };
 	return {
 		result: {
@@ -236,7 +242,7 @@ function firstPromptRecall(scope: PromptScope, settings: MemorySettings): Recall
 /** Recall on each prompt, when the setting turns it on: the prompt alone. */
 function promptRecall(scope: PromptScope, settings: MemorySettings): Recall {
 	if (!scope.words) return NO_RECALL;
-	const hits = scope.index().search(scope.words, settings['recall-hits']);
+	const hits = scope.search(scope.words, settings['recall-hits']);
 	if (!hits.length) return NO_RECALL;
 	return { result: recallContext('Recall for this prompt (kalfa memory search; read a hit before you rely on it):', hits), injected: hits };
 }
@@ -250,7 +256,7 @@ function writeShadow(scope: PromptScope, recall: Recall, first: boolean, session
 	if (!scope.words && !recall.injected.length) return undefined;
 	try {
 		const at = new Date();
-		const hits = scope.words ? scope.index().search(scope.words, Number.POSITIVE_INFINITY) : [];
+		const hits = scope.words ? scope.search(scope.words, Number.POSITIVE_INFINITY) : [];
 		const project = context.project && projectKey(context.project.root);
 		const entry = shadowEntry({ at, session, project, task: scope.task?.id, first, prompt: scope.prompt, words: wordCount(scope.prompt), hits, held: scope.held, injected: recall.injected });
 		appendShadow(context.env, at, entry);
@@ -292,7 +298,7 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
 		...windowNotice(project, settingsOf(context)['window-days'], context.env),
 	].join('\n');
-	return { context: cleanupSteps({ id: record.id, key: layer.label, agent: hostedLayer?.agent }, findings, upkeep, missed), notice };
+	return { context: cleanupSteps({ id: record.id, key: layer.label, agent: hostedLayer?.agent, machine: machineToName(project, context.env) }, findings, upkeep, missed), notice };
 }
 
 /** Copies a closed Task Record that the checkout still has itself into the project's layer, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. A record in the Memory home needs no copy. */

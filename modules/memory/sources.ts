@@ -47,6 +47,8 @@ export interface Chunk {
 	record?: RecordRef;
 	/** A Memory record or a deferred item that is closed (it no longer holds), or an archived Task Record: it ranks with the archive. */
 	closed?: boolean;
+	/** The one machine a Memory record holds on. */
+	machine?: string;
 	/** The day (`YYYY-MM-DD`) a Memory record was last confirmed, or a Task Record last written; its use day starts here. */
 	touched?: string;
 }
@@ -198,8 +200,9 @@ function memoryChunks(file: SourceFile, text: string): Chunk[] {
 	const id = basename(file.path, '.md');
 	const record = parseMemoryRecord(text, file.path, id);
 	if (record.header.status === 'superseded') return [];
-	const { status } = record.header;
-	const mark = status === 'proposed' || status === 'closed' ? ` (${status})` : '';
+	const { status, machine } = record.header;
+	const marks = [...(status === 'proposed' || status === 'closed' ? [status] : []), ...(machine ? [`on ${machine}`] : [])];
+	const mark = marks.length ? ` (${marks.join(', ')})` : '';
 	return [
 		{
 			id: `${file.path}#0`,
@@ -209,6 +212,7 @@ function memoryChunks(file: SourceFile, text: string): Chunk[] {
 			ref: `kalfa memory show ${id} (${file.label})`,
 			record: { id, layer: file.label },
 			closed: status === 'closed',
+			...(machine ? { machine } : {}),
 			touched: record.header.confirmed,
 		},
 	];

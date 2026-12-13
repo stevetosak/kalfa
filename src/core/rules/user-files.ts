@@ -9,7 +9,9 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { dirname, join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
+import { machineName } from '../machine-name.ts';
 import { commonPersonalLayer } from '../memory/homes.ts';
+import { holdsHere } from '../memory/on-machine.ts';
 import { type PlannedRules, planRuleFiles } from './files.ts';
 import { scanPack } from './pack.ts';
 
@@ -114,9 +116,11 @@ export interface RulesHarness {
 	capabilities: ReadonlySet<Capability>;
 }
 
-/** The Personal layer's Instruction files for one harness, from the pack as it is now; problems are the pack files left out. */
+/** The Personal layer's Instruction files for one harness, from the rules of the pack that hold on this machine; problems are the pack files left out. */
 export function planUserRules(env: NodeJS.ProcessEnv, harness: Omit<RulesHarness, 'name'>): PlannedRules & { problems: string[] } {
 	const layer = commonPersonalLayer(env);
 	const { rules, problems } = scanPack(layer);
-	return { ...planRuleFiles(layer, rules, harness.layout, harness.capabilities), problems };
+	// Settings that cannot be read name no machine: the files then stay as they are, instead of losing this machine's rules.
+	if (rules.some((rule) => rule.machine !== undefined)) machineName(env);
+	return { ...planRuleFiles(layer, rules.filter(holdsHere(env)), harness.layout, harness.capabilities), problems };
 }

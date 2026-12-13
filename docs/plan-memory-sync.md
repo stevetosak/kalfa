@@ -190,7 +190,7 @@ build before stay for an hour, for a process that started with it.
 
 **Done when:** a record, Hub or rule can carry `machine:`; the session start names the machine and loads no rule and recalls no record of another one; search shows them last, with the name; the active personal records and rules that hold on one machine only carry the field; local checks pass.
 
-- [ ] The field in the record and Rule pack formats, the session start, recall and search.
+- [x] The field in the record and Rule pack formats, the session start, recall and search. `src/core/memory/on-machine.ts` decides what holds here, and each reader asks it before it makes a view. `--machine <name>` and `--all-machines` set and clear the field: on `add` and `supersede` of a record, on `add` and `change` of a rule, and on `kalfa memory label`, which changes the field of a record in place. A machine without a name loads what names none, and while the settings cannot be read the files of the Personal layer stay as they are. `test/one-machine.test.ts` runs each reader on two machine names.
 - [ ] Label the existing personal records and rules.
 
 ## 9. A second platform: macOS
