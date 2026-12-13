@@ -52,9 +52,9 @@ repository, eight of them on 2026-12-12. So this part is installed before part
 
 **Done when:** in the installed booster, an Agent with no main session gets one when the Operator opens it, and only then; a main session that ended by itself starts again; a restart of the core brings back exactly the main sessions that were live, also one that had no turn yet; one the Operator closed stays closed until they open it again; booster's checks pass.
 
-- [ ] **booster: an opened Agent starts its main session.** A click on the head of an Agent with no main session in the Agents tree, or its row in Switch Project, starts one in the main checkout of its store and shows it; the head of such an Agent says that none runs.
-- [ ] **booster: the keeper keeps only what was opened.** It starts no main session for an Agent that has had none. A main session with no turn yet has no transcript to resume, so after a core restart it starts as a new one. The README and `docs/design.md` say how main sessions live now, and that an Agent has one Project. It is merged together with the step above or after it, never before, since without that step an Agent would have no way to a main session.
-- [ ] **Operator: booster is installed and its core restarted**, at a moment when no worker is in a turn. Check: `booster list -json` lists the same main sessions as before, and the core's log shows no start for another Agent.
+- [x] **booster: an opened Agent starts its main session.** A click on the head of an Agent with no main session in the Agents tree, or its row in Switch Project, starts one in the main checkout of its store and shows it; the head of such an Agent says that none runs.
+- [x] **booster: the keeper keeps only what was opened.** It starts no main session for an Agent that has had none. A main session with no turn yet has no transcript to resume, so after a core restart it starts as a new one. The README and `docs/design.md` say how main sessions live now, and that an Agent has one Project. It is merged together with the step above or after it, never before, since without that step an Agent would have no way to a main session.
+- [x] **Operator: booster is installed and its core restarted**, at a moment when no worker is in a turn. Check: `booster list -json` lists the same main sessions as before, and the core's log shows no start for another Agent. Done on 2026-12-13 with booster PR #53, and both checks held.
 
 ## 2. Results wait for the Operator's prompt
 
@@ -83,8 +83,8 @@ side comes first, since kalfa calls it.
 
 **Done when:** a worker that closes its Task while the Operator looks at another Agent, or has no window open, leaves a desktop notice that names the Task and whether its Done when holds; the notice outlives the worker's session; the Agent carries a mark; both go once the Operator has opened the session that the result waits for; proven live with the installed booster.
 
-- [ ] **booster: a notice for a waiting result, and the mark.** A command takes the session a result waits for and one line of text. Today `internal/attention` keeps one notice per session and withdraws it when that session ends, so this notice belongs to the session the result waits for, or to the Agent when none lives. A click on it opens the Agent's main session. The mark stands on the Agent's head in the Agents tree.
-- [ ] **kalfa: a result that waits tells booster.** The Agent host (`src/core/agent-host.ts`) gets the call; an older booster without the command is no failure of the close.
+- [x] **booster: a notice for a waiting result, and the mark.** A command takes the session a result waits for and one line of text. Today `internal/attention` keeps one notice per session and withdraws it when that session ends, so this notice belongs to the session the result waits for, or to the Agent when none lives. A click on it opens the Agent's main session. The mark stands on the Agent's head in the Agents tree. Built as `booster result` (booster PR #54); its README says when the notice and the mark go.
+- [x] **kalfa: a result that waits tells booster.** The Agent host (`src/core/agent-host.ts`) gets the call; an older booster without the command is no failure of the close. The call stands where each result is left (`leaveFor` in `modules/requests/results.ts`), so the end of a request thread makes it too. booster takes the mark away at the next prompt, also when a result did not fit in it; that prompt's own line says then that more wait.
 - [ ] **Operator: booster is installed and its core restarted**, as in part 1.
 
 ## 4. The app practices in the Personal layer
@@ -96,9 +96,9 @@ the Memory home.
 
 **Done when:** no active record or rule of the Work store's layer holds a practice that an app still needs; a fresh session in two apps has those practices from the Personal layer, the ones for matching files once it touches such a file; a fresh session in kalfa loads none of those that hold only for some work; the Personal layer is inside its budget.
 
-- [ ] **Main session: the records move.** A practice of every app becomes a Personal record. A supersede stays in one layer, so a move is a new record with a new id, and the old one closes with a pointer to it. What holds for one app goes to that app's layer.
-- [ ] **Main session: the rules move.** A rule that holds for every repository is always loaded. One that holds only for some work (a database, a front end, a page) becomes a rule for matching files or a skill, which load only there (ADR 0003). What the store's instruction file says for every app goes the same way.
-- [ ] **Main session: the proof** in two apps and in kalfa, each from a fresh session, as the Done when line says.
+- [x] **Main session: the records move.** A practice of every app becomes a Personal record. A supersede stays in one layer, so a move is a new record with a new id, and the old one closes with a pointer to it. What holds for one app goes to that app's layer.
+- [x] **Main session: the rules move.** A rule that holds for every repository is always loaded. One that holds only for some work (a database, a front end, a page) becomes a rule for matching files or a skill, which load only there (ADR 0003). What the store's instruction file says for every app goes the same way. Became three rules for matching files, one skill for a new app, and a sentence on apps in the git flow rule.
+- [x] **Main session: the proof** in two apps and in kalfa, each from a fresh session, as the Done when line says.
 
 ## 5. The registry
 

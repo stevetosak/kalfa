@@ -131,10 +131,15 @@ would check at once and with fresh eyes, but it was rejected because it costs a
 session start per Task, also for the smallest.
 
 An Operator who sends no prompt for hours learns of a result from booster: a
-desktop notice that stays until they have seen it, and a mark on the Agent. What
-booster has today does not reach them. Its Activity feed lists a closed Task
+desktop notice that stays until they have seen it, and a mark on the Agent.
+Nothing booster had before reached them: its Activity feed lists a closed Task
 only for the Agent on the screen, and its notice of an ended turn is withdrawn
-when the session ends, so the one of a finished worker goes away with it. A
+when the session ends, so the one of a finished worker goes away with it. So
+kalfa tells booster of each result once it has left it (built 2026-12-13),
+with the Agent and the session it is kept under and one line that says what
+ended and whether its Done when holds; booster finds the receiver from the two
+by the same rule as kalfa. The result never depends on the notice: when booster
+does not run or does not know the command, the close says that no notice came. A
 message to the phone would also reach an Operator away from the machine, but it
 needs a sender and a choice of what is worth one, so it comes only if the notice
 proves too little.
@@ -323,8 +328,9 @@ the two.
 
 The amendments of 2026-12-12 on the Agent per repository, the main sessions and
 the orchestrator are built in steps by the Plan [An Agent per
-repository](../plan-agent-per-repository.md). Since 2026-12-13 a result waits for
-the Operator's next prompt, and no other session types into a main session. The
-rest is decided and not built yet: until it is, the registry holds the first
-three Agents, booster keeps each one's main session live, no notice tells of a
-waiting result, and there is no orchestrator.
+repository](../plan-agent-per-repository.md). Since 2026-12-13 booster starts a
+main session when the Operator opens its Agent and keeps only those live, a
+result waits for the Operator's next prompt while booster tells them of it, no
+other session types into a main session, and the practices of the apps are in
+the Personal layer. The rest is decided and not built yet: until it is, the
+registry holds the first three Agents, and there is no orchestrator.

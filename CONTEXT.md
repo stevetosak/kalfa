@@ -168,8 +168,8 @@ The one-line prompt that names a request thread, typed through the session host 
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Waiting result**:
-What a worker's closed Task, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none.
-_Avoid_: notification, message, wake (a handler's own request for the next event)
+What a worker's closed Task, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. The session host is told of it in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
+_Avoid_: notification (the host's notice only tells of it), message, wake (a handler's own request for the next event)
 
 **Hop**:
 One request in a chain of requests: a request that a session makes while it works on a taken thread is one hop further than that thread. The fourth request of a chain waits for the Operator's release; questions and answers inside one thread are no hops, and each request of an orchestrator is the first of its chain.
