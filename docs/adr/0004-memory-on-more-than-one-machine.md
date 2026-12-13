@@ -266,16 +266,31 @@ worktree of its own, so there is one bundle per checkout with unfinished code,
 and the end of a turn renews that of its own checkout only. In a spike on
 2026-12-01 a bundle took 40 ms and 831 bytes, and a second clone without the
 branch got both the commit and the edits from it. Untracked and ignored files
-are left out, so a local `.env` stays where it is, and the bundle names them. A
-secret scan runs before each bundle and stops it, with a line, on any finding.
-The remote can keep a replaced object for a while. The Operator gave a standing
-yes for this push, because it reaches only the private remote.
+are left out, so a local `.env` stays where it is, and the bundle names the
+untracked ones. The remote can keep a replaced object for a while. The Operator
+gave a standing yes for this push, because it reaches only the private remote.
+
+A secret scan runs before each bundle and stops it, with a line, on any finding.
+It reads every line and message that the commits add, so a key that a later
+commit took away again is found too. It is a library, secretlint, with a few
+rules of kalfa's own, and not a program such as gitleaks, which found less, gave
+more false alarms and would have to be installed on every machine.
+
+Some unfinished work gives no bundle but a line with the reason. A merge or a
+rebase in the middle would arrive as plain edits that no longer say what they
+are, and a checkout on no branch has nothing the other machine could go on with.
+A file over 10 MB is left out and named, and so is one whose content git keeps
+elsewhere, with git-lfs or in a submodule. A commit that holds a file that large
+stops the bundle, because a commit goes whole or not at all.
 
 On the other machine the session start names the bundle and `kalfa pickup`
 applies it; nothing applies it by itself. `kalfa pickup` makes the Task's
 worktree as a worker's start does, so it changes no checkout that another session
 works in. It fetches `origin` when the bundle's base commits are missing, and
 refuses a branch that went on there since and a worktree with changes of its own.
+A file in the way is refused as well, also an ignored one, which git itself would
+write over. The edits arrive as edits that are not staged, so a commit there
+holds only what someone adds to it.
 A work-in-progress branch on the project's remote was rejected for the reasons
 above, and a copy of the whole checkout because it carries untracked files and
 secrets.
