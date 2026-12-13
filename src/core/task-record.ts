@@ -4,16 +4,21 @@
 // block per closed Section, each made of a `*Closed <time>*` line and
 // `**Part:** text` parts. A record from before 2026-12-12 has days only: no
 // `started-at`, `closed-at` or Closed line, and nothing fills them in later.
+// Since 2026-12-13 the Closed line also says where the Section was made (ADR
+// 0004): `*Closed <time> on <machine> at <commit>, <n> commits not pushed*`,
+// with no commit for a checkout that had none yet.
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
-import { hostSessionSchema } from './host-session.ts';
+import { hostSessionSchema, sessionWords } from './host-session.ts';
+import { isProjectKey } from './memory/home.ts';
 import { recordId } from './memory/record.ts';
 import { cutText } from './cut-text.ts';
 import { oneLine } from './one-line.ts';
 import { stateDir, statePath } from './private-dir.ts';
+import { MACHINE_NAME } from './settings.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
 
 /** The part that marks the findings for Long-term memory, one bullet each (ADR 0003). */
@@ -31,8 +36,9 @@ const PART_LINE = /^\*\*([^*:]+):\*\*[ \t]*(.*)$/;
 const MODULE_PART = /^([a-z][a-z0-9-]*)\.([a-z][a-z0-9-]*)$/;
 const SECTION_HEADING = '## Section: ';
 const CLOSE_HEADING = '## Close';
-/** The line under a Section heading that tells when the Section closed. */
+/** The line under a Section heading that tells when and where the Section closed, and its text. */
 const CLOSED_LINE = /^\s*\*Closed ([^*\n]*)\*[ \t]*(?:\n|$)/;
+const CLOSED_TEXT = /^(\S+)(?: on (\S+))?(?: at ([0-9a-f]{40,64}), (\d+) commits? not pushed)?$/;
 /** An exact time: ISO 8601 in UTC, as `Date.toISOString()` writes it. */
 const exactTime = z.iso.datetime();
 
@@ -43,7 +49,9 @@ const exactTime = z.iso.datetime();
 const workPartSchema = z.union([
 	z.strictObject({
 		task: z.string().min(1),
-		/** The main checkout that holds the Task's record, when it is not the one of the orchestrator's. */
+		/** The project key of the repository that holds the Task's record, when that is not in the checkout of the orchestrator's own. */
+		project: z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo').optional(),
+		/** The same as the folder of its main checkout, in a part from before 2026-12-13; only its own machine can follow it. */
 		repo: z.string().min(1).optional(),
 	}),
 	z.strictObject({ thread: recordId }),
@@ -88,9 +96,19 @@ export const taskRecordFormat: VersionedFormat<TaskHeader> = { name: 'Task Recor
 /** Parts by name, in the order they were written. */
 export type Parts = Map<string, string>;
 
-export interface Section {
+/** Where a Section was made, so another machine sees whether it has the code. */
+export interface SectionOrigin {
+	/** The machine it closed on. */
+	machine?: string;
+	/** The commit that was checked out; none in a checkout without a commit. */
+	commit?: string;
+	/** How many commits up to that one no remote branch had, so only that machine has them. */
+	unpushed?: number;
+}
+
+export interface Section extends SectionOrigin {
 	title: string;
-	/** When it closed, ISO 8601 in UTC; absent in a Section from before the times were kept. */
+	/** When it closed, ISO 8601 in UTC; absent, with the origin, in a Section from before the times were kept. */
 	closedAt?: string;
 	parts: Parts;
 }
@@ -194,16 +212,32 @@ function renderParts(parts: Parts): string {
 	return [...parts].map(([name, body]) => `**${name}:** ${body}`).join('\n\n');
 }
 
-function renderSection({ title, closedAt, parts }: Section): string {
-	return [`${SECTION_HEADING}${title}`, ...(closedAt ? [`*Closed ${closedAt}*`] : []), renderParts(parts)].join('\n\n');
+/** Commits that only one machine has, in words. */
+export const notPushed = (n: number): string => `${n} ${n === 1 ? 'commit' : 'commits'} not pushed`;
+
+function closedLine({ closedAt, machine, commit, unpushed = 0 }: Section): string[] {
+	if (!closedAt) return [];
+	return [`*Closed ${closedAt}${machine ? ` on ${machine}` : ''}${commit ? ` at ${commit}, ${notPushed(unpushed)}` : ''}*`];
 }
 
-/** A Section's closing time, when its block starts with one, and the parts below it. */
+function renderSection(section: Section): string {
+	return [`${SECTION_HEADING}${section.title}`, ...closedLine(section), renderParts(section.parts)].join('\n\n');
+}
+
+/** What the Closed line of a Section says. */
+function parseClosed(text: string, where: string): Omit<Section, 'title' | 'parts'> {
+	const [, closedAt, machine, commit, unpushed] = CLOSED_TEXT.exec(text) ?? [];
+	if (!exactTime.safeParse(closedAt).success || (machine && !MACHINE_NAME.test(machine))) {
+		throw new KalfaError(`${where}: '${text}' is not a time in UTC such as 2026-12-12T08:14:03.000Z, with the machine, the commit and the commits not pushed or without them`);
+	}
+	return { closedAt, ...(machine && { machine }), ...(commit && { commit, unpushed: Number(unpushed) }) };
+}
+
+/** A Section's closing time and origin, when its block starts with them, and the parts below. */
 function parseSection(title: string, body: string, isEnabled: (module: string) => boolean, path: string): Section {
-	const closedAt = CLOSED_LINE.exec(body)?.[1];
-	if (closedAt === undefined) return { title, parts: parseParts(body, isEnabled, path) };
-	if (!exactTime.safeParse(closedAt).success) throw new KalfaError(`${path}: Section "${title}": '${closedAt}' is not a time in UTC such as 2026-12-12T08:14:03.000Z`);
-	return { title, closedAt, parts: parseParts(body.replace(CLOSED_LINE, ''), isEnabled, path) };
+	const closed = CLOSED_LINE.exec(body)?.[1];
+	if (closed === undefined) return { title, parts: parseParts(body, isEnabled, path) };
+	return { title, ...parseClosed(closed, `${path}: Section "${title}"`), parts: parseParts(body.replace(CLOSED_LINE, ''), isEnabled, path) };
 }
 
 export function renderRecord(record: Omit<TaskRecord, 'id' | 'path'>): string {
@@ -318,18 +352,18 @@ export function briefView(record: TaskRecord): string {
 const cutPart = (text: string, max: number): string => (text.length > max ? `${cutText(text, max - 2)} …` : text);
 
 /**
- * The short view a fresh session reads to go on with the Task. `parts` are the lines on an orchestrator's parts: `handoffOf` (src/modules/parts.ts) reads them and is what a command or a handler calls.
+ * The short view a fresh session reads to go on with the Task. `more` is what the record alone does not say, the state of an orchestrator's parts and a last Section of another machine: `handoffOf` (src/modules/parts.ts) reads them and is what a command or a handler calls.
  * With `max`, each text of the record has at most that many characters.
  */
-export function handoffView(record: TaskRecord, parts: readonly string[] = [], max = Number.POSITIVE_INFINITY): string {
+export function handoffView(record: TaskRecord, more: readonly string[] = [], max = Number.POSITIVE_INFINITY): string {
 	const { header, sections } = record;
 	const cut = (text: string) => cutPart(text, max);
 	const last = sections.at(-1);
 	const lines = [`Task ${record.id}: ${cut(header.goal)} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
 	if (header['done-when']) lines.push(`Done when: ${cut(header['done-when'])}`);
 	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa request show ${header.thread}); the Task's close reports there`);
-	if (header.starter) lines.push(`Started by ${header.starter.host} session ${header.starter.id}; the Task's close reports there`);
-	lines.push(`Record: ${record.path}`, ...parts);
+	if (header.starter) lines.push(`Started by ${sessionWords(header.starter)}; the Task's close reports there`);
+	lines.push(`Record: ${record.path}`, ...more);
 	if (sections.length) lines.push(`Sections closed: ${cut(sections.map((s) => s.title).join('; '))}`);
 	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, cut(last.parts.get('Found')!));
 	const remember = sections.flatMap((s) => (s.parts.get(REMEMBER_PART) ? [s.parts.get(REMEMBER_PART)!] : []));

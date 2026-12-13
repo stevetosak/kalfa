@@ -63,7 +63,7 @@ test('start, close Sections, close: the whole Task in one record', async () => {
 	assert.deepEqual(io.stdout, [`Task feat-monitoring closed: ${path}`, 'docs closes']);
 	const text = readFileSync(path, 'utf8');
 	assert.match(text, /done-when: it works\nstatus: closed\n/);
-	assert.match(text, /## Section: platforms proven\n\n\*Closed .*Z\*\n\n\*\*Done:\*\* proved\.\n\n\*\*docs\.pages:\*\* runbook/);
+	assert.match(text, /## Section: platforms proven\n\n\*Closed .*Z on \S+\*\n\n\*\*Done:\*\* proved\.\n\n\*\*docs\.pages:\*\* runbook/);
 	assert.match(text, /## Close\n\n\*\*Done:\*\* all done\.\n\n\*\*Done when:\*\* holds — the test reads it back\.\n$/);
 
 	await assert.rejects(section.run(['close', 'late'], captureIo(root, inHarness, '**Done:** x\n')), /Task 'feat-monitoring' is closed/);

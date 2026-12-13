@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
 import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
+import type { HostSession } from '../src/core/host-session.ts';
 import { commitHome, homeProblems, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat } from '../src/core/memory/home-format.ts';
@@ -30,13 +31,14 @@ const layerOf = (home: string) => projectLayerOfKey(home, 'example.org/team/app'
 // optional field a type error here until the sample has it.
 const time = '2026-12-13T10:00:00.000Z';
 const day = '2026-12-13';
-const session = { host: 'booster', id: 's1' } as const;
+const session: Required<HostSession> = { host: 'booster', id: 's1', machine: 'one' };
+const commit = '0123456789abcdef0123456789abcdef01234567';
 const record: Required<MemoryRecord> = {
 	id: 'old-fact',
 	header: { schema: 1, type: 'fact', status: 'superseded', summary: 'An old fact.', created: day, confirmed: day, 'superseded-by': 'new-fact', source: 'Task feat-x' } satisfies Required<MemoryRecord['header']>,
 	body: 'More on it.',
 };
-const section: Required<Section> = { title: 'One', closedAt: time, parts: new Map([...CORE_PARTS.map((part) => [part, `The ${part} part.`] as const), ['docs.pages', 'A part of a Module.']]) };
+const section: Required<Section> = { title: 'One', closedAt: time, machine: 'one', commit, unpushed: 2, parts: new Map([...CORE_PARTS.map((part) => [part, `The ${part} part.`] as const), ['docs.pages', 'A part of a Module.']]) };
 const task: Required<Omit<TaskRecord, 'path'>> = {
 	id: 'feat-x',
 	header: {
@@ -48,7 +50,7 @@ const task: Required<Omit<TaskRecord, 'path'>> = {
 		thread: 'a-request',
 		starter: session,
 		session,
-		parts: [{ task: 'feat-y', repo: '/repo' }, { thread: 'a-request' }],
+		parts: [{ task: 'feat-y', repo: '/repo' }, { task: 'feat-z', project: 'example.org/team/lib' }, { thread: 'a-request' }],
 		status: 'closed',
 		started: day,
 		'started-at': time,

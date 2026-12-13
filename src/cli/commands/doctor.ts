@@ -195,10 +195,16 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 	return ['', ...lines];
 }
 
+/** This machine's name, where it comes from, and what a change of it does to the names that are written. */
+function machineLine(env: NodeJS.ProcessEnv): string {
+	const { name, from } = machineName(env);
+	const change = 'after a change of it, the sessions and Sections written before count as those of another machine';
+	return from === 'settings' ? `this machine: ${name} (machine: in the machine settings; ${change})` : `this machine: ${name} (from the hostname; ${change}, so machine: ${name} in the machine settings keeps it)`;
+}
+
 /** This machine's name and, with a sync list, the known projects by the home their memory is in. A Shared project's doctor names no Local one. */
 function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
-	const { name, from } = machineName(env);
-	const machine = `this machine: ${name} (${from === 'settings' ? 'machine: in the machine settings' : 'from the hostname; machine: in the machine settings sets it'})`;
+	const machine = machineLine(env);
 	const homes = twoHomes(env);
 	if (!homes) return ['', machine, 'no sync list, so one Memory home and nothing is shared'];
 	const { place, key } = sessionContext(env, project);
