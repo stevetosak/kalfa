@@ -22,13 +22,16 @@
 // Standing memory: the Personal layer in every session, and the project's
 // layer inside a repository: the Loaded tier under their budgets, and a line
 // for the Stored tier (ADR 0002), fitted under the Adapter's cap on one hook's
-// context (amendment 2026-11-12). A layer with a Root Hub loads no index
+// context (amendment 2026-11-12). Past the cap the parts of the report give way
+// in one order with those of the Modules (core/context-fit.ts): each list here
+// says how it gets shorter. A layer with a Root Hub loads no index
 // lines: the memory Module loads the Root Hub, and the report keeps room for
 // it (ADR 0003).
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
+import { type ContextPart, cutEnd, cutList } from '../core/context-fit.ts';
 import { delegatesWork } from '../core/delegation.ts';
 import { homeProblems, type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
 import { placeOfProject, readsProjectAt } from '../core/memory/homes.ts';
@@ -51,13 +54,15 @@ import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
-import { briefView, compactFocus, LISTED_MAX, listRecords, nextLine, readRecord, taskInShort, type TaskRecord } from '../core/task-record.ts';
+import { briefView, compactFocus, LISTED_MAX, listRecords, readRecord, taskInShort, type TaskRecord } from '../core/task-record.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
-import { handoffOf } from './parts.ts';
+import { handoffPart } from './parts.ts';
 
 /** One part of the session report: what the agent reads, and a short summary the Operator sees. */
 interface ReportPart {
 	context?: string;
+	/** What of `context` can give way to the harness's cap. */
+	gives?: ContextPart[];
 	summary?: string;
 	notice?: string;
 	wake?: HandlerResult['wake'];
@@ -65,13 +70,21 @@ interface ReportPart {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** A list that gives way to the harness's cap: its long lines first, then its last lines. */
+const givingList = (kind: ContextPart['kind'], text: string, what: string, show: string): ContextPart => ({ kind, text, what, show, shorten: (room) => cutList(text, room, show) });
+
+/** A text that gives way from its end. */
+const givingEnd = (kind: ContextPart['kind'], text: string, what: string, show: string): ContextPart => ({ kind, text, what, show, shorten: (room) => cutEnd(text, room, show) });
+
 function planReport(project: Project): ReportPart {
 	const globs = project.file?.plans ?? [];
 	if (!globs.length) return {};
 	const { plans, problems } = findPlans(project.root, globs);
 	const open = plans.filter(isOpenPlan);
+	const context = open.length ? ['Open Plans in this repository (kalfa plan list):', ...open.map(planSummary)].join('\n') : undefined;
 	return {
-		context: open.length ? ['Open Plans in this repository (kalfa plan list):', ...open.map(planSummary)].join('\n') : undefined,
+		context,
+		gives: context ? [givingList('plans', context, 'the open Plans', 'kalfa plan list')] : [],
 		summary: open.length ? plural(open.length, 'open Plan') : undefined,
 		notice: problems.length ? `kalfa: Plans: ${problems.join('; ')}` : undefined,
 	};
@@ -91,7 +104,10 @@ const OTHER_TASKS_SHOWN = 3;
 /** After these the session goes on with the work it had, so the Handoff loads at once. */
 const RELOAD_SOURCES: ReadonlySet<SessionStartSource> = new Set(['compact', 'fork']);
 
-const handoffContext = (record: TaskRecord, repo: string, env: NodeJS.ProcessEnv) => `Continue the Task from its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffOf(record, repo, env)}`;
+function handoffContext(record: TaskRecord, repo: string, env: NodeJS.ProcessEnv): { context: string; gives: ContextPart[] } {
+	const handoff = handoffPart(record, repo, env);
+	return { context: `Continue the Task from its record (${handoff.show}):\n\n${handoff.text}`, gives: [handoff] };
+}
 
 /** The lines of work that a continue word in a session with no line of its own lists. */
 const LINES_SHOWN = 5;
@@ -182,21 +198,18 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 
 	const id = ownTaskId(project.root, env);
 	const own = open.find((r) => r.id === id);
-	if (own && RELOAD_SOURCES.has(event.source)) return { context: handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again` };
+	if (own && RELOAD_SOURCES.has(event.source)) return { ...handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again` };
 
 	// The session's own Task, and of the others only the most recently written.
 	const others = open.filter((r) => r !== own).sort((a, b) => statSync(b.path).mtimeMs - statSync(a.path).mtimeMs);
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
-	const lines = [
-		...(own ? [ownTaskLines(own)] : []),
-		...shown.map(otherTaskLines),
-		...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : []),
-	];
+	const otherLines = [...shown.map(otherTaskLines), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
+	const lines = [...(own ? [ownTaskLines(own)] : []), ...(otherLines ? [otherLines] : [])];
 	const hint = 'Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.';
 	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
-	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), summary };
+	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa task list')] : [], summary };
 }
 
 /**
@@ -212,11 +225,13 @@ function recapReport(project: Project, settings: Settings, event: Extract<CoreEv
 	const days = since ? idleDays(since, now) : 0;
 	const record = recapTask(project.root);
 	if (days < recapAfterDays(settings) || !record) return undefined;
+	const recap = recapView(project.root, project.file?.plans ?? [], { now });
 	return {
 		context: [
 			`The Operator comes back to this repository after ${plural(days, 'day')} without activity. Before other work, tell the Operator in a few sentences where the work stood, why (the Decisions) and the next step, as /where-was-i does; read the last Checkpoint when the record does not tell enough. The Recap (kalfa recap):`,
-			recapView(project.root, project.file?.plans ?? [], { now }),
+			recap,
 		].join('\n\n'),
+		gives: [givingEnd('recap', recap, 'the Recap', 'kalfa recap')],
 		summary: `Recap after ${plural(days, 'day')} away`,
 		notice: `kalfa: ${plural(days, 'day')} since the last activity here.\n${briefView(record)}\n/where-was-i tells the line of thinking.`,
 	};
@@ -265,8 +280,11 @@ function memoryReport(project: Project | undefined, settings: Settings, env: Nod
 	const rules = views.reduce((n, v) => n + v.rules.length, 0);
 	const lines = views.reduce((n, v) => n + v.index.length, 0);
 	const stored = views.reduce((n, v) => n + v.stored.length, 0);
+	const context = blocks.length ? [MEMORY_HEADER, ...blocks].join('\n\n') : undefined;
 	return {
-		context: blocks.length ? [MEMORY_HEADER, ...blocks].join('\n\n') : undefined,
+		context,
+		// The line that counts the Stored records is too short to give way.
+		gives: context && rules + lines ? [givingEnd('memory', context, 'the Standing memory', 'kalfa memory list')] : [],
 		summary: blocks.length ? `memory: ${rules ? `${plural(rules, 'rule')}, ` : ''}${plural(lines, 'index line')}${stored ? `, ${stored} Stored` : ''}` : undefined,
 		notice: notices.length ? notices.join('\n') : undefined,
 	};
@@ -305,7 +323,7 @@ function placeReport(project: Project | undefined, env: NodeJS.ProcessEnv): Repo
 /** The rules the harness cannot load from files, for the report. */
 function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities']): ReportPart {
 	const part = sessionRules(project, env, harness, layouts, capabilities);
-	return { context: part.context, summary: part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, notice: part.notice };
+	return { context: part.context, gives: part.context ? [givingList('rules', part.context, 'the rules', 'kalfa rule list')] : [], summary: part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, notice: part.notice };
 }
 
 /**
@@ -330,7 +348,7 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');
 	const wake = parts.find((p) => p.wake)?.wake ?? (project && lineWake(project, env, event.source));
 	if (!context && !notice && !wake) return undefined;
-	return { context: context || undefined, notice: notice || undefined, ...(wake && { wake }) };
+	return { context: context || undefined, gives: parts.flatMap((p) => p.gives ?? []), notice: notice || undefined, ...(wake && { wake }) };
 };
 
 /** A continue word often follows a Reset that cleared the question from the screen: a Next that waits for the Operator is asked again. */
@@ -340,22 +358,27 @@ const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes,
 const GO_ON_BY_WORKER = 'Go on with the work its Next names, but do no implementation here: give each repository change to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
 
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
-function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): string {
+function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): { context: string; gives: ContextPart[] } {
 	const elsewhere = samePath(repo, root) ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
 	const open = record.header.status === 'open';
-	if (open && !delegates) return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record, repo, env)}`;
-	return [
+	if (open && !delegates) {
+		const { context, gives } = handoffContext(record, repo, env);
+		return { context: `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${context}`, gives };
+	}
+	const handoff = handoffPart(record, repo, env);
+	const context = [
 		open ? `The Operator continues Task ${record.id}.${elsewhere}` : `The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
 		`${delegates ? GO_ON_BY_WORKER : 'Go on with the work its Next names; when that is new work, start its Task (kalfa task start).'} ${ASK_WHAT_WAITS}`,
-		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffOf(record, repo, env)}`,
+		`Its record (${handoff.show}):\n\n${handoff.text}`,
 	].join(' ');
+	return { context, gives: [handoff] };
 }
 
 /** A continue word with no line of work to go on with: the lines of all sessions, for the Operator to choose. */
 function linesContext(project: Project, env: NodeJS.ProcessEnv, delegates: boolean, now = new Date()): string {
 	const shown = recentLines(env, LINES_SHOWN, mayContinue(project, env)).flatMap((line) => {
 		const record = lineRecord(line);
-		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${nextLine(record) ?? 'not recorded'}`] : [];
+		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${taskInShort(record, LISTED_MAX).next ?? 'not recorded'}`] : [];
 	});
 	const byWorker = delegates ? ' Do no implementation here: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
 	// The Operator allows the transcripts as a fallback (2026-12-10); the lines come first.
@@ -383,7 +406,7 @@ const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
 	const delegates = delegatesWork({ project, settings, env });
 	if (!record) return { context: linesContext(project, env, delegates) };
-	return { context: continueContext(record, repo, project.root, delegates, env), notice: `kalfa: Handoff of Task ${record.id} loaded` };
+	return { ...continueContext(record, repo, project.root, delegates, env), notice: `kalfa: Handoff of Task ${record.id} loaded` };
 };
 
 /** What the summary must keep for the session's own Task. A subagent's compaction is its own. */

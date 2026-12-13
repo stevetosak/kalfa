@@ -146,5 +146,11 @@ export function openIndex(scope: SourceScope): SearchIndex {
 	};
 }
 
+/** The most characters of a hit's title in recall, and how many of them are its end: a Task's title is its goal, which can be a page long, and then the Section. */
+const TITLE_MAX = 400;
+const TITLE_END = 100;
+
+const shortTitle = (title: string): string => (title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - TITLE_END)} … ${title.slice(-TITLE_END).replace(/^\S*\s+/, '')}` : title);
+
 /** One line per hit, the way recall injects it. */
-export const hitLine = (hit: Hit): string => `- [${hit.kind}] ${hit.title} — ${hit.ref}`;
+export const hitLine = (hit: Hit): string => `- [${hit.kind}] ${shortTitle(hit.title)} — ${hit.ref}`;

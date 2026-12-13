@@ -2,9 +2,11 @@
 // one Core event, in that order, and merges their results. It owns the wakes
 // (core/wake.ts): it takes the session's wake for the event before the
 // handlers run, gives each Module its own data, and writes the wakes the
-// handlers ask for. Background context comes last, into the room the others
-// leave of the harness's cap, and not with an event that a handler blocks or
-// stops, since no turn reads it then.
+// handlers ask for. Their context is fitted under the harness's cap
+// (context-fit.ts). Background context comes last, into the room the others
+// leave of it, and not with an event that a handler blocks or stops, since no
+// turn reads it then.
+import { fitContext, type ModuleContext } from './context-fit.ts';
 import type { Background, CoreEvent, DispatchResult, HandlerResult } from './events.ts';
 import { BLOCKING_EVENTS, contextText, STOPPING_EVENTS } from './events.ts';
 import { CORE_MODULE, type HandlerContext, handlesEvent, type ModuleDefinition } from './modules.ts';
@@ -32,6 +34,7 @@ export function activeModules(
 
 export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, ModuleDefinition>, context: HandlerContext): Promise<DispatchResult> {
 	const result: DispatchResult = { context: [], block: [], quiet: true, stop: [], notice: [], given: [] };
+	const contexts: ModuleContext[] = [];
 	const backgrounds: ModuleBackground[] = [];
 	const { modules, unknown } = activeModules(registry, context);
 	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa doctor\``);
@@ -45,7 +48,7 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 		try {
 			const wake = wakes?.[module.name];
 			const out = await handler(event, wake ? { ...context, wake } : context);
-			if (out?.context) result.context.push(out.context);
+			if (out?.context) contexts.push({ module: module.name, context: out.context, gives: out.gives });
 			if (out?.notice) result.notice.push(out.notice);
 			if (out?.block && BLOCKING_EVENTS.has(event.name)) {
 				result.block.push(out.block);
@@ -63,6 +66,9 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 		}
 	}
 	if (!result.block.length) result.quiet = false;
+	const { texts, cut } = fitContext(contexts, context.contextCap);
+	result.context = texts;
+	if (cut) result.cut = cut;
 	const reads = !result.block.length && !result.stop.length;
 	for (const background of reads ? backgrounds : []) addBackground(result, event, background, context.contextCap);
 	return result;

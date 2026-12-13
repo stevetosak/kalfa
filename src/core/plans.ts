@@ -22,6 +22,7 @@ import { globSync } from 'tinyglobby';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
+import { oneLine } from './one-line.ts';
 import { PRIVATE_DIR } from './private-dir.ts';
 
 export const PLAN_STATUSES = ['proposed', 'active', 'done', 'abandoned'] as const;
@@ -237,6 +238,9 @@ export function findPlans(root: string, globs: readonly string[]): FoundPlans {
 	return { plans, problems };
 }
 
+/** The most characters of a step in a line that points at it. */
+export const STEP_MAX = 120;
+
 /** One line per open Plan: title, state, progress, path, and the next open step. */
 export function planSummary(plan: Plan): string {
 	const { done, total } = progressOf(plan.steps);
@@ -244,9 +248,7 @@ export function planSummary(plan: Plan): string {
 	const lines = [`- ${plan.title} (${plan.status}, ${done} of ${total} steps done; ${plan.path})`];
 	if (next) {
 		const [sub] = openAnywhere(next.subItems);
-		lines.push(`  Next: ${clip(next.label)}${sub ? ` → ${clip(sub.label)}` : ''}`);
+		lines.push(`  Next: ${oneLine(next.label, STEP_MAX)}${sub ? ` → ${oneLine(sub.label, STEP_MAX)}` : ''}`);
 	}
 	return lines.join('\n');
 }
-
-const clip = (text: string, max = 120) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);

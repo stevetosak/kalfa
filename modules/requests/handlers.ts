@@ -16,6 +16,7 @@ import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-h
 import { readRegistries, type Role } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { type ContextPart, cutList } from '../../src/core/context-fit.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
@@ -61,11 +62,15 @@ export const orchestratorSessionLine = (agent: string): string =>
 /** The lead of the list in a session host with Agents: the list is for the Operator's view, since each thread has its own session. */
 const HOSTED_LEAD = 'Each has its own request session, which booster nudges; work one here only when the Operator asks.';
 
+/** A list of threads as the part that gives way to the harness's cap. */
+const threadsPart = (text: string): ContextPart => ({ kind: 'threads', text, what: 'the request threads', show: 'kalfa request list', shorten: (room) => cutList(text, room, 'kalfa request list') });
+
 /** A request session: its line and the live threads it is on, so a session cleared or compacted still knows its thread. */
 function requestSessionStart(name: string, threads: readonly Thread[], context: HandlerContext): HandlerResult {
 	const own = threads.filter((t) => isLive(t) && isOn(t, hostSessionOf(context.env)));
 	if (!own.length) return { context: requestSessionLine(name) };
-	return { context: [requestSessionLine(name), 'The threads of this session (kalfa request show <id> reads one):', ...own.map(threadLine)].join('\n') };
+	const list = ['The threads of this session (kalfa request show <id> reads one):', ...own.map(threadLine)].join('\n');
+	return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
 }
 
 export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
@@ -99,7 +104,7 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const left = scan.problems.length ? `kalfa: request threads left out: ${scan.problems.join('; ')}` : undefined;
 	if (!total) return lead.length || left ? { ...(lead.length && { context: lead.join('\n') }), ...(left && { notice: left }) } : undefined;
 	let shown = 0;
-	const lines = [...lead, `Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
+	const lines = [`Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
 	for (const [title, list] of parts) {
 		if (!list.length) continue;
 		lines.push(`${title}:`);
@@ -107,7 +112,8 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	}
 	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa request list`);
 	const notice = [`kalfa: requests: ${groups.take.length} for Agent ${name} to take, ${total} live`, left].filter(Boolean).join('\n');
-	return { context: lines.join('\n'), notice };
+	const list = lines.join('\n');
+	return { context: [...lead, list].join('\n'), gives: [threadsPart(list)], notice };
 }
 
 /** What a Task close needs to report: the Task, its root, and the session that closes it. */
