@@ -9,27 +9,22 @@ import { dirname } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { markersIn } from '../../src/core/memory/home-conflict.ts';
 import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
-import { faultOf } from './home-files.ts';
+import { type Fault, faultsOf } from './home-files.ts';
 import { type Change, changesBetween, commitOf, contains, homeGit, readBlobs } from './home-git.ts';
 import type { Git } from './git-run.ts';
 import { mergeDir, readStop, type Stop, type StoppedFile, writeStop } from './sync-folder.ts';
 
-/** A file that cannot be used, and why. */
-export interface Fault {
-	path: string;
-	why: string;
-}
-
-/** The files among `changes` that cannot be used, whatever their content says they are. */
-export function faultsIn(git: Git, changes: readonly Change[]): Fault[] {
-	const content = readBlobs(git, changes.flatMap(({ mode, blob }) => (blob && isPlain(mode) ? blob : [])));
-	return changes.flatMap(({ path, mode, blob }) => {
-		if (!blob) return [];
-		if (!isPlain(mode)) return [{ path, why: 'it is a link or a repository, and a Memory home holds plain files only' }];
-		if (path.includes('�')) return [{ path, why: 'its name is no text' }];
-		const why = faultOf(path, content.get(blob)!);
-		return why ? [{ path, why }] : [];
-	});
+/** The files among `changes`, which led to the commit or tree `to`, that cannot be used, whatever their content says they are. */
+export function faultsIn(git: Git, to: string, changes: readonly Change[]): Fault[] {
+	const written = changes.filter(({ blob }) => blob);
+	if (!written.length) return [];
+	const no = (path: string, why: string): Fault => ({ path, why });
+	const odd = written.flatMap(({ path, mode }) => (!isPlain(mode) ? no(path, 'it is a link or a repository, and a Memory home holds plain files only') : path.includes('\uFFFD') ? no(path, 'its name is no text') : []));
+	const bad = new Set(odd.map(({ path }) => path));
+	const plain = written.filter(({ path }) => !bad.has(path));
+	const content = readBlobs(git, plain.map(({ blob }) => blob!));
+	const paths = git.run(['ls-tree', '-r', '-z', '--name-only', to]).split('\0').filter(Boolean);
+	return [...odd, ...faultsOf(paths, plain.map(({ path, blob }) => ({ path, content: content.get(blob!)! })))];
 }
 
 const isPlain = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
@@ -63,7 +58,7 @@ const STRATEGY = ['--strategy', 'recursive', '--strategy-option', 'no-renames'];
 export function mergeCommits(home: string, ours: string, theirs: string, message: string, now: Date): Merged {
 	const git = homeGit(home);
 	const ahead = contains(git, theirs, ours);
-	if (ahead && !faultsIn(git, changesBetween(git, ours, theirs)).length) return { commit: theirs };
+	if (ahead && !faultsIn(git, theirs, changesBetween(git, ours, theirs)).length) return { commit: theirs };
 	const dir = mergeDir(home);
 	clearMerge(home);
 	mkdirSync(dirname(dir), { recursive: true });
@@ -118,7 +113,7 @@ function check(there: Git, ours: string, theirs: string): { faults: Fault[]; own
 	const incoming = changesBetween(there, ours, result);
 	const changed = new Set(incoming.map(({ path }) => path));
 	const outgoing = changesBetween(there, theirs, result).filter(({ path }) => !changed.has(path));
-	return { faults: faultsIn(there, incoming), own: faultsIn(there, outgoing) };
+	return { faults: faultsIn(there, result, incoming), own: faultsIn(there, result, outgoing) };
 }
 
 /** The files of the staged result with more lines of a conflict than either side has: a text that was added before it was joined. */

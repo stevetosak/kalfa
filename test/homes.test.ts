@@ -45,6 +45,13 @@ test('a pattern of the sync list reads a project key: an owner, every project, a
 	assert.ok(shares(['github.com/o/*', '!github.com/o/client'], 'github.com/o/app'), 'an exclude shares nothing by itself');
 });
 
+test('a repository with the name of a folder of a layer is a layer of its own, not one of its owner', () => {
+	const home = memoryHome({ HOME: tempDir() });
+	const keys = ['github.com/o/skills', 'github.com/o/tasks', 'gitlab.com/o/group/app', 'local/rules'];
+	for (const key of keys) commitHome(home, { write: [{ path: recordPath(projectLayerOfKey(home, key), 'a'), text: 'x' }] }, key);
+	assert.deepEqual(allLayers(home).map(({ label }) => label), ['personal', ...keys]);
+});
+
 test('a sync list that is empty or only excludes is refused, as is a pattern that is none, with the setting named', () => {
 	for (const list of [[], ['!github.com/o/client']]) assert.match(syncListProblems(list).join(), /names at least one project to share/);
 	for (const pattern of ['', '!', 'github.com/o/', '/o/*', 'https://github.com/o/*', 'github.com/o/a b']) assert.equal(syncListProblems(['**', pattern]).length, 1, pattern);

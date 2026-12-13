@@ -95,13 +95,15 @@ export function projectLayerOfKey(home: string, key: string): Layer {
 /** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
 export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills']);
 
+/** The fewest parts of a key that starts with `first`: `local/<folder>`, or `host/owner/repo`. What stands before them is no layer, also when a repository has the name of one of these folders. */
+export const fewestKeyParts = (first: string | undefined): number => (first === 'local' ? 2 : 3);
+
 /** Every layer of the Memory home: the Personal layer, then each project's layer in key order. */
 export function allLayers(home: string): Layer[] {
 	const layers = [personalLayer(home)];
 	const walk = (dir: string, key: string[]) => {
 		const entries = readdirSync(dir, { withFileTypes: true });
-		// A project key has a host or `local`, then at least one more segment.
-		if (key.length >= 2 && entries.some((e) => (e.isFile() && e.name.endsWith('.md')) || (e.isDirectory() && LAYER_FOLDERS.has(e.name)))) {
+		if (key.length >= fewestKeyParts(key[0]) && entries.some((e) => (e.isFile() && e.name.endsWith('.md')) || (e.isDirectory() && LAYER_FOLDERS.has(e.name)))) {
 			layers.push(projectLayerOfKey(home, key.join('/')));
 			return;
 		}

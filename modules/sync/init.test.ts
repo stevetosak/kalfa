@@ -138,6 +138,8 @@ test('a secret in what would leave stops init before anything moves, and is name
 	const before = stateOf(world);
 	const look = await world.ok(world.outside, initArgs(bare));
 	assert.match(look.out, new RegExp(`The secret scan found what must not leave this machine: projects/github.com/o/${SHARED}/a-key.md in commit \\S+, line \\d+ \\(github\\)`));
+	assert.match(look.out, /kalfa sync init moves nothing before that is put right/);
+	assert.doesNotMatch(look.out, /--yes/);
 	const { code, err } = await world.kalfa(world.outside, initArgs(bare, '--yes'));
 	assert.equal(code, 1);
 	assert.match(err, /the secret scan found what must not leave this machine, so nothing was moved/);
@@ -146,6 +148,23 @@ test('a secret in what would leave stops init before anything moves, and is name
 	for (const path of Object.keys(after)) if (path.includes('.sync/')) delete after[path];
 	assert.deepEqual(after, before);
 	assert.equal(git(bare, 'for-each-ref'), '');
+});
+
+test('a file that cannot be read stops init before anything moves; a folder of a layer that kalfa does not read goes along', async () => {
+	const world = await filledOneHome();
+	const bare = bareRemote();
+	const layer = projectLayerOfKey(world.memory, `github.com/o/${SHARED}`).dir;
+	mkdirSync(join(layer, 'data', 'a-run'), { recursive: true });
+	writeFileSync(join(layer, 'data', 'a-run', 'README.md'), 'No record.\n');
+	writeFileSync(join(layer, 'broken.md'), 'no header\n');
+	const before = stateOf(world);
+	assert.match((await world.ok(world.outside, initArgs(bare))).out, /These files cannot be read: \S+\/broken\.md: a Memory record starts with/);
+	assert.deepEqual(stateOf(world), before);
+	assert.match((await world.kalfa(world.outside, initArgs(bare, '--yes'))).err, /cannot be read, so nothing was moved: \S+\/broken\.md: /);
+	assert.equal(loadSettings(world.env)['sync-list'], undefined);
+	rmSync(join(layer, 'broken.md'));
+	await world.ok(world.outside, initArgs(bare, '--yes'));
+	assert.ok(tree(bare).includes(`projects/github.com/o/${SHARED}/data/a-run/README.md`));
 });
 
 test('a listed project with a live request to one that stays stops init with the names', async () => {

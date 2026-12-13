@@ -3,7 +3,7 @@
 // made without a conflict, but that gives a file nobody can read, stops too.
 import { registryFormat } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { LAYER_FOLDERS } from '../../src/core/memory/home.ts';
+import { fewestKeyParts, LAYER_FOLDERS } from '../../src/core/memory/home.ts';
 import { parseFormat } from '../../src/core/memory/home-format.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import { parseRule } from '../../src/core/module-source.ts';
@@ -31,34 +31,58 @@ const IN_LAYER: readonly (readonly [RegExp, Parser])[] = [
 	[/^skills\/([^/]+)\/SKILL\.md$/, parseSkill],
 ];
 
-/** The path in its layer's folder of a file in a layer: what follows the project key, which has two parts or more and ends where one of the folders of a layer starts. */
-function pathInLayer(path: string): string | undefined {
-	const [top, ...rest] = path.split('/');
-	if (top === 'personal') return rest.join('/');
-	if (top !== 'projects' || rest.length < 3) return undefined;
-	const folder = rest.findIndex((part, i) => i >= 2 && i < rest.length - 1 && LAYER_FOLDERS.has(part));
-	return rest.slice(folder < 0 ? -1 : folder).join('/');
-}
-
-/** The parser for the file at `path` of a home, with the id that its name gives; none for a file that kalfa carries without reading it. */
-export function kindOf(path: string): { parse: Parser; id: string } | undefined {
-	const inLayer = pathInLayer(path);
-	for (const [name, parse] of inLayer === undefined ? IN_HOME : IN_LAYER) {
-		const match = name.exec(inLayer ?? path);
-		if (match) return { parse, id: match[1] ?? '' };
+/** The folders of `projects/` that are layers among the files of a home, as the list of layers finds them: the first one of a key that holds a record or a folder of a layer. What lies in other folders of a layer is carried along unread. */
+function layerOf(paths: Iterable<string>): (path: string) => string | undefined {
+	const layers = new Set<string>();
+	for (const path of paths) {
+		const parts = path.split('/');
+		if (parts[0] !== 'projects') continue;
+		for (let i = 1 + fewestKeyParts(parts[1]); i < parts.length; i++) if (i === parts.length - 1 ? path.endsWith('.md') : LAYER_FOLDERS.has(parts[i]!)) layers.add(parts.slice(0, i).join('/'));
 	}
-	return undefined;
-}
-
-/** Why the file at `path` cannot be used with this content; none when it can. Whatever a parser throws is a fault of the file: the live home must not get one that a read stumbles over. */
-export function faultOf(path: string, content: Buffer): string | undefined {
-	const kind = kindOf(path);
-	if (!kind) return undefined;
-	try {
-		kind.parse(content.toString('utf8'), path, kind.id);
+	return (path) => {
+		const parts = path.split('/');
+		if (parts[0] === 'personal' && parts.length > 1) return 'personal';
+		for (let i = 3; i < parts.length; i++) {
+			const dir = parts.slice(0, i).join('/');
+			if (layers.has(dir)) return dir;
+		}
 		return undefined;
-	} catch (error) {
-		const { message } = error as Error;
-		return error instanceof KalfaError ? message : `${path}: ${message.split('\n')[0]}`;
+	};
+}
+
+/** Gives the parser of a file among `paths`, all the files of a home, with the id that its name gives; none for a file that kalfa carries without reading it. */
+export function kindsIn(paths: Iterable<string>): (path: string) => { parse: Parser; id: string } | undefined {
+	const layer = layerOf(paths);
+	return (path) => {
+		const dir = layer(path);
+		const rest = dir === undefined ? path : path.slice(dir.length + 1);
+		for (const [name, parse] of dir === undefined ? IN_HOME : IN_LAYER) {
+			const match = name.exec(rest);
+			if (match) return { parse, id: match[1] ?? '' };
+		}
+		return undefined;
+	};
+}
+
+/** A file that cannot be used, and why. */
+export interface Fault {
+	path: string;
+	why: string;
+}
+
+/** Why each of `files` cannot be used, for those of the home with the files `paths` that cannot. Whatever a parser throws is a fault of the file: the live home must not get one that a read stumbles over. */
+export function faultsOf(paths: Iterable<string>, files: Iterable<{ path: string; content: Buffer }>): Fault[] {
+	const kindOf = kindsIn(paths);
+	const faults: Fault[] = [];
+	for (const { path, content } of files) {
+		const kind = kindOf(path);
+		try {
+			kind?.parse(content.toString('utf8'), path, kind.id);
+		} catch (error) {
+			const { message } = error as Error;
+			// Most of kalfa's own messages start with the path, which the fault has already.
+			faults.push({ path, why: error instanceof KalfaError ? message.replace(`${path}: `, '') : message.split('\n')[0]! });
+		}
 	}
+	return faults;
 }

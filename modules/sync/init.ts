@@ -17,6 +17,7 @@ import { loadSettings } from '../../src/core/settings.ts';
 import { editSettings } from '../../src/core/settings-edit.ts';
 import { listShares } from '../../src/core/sync-list.ts';
 import { changesBetween, commitOf, homeGit } from './home-git.ts';
+import { type Fault, faultsOf } from './home-files.ts';
 import { faultsIn, newerAt } from './merge.ts';
 import { REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { scanCommits } from './scan-commits.ts';
@@ -28,10 +29,13 @@ import { faultLines, findingLines } from './sync.ts';
 /** The files of the request threads that go along with projects; the requests Module knows them. */
 export type ThreadsOf = (homes: TwoHomes, keys: readonly string[]) => string[];
 
-/** What the first machine's import takes along, with what the secret scan says of it. */
+/** What the first machine's import takes along, with what stands in its way. */
 export interface Import {
 	share: Share;
+	/** What the secret scan says of it. */
 	findings: SecretFinding[];
+	/** The files that nobody can read, which no sync sends. */
+	faults: Fault[];
 }
 
 /** The projects that a home knows: those with a layer in it, and those of its Agents. */
@@ -61,8 +65,9 @@ export async function makeSharedHome(homes: TwoHomes, dir: string, threadsOf: Th
 	if (isEmptyShare(share)) commitHome(dir, {}, message);
 	else copyToShared(made, share, message);
 	rmSync(`${dir}.lock`, { force: true });
-	const { findings } = await scanCommits(homeGit(dir), { tips: ['HEAD'] }, scanForSecrets);
-	return { share, findings };
+	const git = homeGit(dir);
+	const { findings } = await scanCommits(git, { tips: ['HEAD'] }, scanForSecrets);
+	return { share, findings, faults: faultsIn(git, 'HEAD', changesBetween(git, undefined, 'HEAD')) };
 }
 
 /** An empty place for a home that is not in use yet; what a killed kalfa left there goes. */
@@ -87,7 +92,9 @@ function setAside({ shared }: TwoHomes): string | undefined {
 	return place;
 }
 
-export function refuseFindings(findings: readonly SecretFinding[]): void {
+/** Refuses an import that would end at its first push. */
+function refuseImport({ findings, faults }: Import): void {
+	if (faults.length) throw new KalfaError(`files of the Memory home cannot be read, so nothing was moved: ${faultLines(faults)}. Put them right first`);
 	if (findings.length) throw new KalfaError(`the secret scan found what must not leave this machine, so nothing was moved: ${findingLines(findings)}. Take it out of the file, or keep the file's project off the list`);
 }
 
@@ -100,8 +107,9 @@ export async function importHome(env: NodeJS.ProcessEnv, homes: TwoHomes, thread
 		if (headOf(homes.local)) commitHandEdits(homes.local);
 		const from = headOf(homes.local);
 		const dir = freshHomeDir(homes);
-		const { share, findings } = await makeSharedHome(homes, dir, threadsOf);
-		refuseFindings(findings);
+		const made = await makeSharedHome(homes, dir, threadsOf);
+		refuseImport(made);
+		const { share } = made;
 		const done = withHomesLock(homes, () => {
 			if (from) commitHandEdits(homes.local);
 			if (headOf(homes.local) !== from) return undefined;
@@ -119,13 +127,14 @@ export async function importHome(env: NodeJS.ProcessEnv, homes: TwoHomes, thread
 /** What is still to move on a machine that has a sync list: after an import that stopped half-way, or when the list was written by hand. */
 export async function planRest(homes: TwoHomes, threadsOf: ThreadsOf): Promise<Import> {
 	const share = planImport(homes, threadsOf);
-	const texts = newFiles(share).map((file) => ({ file, text: readFileSync(join(homes.local, file), 'utf8') }));
-	return { share, findings: await scanForSecrets(texts) };
+	const files = newFiles(share).map((path) => ({ path, content: readFileSync(join(homes.local, path)) }));
+	const paths = files.map(({ path }) => path);
+	return { share, findings: await scanForSecrets(files.map(({ path, content }) => ({ file: path, text: content.toString('utf8') }))), faults: faultsOf(paths, files) };
 }
 
 /** Moves it. */
 export async function importRest(homes: TwoHomes, threadsOf: ThreadsOf): Promise<Share> {
-	refuseFindings((await planRest(homes, threadsOf)).findings);
+	refuseImport(await planRest(homes, threadsOf));
 	return withHomesLock(homes, () => {
 		// One that stopped between the files and their commit left them so.
 		if (headOf(homes.local)) commitHandEdits(homes.local);
@@ -144,7 +153,7 @@ export async function fetchHome(homes: TwoHomes, target: SyncTarget): Promise<st
 	if (!(await new RemoteHome(dir, target, knownHostsPath(homes.shared)).fetch())) throw new KalfaError('the remote has no Shared home any more; try again');
 	const newer = newerAt(git, REMOTE_REF);
 	if (newer) throw new KalfaError(newer);
-	const faults = faultsIn(git, changesBetween(git, undefined, REMOTE_REF));
+	const faults = faultsIn(git, REMOTE_REF, changesBetween(git, undefined, REMOTE_REF));
 	if (faults.length) throw new KalfaError(`the Shared home on the remote has files that cannot be read; put them right on the machine that has it: ${faultLines(faults)}`);
 	git.run(['reset', '--quiet', '--hard', REMOTE_REF]);
 	return dir;

@@ -13,7 +13,8 @@ import { twoHomes } from '../../src/core/memory/homes.ts';
 import type { Git } from './git-run.ts';
 import { changesBetween, commitOf, commitsBeyond, contains, homeGit, moveLiveFiles } from './home-git.ts';
 import { type Deadline, timeLeft } from './limited-git.ts';
-import { clearMerge, type Fault, faultsIn, finishMerge, mergeCommits, newerAt } from './merge.ts';
+import type { Fault } from './home-files.ts';
+import { clearMerge, faultsIn, finishMerge, mergeCommits, newerAt } from './merge.ts';
 import { askWithoutLogin, type AskWithoutLogin } from './private-remote.ts';
 import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { scanCommits } from './scan-commits.ts';
@@ -316,7 +317,7 @@ class SyncRun {
 		const head = commitOf(this.git, 'HEAD')!;
 		const known = commitOf(this.git, REMOTE_REF);
 		if (known === head) return 'sent';
-		const faults = faultsIn(this.git, changesBetween(this.git, known, head));
+		const faults = faultsIn(this.git, head, changesBetween(this.git, known, head));
 		if (faults.length) throw this.ownFault(faults);
 		await this.provePrivate(target, first);
 		if (first) await this.scan(head);

@@ -25,7 +25,7 @@ import { BRANCH, RemoteHome } from './remote-home.ts';
 import { parseRemote } from './remote.ts';
 import { configuredTarget, type SyncTarget, syncTarget } from './settings.ts';
 import { knownHostsPath } from './sync-folder.ts';
-import { dropRepair, exportHome, findingLines, importBundle, OTHER_SYNC_MS, syncHome, type SyncResult } from './sync.ts';
+import { dropRepair, exportHome, faultLines, findingLines, importBundle, OTHER_SYNC_MS, syncHome, type SyncResult } from './sync.ts';
 
 export interface SyncDeps {
 	threadsOf: ThreadsOf;
@@ -196,7 +196,11 @@ function importLines(homes: TwoHomes, { layers, registry, threads }: Share, proj
 	];
 }
 
-const scanLine = ({ findings }: Import): string => (findings.length ? `The secret scan found what must not leave this machine: ${findingLines(findings)}` : 'The secret scan found nothing in it');
+/** What stands in the way of an import, or that nothing does. */
+const checkLines = ({ findings, faults }: Import): string[] => [
+	...(faults.length ? [`These files cannot be read: ${faultLines(faults)}`] : []),
+	findings.length ? `The secret scan found what must not leave this machine: ${findingLines(findings)}` : 'The secret scan found nothing in it',
+];
 
 /** What the remote says: no branch yet, the Shared home of another machine, or why it cannot be asked. */
 type RemoteState = { first: boolean; hostKey?: string } | { fault: string };
@@ -296,11 +300,15 @@ const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWith
 	if (values.yes && (missing.length || !target)) throw new KalfaError(`nothing was changed. Still missing:\n${missing.join('\n')}`);
 
 	if (!values.yes) {
-		if (list.length) {
-			if (second) io.out(secondLines(homes, project).join('\n'));
-			else io.out([started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...(await preview(homes, threadsOf, started, project))].join('\n'));
+		let stops = false;
+		if (list.length && second) io.out(secondLines(homes, project).join('\n'));
+		else if (list.length) {
+			const found = started ? await planRest(homes, threadsOf) : await makeInPassing(homes, threadsOf);
+			stops = found.findings.length + found.faults.length > 0;
+			io.out([started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...importLines(homes, found.share, project), ...checkLines(found)].join('\n'));
 		}
-		if (missing.length) io.out(['Still missing:', ...missing].join('\n'));
+		if (stops) io.out('Nothing was changed, and kalfa sync init moves nothing before that is put right or its project is off the list');
+		else if (missing.length) io.out(['Still missing:', ...missing].join('\n'));
 		else io.out(`Nothing was changed yet.${second ? '' : ' What is in the Shared home goes to every machine that syncs and stays in its history. To read it whole first, add --copy-to <folder>.'} To do it:\n  ${yesCommand(list, target!)}`);
 		return 0;
 	}
@@ -326,11 +334,6 @@ const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWith
 };
 
 /** What the first machine's import would take, from a home that is made for it and removed again. */
-async function preview(homes: TwoHomes, threadsOf: ThreadsOf, started: boolean, project: string | undefined): Promise<string[]> {
-	const found = started ? await planRest(homes, threadsOf) : await makeInPassing(homes, threadsOf);
-	return [...importLines(homes, found.share, project), scanLine(found)];
-}
-
 async function makeInPassing(homes: TwoHomes, threadsOf: ThreadsOf): Promise<Import> {
 	const dir = mkdtempSync(join(tmpdir(), 'kalfa-sync-'));
 	try {
@@ -358,7 +361,7 @@ async function copyTo(dir: string, io: Io, { list, threadsOf, project }: { list:
 	if (loadSettings(io.env)['sync-list'] && hasSharedHome(homes)) throw new KalfaError(`this machine has its Shared home already: read it in ${homes.shared}`);
 	if (existsSync(dir) && readdirSync(dir).length) throw new KalfaError(`${dir} is not empty`);
 	const made = await makeSharedHome(homes, dir, threadsOf);
-	io.out([`A copy of what the Shared home would hold is in ${dir}; nothing uses it, and nothing else was changed:`, ...importLines(homes, made.share, project), scanLine(made)].join('\n'));
+	io.out([`A copy of what the Shared home would hold is in ${dir}; nothing uses it, and nothing else was changed:`, ...importLines(homes, made.share, project), ...checkLines(made)].join('\n'));
 	return 0;
 }
 
