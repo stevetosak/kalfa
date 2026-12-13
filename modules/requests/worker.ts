@@ -18,7 +18,7 @@ import { taskWorktree, type TaskWorktreeDeps } from '../../src/cli/task-worktree
 import type { Agent, Role } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type HostSession, hostSessionOf } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf, isElsewhere, sessionHere, sessionWords } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
 import { oneLine } from '../../src/core/one-line.ts';
@@ -86,13 +86,20 @@ export function workerPrompt(agent: string, source: WorkSource, task: string, br
 /** Whether the Task Record is one an earlier start for the same source made; an orchestrator's Task has a starter too and is no worker's. */
 const isFrom = ({ header }: TaskRecord, source: WorkSource): boolean => ('thread' in source ? header.thread === source.thread : !!header.starter && !header.parts);
 
+/** Refuses to start here what the session `held`, of another machine, holds: it has not ended, and two sessions would do the same work. */
+export function refuseElsewhere(held: HostSession | undefined, what: string, env: NodeJS.ProcessEnv): void {
+	if (isElsewhere(held, env)) throw new KalfaError(`${what} is held by ${sessionWords(held)}, another machine, so nothing starts for it here`);
+}
+
 /** The Task of an earlier start for this source, so a start that failed after the Task is made can run again. */
-function earlierTask(root: string, task: string, source: WorkSource): TaskRecord | undefined {
+function earlierTask(root: string, task: string, source: WorkSource, env: NodeJS.ProcessEnv): TaskRecord | undefined {
 	const record = readRecord(root, task);
 	if (!record) return undefined;
 	if (!isFrom(record, source) || record.header.status !== 'open') {
 		throw new KalfaError(`Task '${task}' exists (${record.header.status}${record.header.thread ? `, for thread ${record.header.thread}` : ''}); name another branch`);
 	}
+	// The worker runs on the machine of the session that started it.
+	refuseElsewhere(record.header.starter, `the worker of Task '${task}'`, env);
 	return record;
 }
 
@@ -112,7 +119,7 @@ export function reportingCheckout(agent: Agent, who: Role, { host, settings }: P
 export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): WorkerStart {
 	const main = reportingCheckout(agent, 'worker', deps);
 	const task = taskIdOf(order.branch);
-	const earlier = earlierTask(main, task, source);
+	const earlier = earlierTask(main, task, source, deps.env);
 	const path = worktreePath(main, task);
 	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, path));
 	if (running) throw new KalfaError(`worker session ${running.id} already works in ${path}; name another branch for other work`);
@@ -132,13 +139,14 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 		throw new KalfaError(`${deps.host.name} could not start the worker session: ${(error as Error).message}. Task ${task} and its worktree stay, so the same command can run again`);
 	}
 	// The worker's Resets go on with its Task before it has written a line of its own.
-	writeLine(deps.env, { host: deps.host.name, id: session }, { task, repo: worktree.path });
+	writeLine(deps.env, sessionHere(deps.host.name, session, deps.env), { task, repo: worktree.path });
 	return { task, worktree, session, notes };
 }
 
 /** Starts a worker for a taken thread; returns the note of the start too, for the thread. */
 export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: WorkerDeps): { started: WorkerStart; note: string } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
+	refuseElsewhere(thread.taker, `thread '${thread.id}'`, deps.env);
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
 	const { session, task, worktree } = started;
 	const note = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${agent.store}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
@@ -195,10 +203,12 @@ export function resultOf(record: TaskRecord, root: string): { text: string; line
  * (results.ts); a starting session the Operator does not talk to gets only a prompt.
  * Returns whether the result is where its session finds it, and the line that
  * says so; nothing when the session that closes the Task, the one of `env`, would get its own result.
+ * A starting session on another machine finds it in the Task Record and gets nothing from here.
  */
 export function reportResult(record: TaskRecord, starter: HostSession, agent: string, root: string, host: AgentHost | undefined, env: NodeJS.ProcessEnv): { reached: boolean; line: string } | undefined {
-	const receiver = receiverOf(starter, agent, host);
-	if (isActor(receiver, hostSessionOf(env), host)) return undefined;
+	if (isElsewhere(starter, env)) return { reached: false, line: `the result of Task ${record.id} is for ${sessionWords(starter)}, another machine, and nothing is sent there from here; its Task Record holds it` };
+	const receiver = receiverOf(starter, agent, host, env);
+	if (isActor(receiver, hostSessionOf(env), host, env)) return undefined;
 	try {
 		if (host && receiver.session && takesPrompts(receiver.session, env)) {
 			host.prompt(receiver.session.id, resultPrompt(record, root));

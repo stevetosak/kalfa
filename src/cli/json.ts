@@ -92,11 +92,23 @@ export interface WorkPartJson {
 	problem?: string;
 }
 
+/** A closed Section: its parts, and where it was made; absent in one from before 2026-12-13. */
+export interface SectionJson {
+	title: string;
+	parts: PartJson[];
+	/** The machine it closed on. */
+	machine?: string;
+	/** The commit that was checked out there; absent in a checkout without one. */
+	commit?: string;
+	/** How many commits up to `commit` no remote branch had. */
+	unpushed?: number;
+}
+
 /** `kalfa task show --json`: `{ schema, task: TaskDetailJson }`. */
 export interface TaskDetailJson extends TaskJson {
 	/** The parts of an orchestrator's Task, in the order they started; absent for any other Task. */
 	parts?: WorkPartJson[];
-	sections: { title: string; parts: PartJson[] }[];
+	sections: SectionJson[];
 	/** The closing parts. */
 	close?: PartJson[];
 }
@@ -194,6 +206,8 @@ export const notesPlaceJson = ({ folder, key, dir, shared }: NotesPlace & { fold
 export interface HostSessionJson {
 	host: 'booster' | 'herdr';
 	id: string;
+	/** The machine it runs on, whose host alone knows its id; absent in a name from before 2026-12-13, which is this machine's. */
+	machine?: string;
 }
 
 /** One message of a request thread. */
@@ -281,7 +295,7 @@ export function taskDetailJson(record: TaskRecord, parts?: readonly PartState[])
 	return {
 		...taskJson(record),
 		parts: parts?.map(workPartJson),
-		sections: record.sections.map(({ title, parts }) => ({ title, parts: partsJson(parts) })),
+		sections: record.sections.map(({ title, parts, machine, commit, unpushed }) => ({ title, parts: partsJson(parts), machine, commit, unpushed })),
 		close: record.close && partsJson(record.close),
 	};
 }

@@ -212,6 +212,12 @@ it by the line of work, which is kept on the machine. On another machine it is
 found by its name in the list of open Tasks, with its parts, whose own records
 travel as well.
 
+The machine's name is part of these names from 2026-12-13 on, so it has to stay:
+after a change, the sessions and Sections written under the old name count as
+those of another machine, and their threads and Tasks wait for a machine that is
+no longer there until the old name is back. Without a setting the name is the
+hostname's first label, which is why `machine:` in the machine settings exists.
+
 **The machine in use is a mark, not a lock.** It is the machine where the
 Operator typed last. A prompt that kalfa had the session host type, such as a
 nudge, a worker's result or the continue word of a Reset, does not move it. Only

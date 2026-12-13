@@ -1,6 +1,6 @@
 // The session hosts: which one runs this session, and the CLI calls of each driver.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../../test/helpers.ts';
@@ -12,11 +12,19 @@ function bin(...names: string[]): string {
 	return dir;
 }
 
+/** A HOME whose machine settings give this name. */
+function home(machine: string): string {
+	const dir = tempDir();
+	mkdirSync(join(dir, '.config', 'kalfa'), { recursive: true });
+	writeFileSync(join(dir, '.config', 'kalfa', 'config.yaml'), `schema: 1\nmachine: ${machine}\n`);
+	return dir;
+}
+
 test('booster comes first, Herdr second, and a host needs its program on PATH', () => {
-	const both = { PATH: bin('booster', 'herdr'), BOOSTER_SESSION_ID: 'b1', BOOSTER_SOCKET: '/s', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1' };
-	assert.deepEqual(hostOf(both), { host: 'booster', id: 'b1' });
-	assert.deepEqual(hostOf({ ...both, BOOSTER_SOCKET: '' }), { host: 'herdr', id: 'w1:p1' });
-	assert.deepEqual(hostOf({ ...both, PATH: bin('herdr') }), { host: 'herdr', id: 'w1:p1' });
+	const both = { HOME: home('desk'), PATH: bin('booster', 'herdr'), BOOSTER_SESSION_ID: 'b1', BOOSTER_SOCKET: '/s', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1' };
+	assert.deepEqual(hostOf(both), { host: 'booster', id: 'b1', machine: 'desk' });
+	assert.deepEqual(hostOf({ ...both, BOOSTER_SOCKET: '' }), { host: 'herdr', id: 'w1:p1', machine: 'desk' });
+	assert.deepEqual(hostOf({ ...both, PATH: bin('herdr') }), { host: 'herdr', id: 'w1:p1', machine: 'desk' });
 	assert.equal(hostOf({ PATH: bin('booster', 'herdr') }), undefined);
 });
 

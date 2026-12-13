@@ -4,11 +4,15 @@
 // so no copy can go stale. A part whose record cannot be read is named with the
 // reason, and the others still show. A thread is the requests Module's record,
 // so this stands here and not in the Core.
+import { agentHostOf, type HostOf } from '../core/agent-host.ts';
 import type { ContextPart } from '../core/context-fit.ts';
+import { KalfaError } from '../core/errors.ts';
+import { hasCommit } from '../core/git.ts';
+import { thisMachine } from '../core/machine-name.ts';
 import { projectKey } from '../core/memory/home.ts';
 import { placeOf } from '../core/memory/homes.ts';
 import { oneLine } from '../core/one-line.ts';
-import { handoffView, nextLine, readRecord, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
+import { handoffView, nextLine, notPushed, readRecord, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
 import { readThread } from '../../modules/requests/threads.ts';
 
 /** The most characters of a part's title, its Next and the reason it cannot be read. */
@@ -36,9 +40,19 @@ export interface PartState {
 	problem?: string;
 }
 
-function taskState(id: string, repo: string): PartState {
-	const record = readRecord(repo, id);
-	if (!record) return { kind: 'task', id, problem: `no Task Record in ${repo}` };
+type TaskPart = Extract<WorkPart, { task: string }>;
+
+/** The checkout with the record of a part that names a project: the one the session host knows for it, else the orchestrator's own at `root` when it is of that project. */
+function checkoutOf(project: string, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf): string {
+	const folder = hostOf(env)?.folderOf(project) ?? (project === projectKey(root) ? root : undefined);
+	if (!folder) throw new KalfaError(`this machine's session host has no folder of ${project}`);
+	return folder;
+}
+
+function taskState({ task: id, project, repo }: TaskPart, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf): PartState {
+	const checkout = project ? checkoutOf(project, root, env, hostOf) : (repo ?? root);
+	const record = readRecord(checkout, id);
+	if (!record) return { kind: 'task', id, problem: `no Task Record in ${checkout}` };
 	const { status, goal } = record.header;
 	return { kind: 'task', id, status, title: goal, verdict: status === 'closed' ? verdictOf(record) : undefined, next: nextLine(record) };
 }
@@ -49,9 +63,9 @@ function threadState(id: string, root: string, env: NodeJS.ProcessEnv): PartStat
 	return { kind: 'thread', id, status, title: summary, to, waits };
 }
 
-function partState(part: WorkPart, root: string, env: NodeJS.ProcessEnv): PartState {
+function partState(part: WorkPart, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf): PartState {
 	try {
-		return 'task' in part ? taskState(part.task, part.repo ?? root) : threadState(part.thread, root, env);
+		return 'task' in part ? taskState(part, root, env, hostOf) : threadState(part.thread, root, env);
 	} catch (error) {
 		const problem = oneLine((error as Error).message, PROBLEM_MAX);
 		return 'task' in part ? { kind: 'task', id: part.task, problem } : { kind: 'thread', id: part.thread, problem };
@@ -59,7 +73,7 @@ function partState(part: WorkPart, root: string, env: NodeJS.ProcessEnv): PartSt
 }
 
 /** The parts of the Task `record` of the repository at `root`, in the order they started; none for a Task that is no orchestrator's. */
-export const partsOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): PartState[] | undefined => record.header.parts?.map((part) => partState(part, root, env));
+export const partsOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf = agentHostOf): PartState[] | undefined => record.header.parts?.map((part) => partState(part, root, env, hostOf));
 
 /** A part in one or two lines; `short` gives its state alone. */
 function partLine({ kind, id, status, title, verdict, next, to, waits, problem }: PartState, short: boolean): string {
@@ -76,8 +90,26 @@ function partLines(parts: readonly PartState[] | undefined, short = false): stri
 	return ['Parts, each with its state from its own record now (kalfa task show --handoff --task <id>; kalfa request show <id>):', ...parts.map((part) => partLine(part, short))];
 }
 
-/** The Handoff of the Task `record` of the repository at `root`, an orchestrator's with the state of each part. */
-export const handoffOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string => handoffView(record, partLines(partsOf(record, root, env)));
+/** The characters of a commit in a line for people. */
+const COMMIT_SHOWN = 12;
+
+/**
+ * Where the last Section of `record` was made, when that was on another
+ * machine: a Task that came here without its code is seen before the work
+ * starts. None for a Section of this machine, or from before its origin was kept.
+ */
+export function originLines({ sections }: TaskRecord, root: string, env: NodeJS.ProcessEnv): string[] {
+	const { machine, commit, unpushed = 0 } = sections.at(-1) ?? {};
+	if (!machine || machine === thisMachine(env)) return [];
+	const line = `The last Section closed on ${machine}, another machine`;
+	if (!commit) return [`${line}, in a checkout without a commit.`];
+	const at = `${line}, at commit ${commit.slice(0, COMMIT_SHOWN)}${unpushed ? ` with ${notPushed(unpushed)}` : ''}`;
+	if (hasCommit(root, commit)) return [`${at}; that commit is here.`];
+	return [`${at}. That commit is NOT in this repository: ${unpushed ? `push it on ${machine}, or bring it here, then` : 'run'} git fetch before you go on, or the work continues without its code.`];
+}
+
+/** The Handoff of the Task `record` of the repository at `root`: where its last Section was made when on another machine, and for an orchestrator's Task the state of each part. */
+export const handoffOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string => handoffView(record, [...originLines(record, root, env), ...partLines(partsOf(record, root, env))]);
 
 /** The least that each text of a Handoff keeps when it gives way to the harness's cap. */
 const HANDOFF_TEXT_LEAST = 300;
@@ -95,16 +127,17 @@ function largest(least: number, most: number, fits: (n: number) => boolean): num
 
 /** The Handoff as a part of a hook's context: a goal and a Next of some thousand characters can pass the harness's cap, so then each text is cut and the first line sends the agent to the command that has them whole. */
 export function handoffPart(record: TaskRecord, root: string, env: NodeJS.ProcessEnv): ContextPart {
+	const origin = originLines(record, root, env);
 	const parts = partsOf(record, root, env);
 	const show = `kalfa task show --handoff --task ${record.id}`;
 	const lead = `This Handoff is too long for this place, so a text that ends in … is cut. Read it whole before you go on: ${show}`;
 	return {
 		kind: 'handoff',
-		text: handoffView(record, partLines(parts)),
+		text: handoffView(record, [...origin, ...partLines(parts)]),
 		what: `the Handoff of Task ${record.id}`,
 		show,
 		shorten(room) {
-			const within = (max: number) => `${lead}\n${handoffView(record, partLines(parts, true), max)}`;
+			const within = (max: number) => `${lead}\n${handoffView(record, [...origin, ...partLines(parts, true)], max)}`;
 			return within(largest(HANDOFF_TEXT_LEAST, Math.max(HANDOFF_TEXT_LEAST, room), (max) => within(max).length <= room));
 		},
 	};

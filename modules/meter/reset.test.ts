@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
 import type { CoreEvent } from '../../src/core/events.ts';
+import { thisMachine } from '../../src/core/machine-name.ts';
 import type { LastRequest, SessionUsage } from '../../src/core/usage.ts';
 import { handlerContext } from '../../test/fakes.ts';
 import { gitRepo, tempDir } from '../../test/helpers.ts';
@@ -112,7 +113,7 @@ test('a Section close starts a Reset only with --switch, from RESET_FROM, in Aut
 	const told = sectionClose(event(big, { switch: true }), context, deps)?.context ?? '';
 	assert.match(told, /then the host types "continue"[\s\S]*Next part must name the next work, or the question or yes the Operator must give[\s\S]*asks that at once[\s\S]*end your turn; start no new work/);
 	const { claim, ...job } = jobs[0]!;
-	assert.deepEqual(job, { host: 'booster', id: 'b1', session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch' });
+	assert.deepEqual(job, { host: 'booster', id: 'b1', machine: thisMachine(env), session: 's1', repo: '/repo', task: 't', model: 'claude-opus-5-5', context: RESET_FROM + 10_000, trigger: 'switch' });
 	assert.ok(holdsClaim(dir, job, claim), 'the waiter gets the claim it must hold');
 	assert.deepEqual(resetJobSchema.parse(JSON.parse(JSON.stringify(jobs[0]))), jobs[0], 'the job passes to the waiter whole');
 	assert.match(sectionClose(event(big, { switch: true }), context, deps)?.context ?? '', /already waits/);
