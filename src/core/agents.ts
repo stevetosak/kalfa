@@ -133,26 +133,26 @@ export interface RegistryMove {
 const registryText = (home: string): string => (existsSync(registryPath(home)) ? readFileSync(registryPath(home), 'utf8') : 'schema: 1\nagents: {}\n');
 
 /**
- * Moves the Agents that own the repository `key` to the shared registry, with
+ * Moves the Agents that own the repositories `keys` to the shared registry, with
  * the comments and the order of both files kept; `undefined` when the local one
  * names none. An Agent that is in both with the same repository only leaves the
  * local one.
  */
-export function registryMove(homes: Pick<TwoHomes, 'shared' | 'local'>, key: string): RegistryMove | undefined {
-	const names = ownersOf(readRegistry(homes.local), key).map((agent) => agent.name);
-	if (!names.length) return undefined;
+export function registryMove(homes: Pick<TwoHomes, 'shared' | 'local'>, keys: readonly string[]): RegistryMove | undefined {
+	const moved = readRegistry(homes.local).filter(({ store }) => store && keys.includes(store));
+	if (!moved.length) return undefined;
 	const [shared, local] = [homes.shared, homes.local].map((home) => parseDocument(registryText(home)));
 	const known = readRegistry(homes.shared);
-	for (const name of names) {
+	for (const { name, store } of moved) {
 		const there = agentNamed(known, name);
-		if (there && there.store !== key) throw new KalfaError(`nothing was moved: the shared registry has another Agent ${name} (${there.store ?? 'no store'}); give one of the two another name first`);
+		if (there && there.store !== store) throw new KalfaError(`nothing was moved: the shared registry has another Agent ${name} (${there.store ?? 'no store'}); give one of the two another name first`);
 		if (!there) shared!.setIn(['agents', name], local!.getIn(['agents', name], true));
 		local!.deleteIn(['agents', name]);
 	}
 	// An empty `agents: {}` is written in the flow style, which the Agents put into it would keep.
 	const agents = shared!.get('agents', true);
 	if (isMap(agents)) agents.flow = false;
-	const move = { names, shared: shared!.toString({ lineWidth: 0 }), local: local!.toString({ lineWidth: 0 }) };
+	const move = { names: moved.map(({ name }) => name), shared: shared!.toString({ lineWidth: 0 }), local: local!.toString({ lineWidth: 0 }) };
 	for (const [home, text] of [[homes.shared, move.shared], [homes.local, move.local]] as const) parseVersioned(text, registryPath(home), registryFormat);
 	return move;
 }

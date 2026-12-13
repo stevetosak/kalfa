@@ -188,8 +188,11 @@ function freeIndex(home: string): void {
 	}
 }
 
-function git(home: string, args: string[]): string {
-	const run = () => spawnSync('git', [...GIT_OPTIONS, ...args], { cwd: home, encoding: 'utf8' });
+/** The most a command may print: a log of a home with years of writes. */
+const MAX_OUTPUT = 256 * 1024 * 1024;
+
+function git(home: string, args: string[], input?: string): string {
+	const run = () => spawnSync('git', [...GIT_OPTIONS, ...args], { cwd: home, encoding: 'utf8', input, maxBuffer: MAX_OUTPUT });
 	let out = run();
 	if (out.status !== 0 && out.stderr?.includes('index.lock')) {
 		freeIndex(home);
@@ -309,6 +312,15 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	if (paths.length) git(home, ['add', '-A', '--', ...paths]);
 	// A confirm on the day of the last one changes no byte, but its proof still goes into the history.
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
+}
+
+/** Which of `files` the home holds, or held at some time, at `path` (inside it) with the same bytes as the file `from`. */
+export function heldBefore(home: string, files: readonly { path: string; from: string }[]): Set<string> {
+	if (!files.length || !existsSync(join(home, '.git'))) return new Set();
+	const log = git(home, ['log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '-m', '-z']);
+	const held = new Set([...log.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0/g)].map(([, blob, path]) => `${blob} ${path}`));
+	const blobs = git(home, ['hash-object', '--no-filters', '--stdin-paths'], files.map(({ from }) => `${from}\n`).join('')).split('\n');
+	return new Set(files.flatMap(({ path }, i) => (held.has(`${blobs[i]} ${path}`) ? [path] : [])));
 }
 
 /** The home of the layers that one change writes; one commit is in one home. Refused for a layer that the session only reads. */

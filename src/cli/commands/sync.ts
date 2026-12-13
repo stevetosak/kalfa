@@ -14,8 +14,8 @@ import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { requireProject } from '../project.ts';
 
-/** The files of the request threads that go along with the project `key`; the requests Module knows them. */
-export type ThreadsToShare = (homes: TwoHomes, key: string) => string[];
+/** The files of the request threads that go along with the projects `keys`; the requests Module knows them. */
+export type ThreadsToShare = (homes: TwoHomes, keys: readonly string[]) => string[];
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -29,8 +29,8 @@ function layerLines(files: readonly string[]): string[] {
 	return [...counts].map(([kind, n]) => `  its layer, ${kind}: ${plural(n, 'file')}`);
 }
 
-function shareLines({ layer, registry, threads }: Share): string[] {
-	return [...layerLines(layer), ...(registry?.names ?? []).map((name) => `  its Agent ${name}, in the registry`), ...threads.map((file) => `  a request thread: ${file}`)];
+function shareLines({ layers, registry, threads }: Share): string[] {
+	return [...layers.flatMap(({ files }) => layerLines(files)), ...(registry?.names ?? []).map((name) => `  its Agent ${name}, in the registry`), ...threads.map((file) => `  a request thread: ${file}`)];
 }
 
 /** The two homes; refused on a machine that has not chosen what it shares. */
@@ -48,7 +48,7 @@ function add(threadsToShare: ThreadsToShare) {
 		const excluded = excludedBy(homes.list, key);
 		if (excluded) throw new KalfaError(`the sync list keeps ${key} on this machine with '${excluded}'; take that pattern out of ${settingsPath(io.env)} first`);
 		const listed = isShared(io.env, key);
-		const plan = (): Share => planShare(homes, key, threadsToShare(homes, key));
+		const plan = (): Share => planShare(homes, { keys: [key], threads: threadsToShare(homes, [key]) });
 
 		if (!values.yes) {
 			const share = plan();
@@ -64,7 +64,7 @@ function add(threadsToShare: ThreadsToShare) {
 			const share = plan();
 			// The list first: what stops after it is named at the session start, and this command finishes it.
 			if (!listed) editSettings(io.env, (settings) => settings.addIn(['sync-list'], key));
-			if (!isEmptyShare(share)) moveShare(homes, share);
+			if (!isEmptyShare(share)) moveShare(homes, share, key);
 			return share;
 		});
 		io.out([`${key} is a Shared project.${isEmptyShare(share) ? '' : ' Moved to the Shared home:'}`, ...shareLines(share)].join('\n'));

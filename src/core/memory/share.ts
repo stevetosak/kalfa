@@ -1,15 +1,16 @@
-// Sharing one project (ADR 0004): its layer, its Agent and the threads whose two
+// Sharing a project (ADR 0004): its layer, its Agent and the threads whose two
 // Agents are then both of Shared projects move from the Local home to the
 // Shared one, in one commit on each side. The sync list names the project
 // before anything moves, so a move that stops half-way leaves a project that is
 // on the list with memory still in the Local home: its session start and `kalfa
 // doctor` name that, and the same command finishes it. A file that is in both
-// homes with another text stops the move; nothing joins two texts.
-import { existsSync, readdirSync, readFileSync, rmdirSync } from 'node:fs';
+// homes with another text stops the move; nothing joins two texts. On a machine
+// that starts to sync the whole Personal layer moves with the listed projects.
+import { existsSync, readdirSync, rmdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { ownersOf, type RegistryMove, readRegistry, registryMove, registryPath } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
-import { commitHome, fileHistory, type HomeChange, homeProblems, type Layer, personalLayer, projectLayerOfKey, recordPath } from './home.ts';
+import { commitHome, fileHistory, heldBefore, homeProblems, type Layer, type LayerName, personalLayer, projectLayerOfKey, recordPath } from './home.ts';
 import { isShared, type TwoHomes, twoHomes } from './homes.ts';
 
 /** How the commit that takes a project out of the Local home starts; the history of a moved record goes on before it. */
@@ -49,51 +50,81 @@ export function isPersonalLeftBehind(env: NodeJS.ProcessEnv): boolean {
 	return !!homes && !existsSync(personalLayer(homes.shared).dir) && existsSync(personalLayer(homes.local).dir);
 }
 
-/** What a project's move takes along. */
+/** A layer that moves, with its files by their path in it. */
+export interface SharedLayer {
+	name: LayerName;
+	label: string;
+	/** Its folder, by its path in either home. */
+	dir: string;
+	files: string[];
+}
+
+/** What a move takes along. */
 export interface Share {
-	key: string;
-	/** The files of the layer, by their path in it. */
-	layer: string[];
+	layers: SharedLayer[];
 	registry?: RegistryMove;
-	/** The files of its threads, by their path in the home. */
+	/** The files of the request threads, by their path in the home. */
+	threads: string[];
+	/** Those of all these files that the Shared home has, or had, with the same text: they only leave the Local one. */
+	known: ReadonlySet<string>;
+}
+
+/** What is to move: the layers and the Agents of these projects, and the Personal layer too when the Shared home gets its first one. */
+export interface ToShare {
+	keys: readonly string[];
+	personal?: boolean;
+	/** The files of the threads that go with them. */
 	threads: string[];
 }
 
 /** The files a move takes, by their path in either home. */
-const movedFiles = ({ key, layer, threads }: Share): string[] => {
-	const dir = relative('/', projectLayerOfKey('/', key).dir);
-	return [...layer.map((file) => join(dir, file)), ...threads];
-};
+const movedFiles = ({ layers, threads }: Pick<Share, 'layers' | 'threads'>): string[] => [...layers.flatMap(({ dir, files }) => files.map((file) => join(dir, file))), ...threads];
 
 /** What stops a move before it starts: a home that takes no write, and a file that the Shared home has with another text. */
 function refuseClash(homes: TwoHomes, share: Share): void {
 	const problems = [homes.shared, homes.local].flatMap((home) => homeProblems(home));
 	if (problems.length) throw new KalfaError(`nothing was moved: ${problems.join('; ')}`);
-	const clash = movedFiles(share).filter((file) => {
-		const there = join(homes.shared, file);
-		return existsSync(there) && !readFileSync(there).equals(readFileSync(join(homes.local, file)));
-	});
+	const clash = movedFiles(share).filter((file) => !share.known.has(file) && existsSync(join(homes.shared, file)));
 	if (clash.length) throw new KalfaError(`nothing was moved: the Shared home already holds another text of ${clash.join(', ')}; join the two texts by hand in one of the homes first`);
 }
 
-/** Reads what the project `key` has in the Local home; `threads` are the files of the threads that go with it. Run it under the locks of both homes when the move follows. */
-export function planShare(homes: TwoHomes, key: string, threads: string[]): Share {
-	const share: Share = { key, layer: filesBelow(projectLayerOfKey(homes.local, key).dir), registry: registryMove(homes, key), threads };
+/**
+ * Reads what moves from the Local home. A Shared home that has a Personal layer
+ * takes no second one: the Personal layer of the Local home is then one of its
+ * own, and only what a move that stopped half-way left of the first goes. Run it
+ * under the locks of both homes when the move follows.
+ */
+export function planShare(homes: TwoHomes, { keys, personal = false, threads }: ToShare): Share {
+	const movesPersonal = personal && !existsSync(personalLayer(homes.shared).dir);
+	const layerOf = (layer: Layer): SharedLayer => ({ name: layer.name, label: layer.label, dir: relative(homes.local, layer.dir), files: filesBelow(layer.dir) });
+	const layers = [...(personal ? [layerOf(personalLayer(homes.local))] : []), ...keys.map((key) => layerOf(projectLayerOfKey(homes.local, key)))];
+	const known = heldBefore(homes.shared, movedFiles({ layers, threads }).map((file) => ({ path: file, from: join(homes.local, file) })));
+	const moved = layers.map((layer) => (layer.name === 'personal' && !movesPersonal ? { ...layer, files: layer.files.filter((file) => known.has(join(layer.dir, file))) } : layer));
+	const share: Share = { layers: moved.filter(({ files }) => files.length), registry: registryMove(homes, keys), threads, known };
 	refuseClash(homes, share);
 	return share;
 }
 
-export const isEmptyShare = ({ layer, registry, threads }: Share): boolean => !layer.length && !registry && !threads.length;
+export const isEmptyShare = ({ layers, registry, threads }: Share): boolean => !layers.length && !registry && !threads.length;
+
+/** Brings it into the Shared home as one commit, with nothing of its history. */
+export function copyToShared(homes: TwoHomes, share: Share, message: string): void {
+	const copy = movedFiles(share).filter((file) => !share.known.has(file)).map((file) => ({ path: join(homes.shared, file), from: join(homes.local, file) }));
+	const write = share.registry ? [{ path: registryPath(homes.shared), text: share.registry.shared }] : [];
+	if (copy.length || write.length) commitHome(homes.shared, { copy, write }, message);
+}
+
+/** Takes it out of the Local home as one commit, so its history stays there. */
+export function removeFromLocal(homes: TwoHomes, share: Share, what: string): void {
+	const write = share.registry ? [{ path: registryPath(homes.local), text: share.registry.local }] : [];
+	commitHome(homes.local, { remove: movedFiles(share).map((file) => join(homes.local, file)), write }, `${MOVED}${what}`);
+	for (const { dir } of share.layers) removeEmptyDirs(join(homes.local, dir));
+}
 
 /** Moves it: into the Shared home first, so nothing is in neither home at any time. The caller holds the locks of both homes from the plan on. */
-export function moveShare(homes: TwoHomes, share: Share): void {
-	const files = movedFiles(share);
-	const { key, registry } = share;
-	const into: HomeChange = { copy: files.map((file) => ({ path: join(homes.shared, file), from: join(homes.local, file) })), write: registry ? [{ path: registryPath(homes.shared), text: registry.shared }] : [] };
-	commitHome(homes.shared, into, `import ${key}`);
-	const out: HomeChange = { remove: files.map((file) => join(homes.local, file)), write: registry ? [{ path: registryPath(homes.local), text: registry.local }] : [] };
-	commitHome(homes.local, out, `${MOVED}${key}`);
-	removeEmptyDirs(projectLayerOfKey(homes.local, key).dir);
+export function moveShare(homes: TwoHomes, share: Share, what: string): void {
+	copyToShared(homes, share, `import ${what}`);
+	removeFromLocal(homes, share, what);
 }
 
 /** Git keeps no empty folder, but the list of layers would still find one. */
