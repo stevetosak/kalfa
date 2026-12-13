@@ -68,7 +68,8 @@ would have no reason.
 
 **The registry is one private file.** It names each Agent, its repository by
 project key and its live systems, and it lives in the Memory home, not in a
-repository, since every project repository is public. kalfa reports a repository
+repository, since every project repository is public. A machine with a sync list
+has one in each of its two homes (ADR 0004). kalfa reports a repository
 in the Project list with no owner or with two. The registry gives an Agent one
 repository key, its store. Until 2026-12-13 it could list further ones; one that
 still does is refused, and the message says what to do.
@@ -331,8 +332,10 @@ request session of the asking Agent. As with a background subagent, the asker
 does not wait in its turn: the answer arrives as its next prompt. The first
 message of a request is what a brief held (what, why, which commit), and the
 asker checks the answer as proof (a merged commit, the live object) before it
-marks the thread done. With ADR 0004 the threads live in the Shared home and
-reach the Operator's other machine. Claude Code's own cross-session messages
+marks the thread done. A thread lies in the home of both its Agents, so kalfa
+refuses one between the Agent of a Shared project and that of a Local one, and
+those in the Shared home reach the Operator's other machine (ADR 0004). Claude
+Code's own cross-session messages
 (`SendMessage`) were rejected as the mechanism: they exist only in Claude Code,
 address sessions rather than Agents and leave no record outside the transcripts;
 they may serve later as a faster nudge.

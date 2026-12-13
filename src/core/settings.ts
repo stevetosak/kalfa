@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { machineConfigDir } from './machine-paths.ts';
 import { moduleList, moduleName } from './project.ts';
+import { syncListProblems } from './sync-list.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
 
 /** A Memory layer's budget for Standing memory: rules by count, index lines by bytes. */
@@ -21,8 +22,23 @@ const memorySettings = z.strictObject({
 	'root-hub-chars': z.int().min(200, 'a Root Hub limit under 200 characters cannot hold its heading and the pointer line').optional(),
 });
 
+/** A machine's name: part of file names and of git refs, so short and plain. */
+export const MACHINE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+
 const settingsSchema = z.strictObject({
 	schema: z.literal(1),
+	/** This machine's name, which its records carry (machine-name.ts); left out, it is the first label of the hostname. */
+	machine: z.string().regex(MACHINE_NAME, "a machine's name has lower-case letters, digits and dashes, at most 40").optional(),
+	/**
+	 * The projects whose memory is in the Shared home, as patterns over project
+	 * keys (sync-list.ts, ADR 0004). Left out, this machine has one Memory home.
+	 */
+	'sync-list': z
+		.array(z.string())
+		.superRefine((list, ctx) => {
+			for (const message of syncListProblems(list)) ctx.addIssue({ code: 'custom', message });
+		})
+		.optional(),
 	/**
 	 * The Operator's own Modules: they run in every session on this machine,
 	 * in every repository and outside one. A repository's `kalfa.yaml` adds

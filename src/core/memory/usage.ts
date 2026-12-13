@@ -17,9 +17,9 @@ export const useDay = (confirmed: string, used: string | undefined): string => (
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
-/** The usage file of a layer: `memory-usage/personal.json`, or `memory-usage/projects/<key>.json`. */
+/** The usage file of a layer: `memory-usage/personal.json`, `memory-usage/local-personal.json` for the Local home's own, or `memory-usage/projects/<key>.json`. */
 export function usagePath(layer: Layer, env: NodeJS.ProcessEnv = process.env): string {
-	const name = layer.name === 'personal' ? 'personal' : join('projects', ...layer.label.split('/'));
+	const name = layer.name === 'personal' ? (layer.local ? 'local-personal' : 'personal') : join('projects', ...layer.label.split('/'));
 	return join(machineCacheDir(env), 'memory-usage', `${name}.json`);
 }
 

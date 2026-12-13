@@ -5,7 +5,7 @@ import type { Layer, LayerScan } from '../../src/core/memory/home.ts';
 import type { MemoryRecord } from '../../src/core/memory/record.ts';
 import { budgetProblem } from '../../src/core/memory/standing.ts';
 import type { MemoryBudgets } from '../../src/core/settings.ts';
-import { type Link, LinkGraph, type LinkNode, linkText, PERSONAL_PREFIX } from './links.ts';
+import { type Link, LinkGraph, type LinkNode, linkText, PERSONAL_PREFIX, reaches } from './links.ts';
 import { rootHubFindings } from './root-hubs.ts';
 import type { MemorySettings } from './settings.ts';
 import { jaccard, wordsOf } from './words.ts';
@@ -76,13 +76,19 @@ export function duplicateFindings(input: Pick<LintInput, 'scans'>): Finding[] {
 	return findings;
 }
 
-/** Why a link of `from` names no record: a link into a project, a wrong prefix or a missing record. */
+/**
+ * Why a link of `from` names no record: a link out of the Shared home, a link
+ * into a project, a wrong prefix or a missing record. Only a session in a
+ * Local project sees both homes, so only there the first is told from the last.
+ */
 function missingLinkProblem(graph: LinkGraph, from: LinkNode, link: Link, layers: readonly Layer[]): string {
 	const text = linkText(link);
+	const beyond = layers.some((layer) => layer.name === 'personal' && !reaches(from.layer, layer) && graph.find(layer, link.id));
+	if (beyond) return `broken link ${text}: the record with that id is in the Local home, and a record of the Shared home cannot link to it. Take the link out with a supersede in a Shared project`;
 	const otherLayer = link.prefix !== undefined && link.prefix !== PERSONAL_PREFIX;
 	// Another layer with the id of a link without a prefix: the prefix is likely wrong or missing.
 	const holder = link.prefix === undefined ? layers.find((layer) => graph.find(layer, link.id)) : undefined;
-	if (from.layer.name === 'personal' && (otherLayer || holder)) {
+	if (from.layer.name === 'personal' && (otherLayer || holder?.name === 'project')) {
 		// A personal record loads in every project; a link into one project is broken in all the others.
 		const back = linkText({ prefix: PERSONAL_PREFIX, id: from.record.id });
 		return `link into a project ${text}${holder ? ` (a record of ${holder.label})` : ''}: a personal record links only to personal records. Link the other way: ${back} in the project's record`;

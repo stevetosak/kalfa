@@ -1,5 +1,7 @@
 // Links between Memory records (ADR 0003). `[[id]]` in a record's body names a
-// record of its own layer, `[[personal:id]]` one of the Personal layer. Links
+// record of its own layer, `[[personal:id]]` one of the Personal layer. In a
+// Local project (ADR 0004) that is one of the two Personal layers, its own
+// first; a record of the Shared home reaches only records of that home. Links
 // are untyped: the sentence around a link says why it is there. Back-links are
 // not stored: they are found when the records are read, so a write never has
 // to change the record it links to.
@@ -55,16 +57,20 @@ export interface Neighbour {
 	next: Neighbour[];
 }
 
+/** Whether a record of `from` can link to one of `to`: not out of the Shared home, where the other is not there on the next machine. */
+export const reaches = (from: Layer, to: Layer): boolean => from.home === to.home || !to.local;
+
 const keyOf = (layer: Layer, id: string) => `${layer.label}\0${id}`;
 
 /** The links of the records of the layers a directory sees, both ways. */
 export class LinkGraph {
 	private readonly nodes = new Map<string, LinkNode>();
 	private readonly back = new Map<string, LinkNode[]>();
-	private readonly personal: Layer | undefined;
+	private readonly personal: readonly Layer[];
 
 	constructor(layers: readonly LayerRecords[]) {
-		this.personal = layers.find((l) => l.layer.name === 'personal')?.layer;
+		const personal = layers.map((l) => l.layer).filter((layer) => layer.name === 'personal');
+		this.personal = [...personal.filter((layer) => layer.local), ...personal.filter((layer) => !layer.local)];
 		for (const { layer, records } of layers) for (const record of records) this.nodes.set(keyOf(layer, record.id), { layer, record });
 		for (const node of this.nodes.values()) {
 			for (const target of this.links(node)) {
@@ -79,10 +85,11 @@ export class LinkGraph {
 		return this.nodes.get(keyOf(layer, id));
 	}
 
-	/** The record a link written in a record of `from` names: its own layer without a prefix, the Personal layer with `personal:`. */
+	/** The record a link written in a record of `from` names: its own layer without a prefix, a Personal layer it can reach with `personal:`. */
 	private resolve(from: Layer, link: Link): LinkNode | undefined {
-		const layer = link.prefix === undefined ? from : link.prefix === PERSONAL_PREFIX ? this.personal : undefined;
-		return layer && this.find(layer, link.id);
+		if (link.prefix === undefined) return this.find(from, link.id);
+		if (link.prefix !== PERSONAL_PREFIX) return undefined;
+		return this.personal.filter((layer) => reaches(from, layer)).map((layer) => this.find(layer, link.id)).find((node) => node !== undefined);
 	}
 
 	/** What the record links to. A superseded record links to nothing: its successor holds the current text. */

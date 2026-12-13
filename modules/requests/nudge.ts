@@ -116,10 +116,7 @@ export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Deli
 		return { agent: name, side, how: 'session', id: own.id };
 	}
 	if (!nudge.start) return none('no session that takes a nudge is on the thread, so none has work to stop');
-	const agent = agentNamed(
-		agents.filter(({ home }) => home === nudge.home),
-		name,
-	);
+	const agent = agentNamed(agents, name, nudge.home);
 	if (!agent) return none(`no Agent ${name} in the registry`);
 	if (!agent.store) return none(`Agent ${name} has no store to start a request session in; ${LISTED}`);
 	const dir = host.folderOf(agent.store);
@@ -156,6 +153,10 @@ function deliveryLine(d: Delivery): string {
  * once, so the change goes into the thread as it is now. Returns the thread as
  * written, the same one when nothing changed, and a line for each delivery. A
  * refused write is one line more and no error, since the nudges are sent.
+ *
+ * It is the one write that a session outside every repository makes in the
+ * Shared home: the session host runs `kalfa request nudge` there for the
+ * threads of every home, and the two marks hold no text.
  */
 export function recordDeliveries(thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): { thread: Thread; lines: string[] } {
 	const lines = deliveries.map(deliveryLine);

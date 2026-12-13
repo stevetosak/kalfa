@@ -11,7 +11,7 @@ import picomatch from 'picomatch';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
-import { commitHome, type HomeChange, homeOfLayers, type Layer } from '../memory/home.ts';
+import { commitHome, type HomeChange, homeToWrite, type Layer } from '../memory/home.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { recordId } from '../memory/record.ts';
 import { parseRule } from '../module-source.ts';
@@ -176,7 +176,7 @@ export interface PackChange {
  * closes). A rule that changes its form loses the file of its old form.
  */
 export function commitPack(changes: PackChange[], message: string, also: HomeChange = {}): void {
-	const home = homeOfLayers(changes.map(({ layer }) => layer));
+	const home = homeToWrite(changes.map(({ layer }) => layer));
 	withHomeLock(home, () => commitPackLocked(home, changes, message, also));
 }
 

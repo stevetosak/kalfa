@@ -10,17 +10,16 @@ import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { allLayers, type Layer, type LayerChoice, projectKey, readLayer, recordPath } from '../../core/memory/home.ts';
 import { withHomeLock } from '../../core/memory/home-lock.ts';
-import { sessionLayers } from '../../core/memory/session-layers.ts';
 import { checkHeader, type MemoryRecord, renderMemoryRecord, ruleText, slugOf } from '../../core/memory/record.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadProject } from '../../core/project.ts';
-import { checkPackRule, commitPack, type PackRule, packPath, readPack, type RuleForm, type RuleLimits } from '../../core/rules/pack.ts';
+import { checkPackRule, commitPack, type PackRule, packPath, readPack, type RuleForm, type RuleLimits, scanPack } from '../../core/rules/pack.ts';
 import { refreshUserRules } from '../../core/rules/session.ts';
 import { loadSettings, memoryBudgets } from '../../core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { buildProject } from './build.ts';
-import { homeFor, layerFor, layerName } from '../layers.ts';
+import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../layers.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
@@ -47,19 +46,19 @@ const compose = (line: string, rest: string) => (rest ? `${line.trim()}\n${rest.
 
 /** The rule `id` in the layers this directory sees, or in the one named. */
 function findRule(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; rule: PackRule; pack: PackRule[] } {
-	const layers = name ? [layerFor(io, name)] : sessionLayers(io.env, loadProject(io.cwd));
-	const found = layers.flatMap((layer) => {
+	const found = layersFor(io, name).flatMap((layer) => {
 		const pack = readPack(layer);
 		const rule = pack.find((r) => r.id === id);
 		return rule ? [{ layer, rule, pack }] : [];
 	});
 	if (!found.length) throw new KalfaError(`no rule '${id}'${name ? ` in the ${name} layer` : ''} (kalfa rule list)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
-	return found[0]!;
+	return onlyOne(found, id, name);
 }
 
-function uniqueId(pack: readonly PackRule[], wanted: string): string {
-	const taken = new Set(pack.map((r) => r.id));
+/** The ids that a new rule of `layer` cannot have. */
+const takenIds = (io: Io, layer: Layer): Set<string> => new Set(idLayers(io, layer).flatMap((l) => scanPack(l).rules.map((r) => r.id)));
+
+function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
 	if (!taken.has(wanted)) return wanted;
 	for (let n = 2; ; n++) if (!taken.has(`${wanted}-${n}`)) return `${wanted}-${n}`;
 }
@@ -71,7 +70,8 @@ function uniqueId(pack: readonly PackRule[], wanted: string): string {
  * failure here leaves the rule saved and says what to run.
  */
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
-	if (layers.some((layer) => layer.name === 'personal')) {
+	if (layers.some((layer) => layer.local)) io.out('The rule holds in the Local projects of this machine: it is in no file, and each of their sessions gets it in its session report');
+	if (layers.some((layer) => layer.name === 'personal' && !layer.local)) {
 		const written = [...adapters.values()].filter((adapter) => {
 			try {
 				return refreshUserRules(io.env, adapter.name, adapter.user?.rules, adapter.capabilities);
@@ -157,9 +157,11 @@ const subcommands: Record<string, Subcommand> = {
 		const wanted = values.id ?? slugOf(values.summary);
 		const text = compose(values.summary, await io.stdin());
 		const rule = withHomeLock(layer.home, () => {
-			const pack = readPack(layer);
-			if (values.id && pack.some((r) => r.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
-			const rule = checkPackRule({ id: uniqueId(pack, wanted), ...form, text }, limits(io));
+			// A write must see the whole pack, so a file that is no rule stops it.
+			readPack(layer);
+			const taken = takenIds(io, layer);
+			if (values.id && taken.has(values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
+			const rule = checkPackRule({ id: uniqueId(taken, wanted), ...form, text }, limits(io));
 			commitPack([{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
 			return rule;
 		});
@@ -206,9 +208,8 @@ const subcommands: Record<string, Subcommand> = {
 	async list(args, io) {
 		const { values } = parseCommandArgs(args, { layer: { type: 'string' } });
 		const name = layerName(values.layer);
-		const layers = name ? [layerFor(io, name)] : sessionLayers(io.env, loadProject(io.cwd));
 		let shown = 0;
-		for (const layer of layers) {
+		for (const layer of layersFor(io, name)) {
 			const pack = readPack(layer);
 			if (!pack.length) continue;
 			io.out(`${layer.label}${layer.agent ? ` (Agent ${layer.agent})` : ''}:`);

@@ -7,13 +7,15 @@
 // in the session report instead, with a note that says which command writes
 // them. In a folder that no Agent owns, the rules of the Agent its session host
 // names (ADR 0005) always load from the report, since no build writes them there.
+// So do the rules of the Local home's own Personal layer (ADR 0004): the user's
+// Instruction files load in every project, and these must not reach a Shared one.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
 import { readInstallState, writeInstallState } from '../install.ts';
 import { type Layer, layerTitle } from '../memory/home.ts';
-import { commonPersonalLayer } from '../memory/homes.ts';
+import { commonPersonalLayer, personalLayers } from '../memory/homes.ts';
 import { sessionContext } from '../memory/session-layers.ts';
 import type { Project } from '../project.ts';
 import { loadedRules, planRuleFiles, rulesReport, staleFiles } from './files.ts';
@@ -95,11 +97,24 @@ function hostedPart(layer: Layer, capabilities: ReadonlySet<Capability>): RulesP
 	};
 }
 
+/** The rules of the Local home's own Personal layer: all in the report, a skill-form rule as the line that says when to read it. */
+function localPersonalPart(layer: Layer, capabilities: ReadonlySet<Capability>): RulesPart {
+	const { rules: pack, problems } = scanPack(layer);
+	const rules = loadedRules(layer, pack, new Set([...capabilities].filter((capability) => capability !== 'skills')));
+	return {
+		context: rulesReport(rules, 'they hold in the Local projects of this machine and are in no file') || undefined,
+		notice: problems.map((p) => `kalfa: rules: left out: ${p}`).join('\n') || undefined,
+		inReport: rules.always.length + rules.scoped.length,
+	};
+}
+
 /** The rules part of the session report: empty when every layer's rules load from their files. */
 export function sessionRules(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: ReadonlySet<Capability>): RulesPart {
-	const { hostedLayer, projectLayer } = sessionContext(env, project);
+	const { hostedLayer, projectLayer, place } = sessionContext(env, project);
+	const localPersonal = personalLayers(place).find((layer) => layer.local);
 	const parts = [
 		personalPart(env, harness, layouts.user, capabilities),
+		...(localPersonal ? [localPersonalPart(localPersonal, capabilities)] : []),
 		...(hostedLayer ? [hostedPart(hostedLayer, capabilities)] : []),
 		...(project && projectLayer ? [projectPart(projectLayer, project, layouts.project, capabilities)] : []),
 	];

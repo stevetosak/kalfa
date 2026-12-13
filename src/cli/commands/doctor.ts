@@ -15,14 +15,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
-import { ownersOf, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
+import { ownersOf, placementProblems, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
-import { homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
-import { placeOfProject } from '../../core/memory/homes.ts';
+import { allLayers, homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { isShared, type Place, placeOfProject, twoHomes } from '../../core/memory/homes.ts';
+import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../../core/memory/share.ts';
+import { machineName } from '../../core/machine-name.ts';
 import { homeFormat } from '../../core/memory/home-format.ts';
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
@@ -150,6 +152,7 @@ function skillRefLines(root: string, env: NodeJS.ProcessEnv, adapters: ReadonlyM
 
 /** Whether one harness's Instruction files of a layer hold its Rule pack as it is now. */
 function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project: Project | undefined, env: NodeJS.ProcessEnv): string[] {
+	if (layer.local) return [`${adapter.name}: in no file; they load from the session report of the Local projects`];
 	if (layer.name === 'personal') {
 		const layout = adapter.user?.rules;
 		if (!layout || !adapter.capabilities.has('instruction-file') || !env.HOME) return [`${adapter.name}: no rule files; the rules load from the session report`];
@@ -192,7 +195,45 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 	return ['', ...lines];
 }
 
-/** Where the Memory home is, its format number, and what stands in the way of a write or a read there. */
+/** This machine's name and, with a sync list, the known projects by the home their memory is in. A Shared project's doctor names no Local one. */
+function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
+	const { name, from } = machineName(env);
+	const machine = `this machine: ${name} (${from === 'settings' ? 'machine: in the machine settings' : 'from the hostname; machine: in the machine settings sets it'})`;
+	const homes = twoHomes(env);
+	if (!homes) return ['', machine, 'no sync list, so one Memory home and nothing is shared'];
+	const { place, key } = sessionContext(env, project);
+	const known = [...projectKeys(homes.shared), ...projectKeys(homes.local), ...readRegistries([homes.shared, homes.local]).flatMap((a) => a.store ?? []), ...(projects() ?? []).map((p) => projectKey(p.dir)), ...(key ? [key] : [])];
+	const keys = [...new Set(known)].sort();
+	const shared = keys.filter((k) => isShared(env, k));
+	const line = (what: string, list: readonly string[]) => `${what}: ${list.length ? list.join(', ') : 'none'}`;
+	const left = shared.filter((k) => (place.kind === 'local' || k === key) && isLeftBehind(env, k));
+	return [
+		'',
+		machine,
+		line('sync list', homes.list),
+		line('Shared projects', shared),
+		...(place.kind === 'local' ? [line('Local projects', keys.filter((k) => !shared.includes(k)))] : []),
+		...(isPersonalLeftBehind(env) ? [`problem: ${PERSONAL_LEFT_BEHIND}`] : []),
+		...left.map((k) => `problem: ${k} is on the sync list, but its memory is still in the Local home; run kalfa sync add in that repository`),
+	];
+}
+
+const projectKeys = (home: string): string[] => allLayers(home).flatMap((layer) => (layer.name === 'project' ? [layer.label] : []));
+
+/** The homes this directory's session reads: the one there is, or each by its name. */
+function homesLines({ kind, reads }: Place): string[] {
+	if (!kind) return homeLines(reads[0]!);
+	const names = kind === 'shared' ? ['Shared home'] : ['Shared home', 'Local home'];
+	return [
+		'',
+		...reads.flatMap((home, i) => {
+			const [first, ...rest] = homeLines(home);
+			return [`${names[i]}: ${first}`, ...rest.map((line) => `  ${line}`)];
+		}),
+	];
+}
+
+/** Where a Memory home is, its format number, and what stands in the way of a write or a read there. */
 function homeLines(home: string): string[] {
 	if (!existsSync(home)) return [`${home} (none yet; the first write makes it)`];
 	const problems = homeProblems(home);
@@ -203,14 +244,20 @@ function homeLines(home: string): string[] {
 /** The registry, its problems, the projects of booster's list that no Agent owns, and this session's Agent. */
 function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
 	const { agent, notes, place } = sessionContext(env, project);
-	const home = place.home;
 	const agents = readRegistries(place.reads);
-	if (!agents.length) return [`none (no Agents in ${registryPath(home)})`];
-	const lines = [`${agents.length} in ${registryPath(home)}: ${agents.map((a) => a.name).join(', ')}`, ...registryProblems(agents).map((p) => `problem: ${p}`)];
-	const listed = projects();
+	if (!agents.length) return [`none (no Agents in ${place.reads.map(registryPath).join(' or ')})`];
+	const held = place.reads.flatMap((home) => {
+		const names = agents.filter((a) => a.home === home).map((a) => a.name);
+		return names.length ? [`${names.length} in ${registryPath(home)}: ${names.join(', ')}`] : [];
+	});
+	const lines = [...(held.length > 1 ? ['', ...held] : held), ...[...registryProblems(agents), ...placementProblems(env, place, agents)].map((p) => `problem: ${p}`)];
+	// A Shared project's session names no Local project.
+	const listed = projects()
+		?.map((p) => ({ ...p, key: projectKey(p.dir) }))
+		.filter((p) => place.kind !== 'shared' || isShared(env, p.key));
 	if (!listed) lines.push("booster is not installed: no owner check of its Project list");
 	else {
-		const unowned = listed.map((p) => ({ ...p, key: projectKey(p.dir) })).filter((p) => !ownersOf(agents, p.key).length);
+		const unowned = listed.filter((p) => !ownersOf(agents, p.key).length);
 		lines.push(unowned.length ? `${unowned.length} of booster's ${listed.length} projects have no owner; name one in the registry` : `each of booster's ${listed.length} projects has an owner`);
 		lines.push(...unowned.map((p) => `  no owner: ${p.name} (${p.key})`));
 	}
@@ -244,7 +291,8 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
-			part(io, 'Memory home', () => homeLines(placeOfProject(io.env, project).home));
+			part(io, 'sync', () => syncLines(io.env, project, projects));
+			part(io, 'Memory home', () => homesLines(placeOfProject(io.env, project)));
 			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));
