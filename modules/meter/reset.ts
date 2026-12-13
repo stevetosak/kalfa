@@ -253,8 +253,6 @@ export function runReset(job: ResetJob, deps: WaiterDeps): ResetEntry {
 	}
 }
 
-export const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
 /** Starts `kalfa meter reset-wait` detached, so it outlives the command and the turn; its output goes to a log next to the state. */
 export type SpawnWaiter = (job: ResetJob, dir: string) => void;
 

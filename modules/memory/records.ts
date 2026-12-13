@@ -11,6 +11,7 @@ import type { Io } from '../../src/cli/io.ts';
 import { layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type Layer, type LayerChoice, memoryHome, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
+import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import {
 	checkHeader,
 	isNewRecordType,
@@ -92,12 +93,26 @@ export interface NewRecord {
 /** Checks and writes one new active record in `layer` as one commit. Never refused for space. */
 export function addRecord(io: Io, layer: Layer, input: NewRecord): MemoryRecord & { layer: Layer; path: string } {
 	if (!input.summary?.trim()) throw new UsageError('give --summary "<one line>"');
-	const records = readLayer(layer);
-	if (input.id && records.some((r) => r.id === input.id)) throw new KalfaError(`'${input.id}' already exists in the ${layer.label} layer`);
 	const header = newRecordHeader({ type: input.type, summary: input.summary, source: input.source }, today());
-	const record: MemoryRecord = { id: newId(records, input.type, header.summary, input.id), header, body: (input.body ?? '').trim() };
-	const [path] = writeRecords(memoryHome(io.env), [{ layer, record }], `add ${input.type} ${record.id} (${layer.label})`);
-	return { ...record, layer, path: path! };
+	const home = memoryHome(io.env);
+	return withHomeLock(home, () => {
+		const records = readLayer(layer);
+		if (input.id && records.some((r) => r.id === input.id)) throw new KalfaError(`'${input.id}' already exists in the ${layer.label} layer`);
+		const record: MemoryRecord = { id: newId(records, input.type, header.summary, input.id), header, body: (input.body ?? '').trim() };
+		const [path] = writeRecords(home, [{ layer, record }], `add ${input.type} ${record.id} (${layer.label})`);
+		return { ...record, layer, path: path! };
+	});
+}
+
+/** Reads the record `id` and writes it back as `change` makes it, in one commit; returns it as written. */
+function changeRecord(io: Io, id: string, name: LayerChoice | undefined, change: (record: MemoryRecord) => MemoryRecord, message: string): { layer: Layer; record: MemoryRecord } {
+	const home = memoryHome(io.env);
+	return withHomeLock(home, () => {
+		const { layer, record: old } = findRecord(io, id, name);
+		const record = change(old);
+		writeRecords(home, [{ layer, record }], message);
+		return { layer, record };
+	});
 }
 
 /** A subcommand of `kalfa memory`. */
@@ -128,28 +143,24 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const { values, positionals } = parseCommandArgs(args, { ...layerOption, summary: { type: 'string' }, id: { type: 'string' } }, true);
 		const [oldId, ...extra] = positionals;
 		if (!oldId || extra.length) throw new UsageError('give the id of the record to supersede');
-		if (!values.summary?.trim()) throw new UsageError('give --summary "<one line>" for the new record');
-		const { layer, record: old, records } = findRecord(io, oldId, layerName(values.layer));
-		refuseRetired(old, 'supersede');
-		const { type } = old.header;
-		if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rule migrate moves this one into its Rule pack`);
-		// The successor is active, also for a proposed record: the supersede decides it.
-		const next: MemoryRecord = {
-			id: newId(records, type, values.summary, values.id),
-			header: newRecordHeader({ type, summary: values.summary, source: old.header.source }, today()),
-			body: (await io.stdin()).trim(),
-		};
-		if (records.some((r) => r.id === next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
-		const retired: MemoryRecord = { ...old, header: checkHeader({ ...old.header, status: 'superseded', 'superseded-by': next.id }) };
-		writeRecords(
-			memoryHome(io.env),
-			[
-				{ layer, record: next },
-				{ layer, record: retired },
-			],
-			`supersede ${old.id} with ${next.id} (${layer.label})`,
-		);
-		io.out(`${next.id} supersedes ${old.id} in the ${layer.label} layer`);
+		const { summary } = values;
+		if (!summary?.trim()) throw new UsageError('give --summary "<one line>" for the new record');
+		const name = layerName(values.layer);
+		const body = (await io.stdin()).trim();
+		const home = memoryHome(io.env);
+		const message = withHomeLock(home, () => {
+			const { layer, record: old, records } = findRecord(io, oldId, name);
+			refuseRetired(old, 'supersede');
+			const { type } = old.header;
+			if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rule migrate moves this one into its Rule pack`);
+			// The successor is active, also for a proposed record: the supersede decides it.
+			const next: MemoryRecord = { id: newId(records, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source }, today()), body };
+			if (records.some((r) => r.id === next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
+			const retired: MemoryRecord = { ...old, header: checkHeader({ ...old.header, status: 'superseded', 'superseded-by': next.id }) };
+			writeRecords(home, [next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
+			return `${next.id} supersedes ${old.id} in the ${layer.label} layer`;
+		});
+		io.out(message);
 		return 0;
 	},
 
@@ -158,11 +169,12 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const [id, ...proofWords] = positionals;
 		const proof = proofWords.join(' ').trim();
 		if (!id || !proof) throw new UsageError('give the id and the proof: kalfa memory confirm <id> "<how you checked it>"');
-		const { layer, record } = findRecord(io, id, layerName(values.layer));
-		refuseRetired(record, 'confirm');
-		const confirmed: MemoryRecord = { ...record, header: { ...record.header, confirmed: today() } };
-		writeRecords(memoryHome(io.env), [{ layer, record: confirmed }], `confirm ${id}: ${proof.replace(/\s+/g, ' ')}`);
-		io.out(`Confirmed ${id} (${layer.label}) on ${confirmed.header.confirmed}`);
+		const confirm = (record: MemoryRecord): MemoryRecord => {
+			refuseRetired(record, 'confirm');
+			return { ...record, header: { ...record.header, confirmed: today() } };
+		};
+		const { layer, record } = changeRecord(io, id, layerName(values.layer), confirm, `confirm ${id}: ${proof.replace(/\s+/g, ' ')}`);
+		io.out(`Confirmed ${id} (${layer.label}) on ${record.header.confirmed}`);
 		return 0;
 	},
 
@@ -176,10 +188,11 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const [id, ...reasonWords] = positionals;
 		const reason = reasonWords.join(' ').trim();
 		if (!id || !reason) throw new UsageError('give the id and the reason: kalfa memory close <id> "<why it is done>"');
-		const { layer, record } = findRecord(io, id, layerName(values.layer));
-		refuseRetired(record, 'close');
-		const closed: MemoryRecord = { ...record, header: checkHeader({ ...record.header, status: 'closed' }) };
-		writeRecords(memoryHome(io.env), [{ layer, record: closed }], `close ${id}: ${reason.replace(/\s+/g, ' ')}`);
+		const close = (record: MemoryRecord): MemoryRecord => {
+			refuseRetired(record, 'close');
+			return { ...record, header: checkHeader({ ...record.header, status: 'closed' }) };
+		};
+		const { layer } = changeRecord(io, id, layerName(values.layer), close, `close ${id}: ${reason.replace(/\s+/g, ' ')}`);
 		io.out(`Closed ${id} (${layer.label})`);
 		return 0;
 	},
@@ -192,26 +205,21 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 	async activate(args, io) {
 		const { values, positionals } = parseCommandArgs(args, layerOption, true);
 		const ids: string[] = positionals;
-		const plans = layersFor(io, layerName(values.layer)).map((layer) => {
-			const records = readLayer(layer);
-			const chosen = records.filter((r) => r.header.status === 'proposed' && (!ids.length || ids.includes(r.id)));
-			return { layer, chosen };
+		const layers = layersFor(io, layerName(values.layer));
+		const home = memoryHome(io.env);
+		const lines = withHomeLock(home, () => {
+			const plans = layers.map((layer) => ({ layer, chosen: readLayer(layer).filter((r) => r.header.status === 'proposed' && (!ids.length || ids.includes(r.id))) })).filter((p) => p.chosen.length);
+			const found = new Set(plans.flatMap((p) => p.chosen.map((r) => r.id)));
+			const missing = ids.filter((id) => !found.has(id));
+			if (missing.length) throw new KalfaError(`no proposed record ${missing.map((id) => `'${id}'`).join(', ')} here (kalfa memory list --status proposed)`);
+			const date = today();
+			return plans.map(({ layer, chosen }) => {
+				const active = chosen.map((r) => ({ layer, record: { ...r, header: { ...r.header, status: 'active' as const, confirmed: date } } }));
+				writeRecords(home, active, `activate ${active.length} proposed record(s) (${layer.label})`);
+				return `Activated ${active.length} record(s) in the ${layer.label} layer`;
+			});
 		});
-		const found = new Set(plans.flatMap((p) => p.chosen.map((r) => r.id)));
-		const missing = ids.filter((id) => !found.has(id));
-		if (missing.length) throw new KalfaError(`no proposed record ${missing.map((id) => `'${id}'`).join(', ')} here (kalfa memory list --status proposed)`);
-		const date = today();
-		const writes = plans
-			.filter((p) => p.chosen.length)
-			.map(({ layer, chosen }) => ({ layer, active: chosen.map((r): MemoryRecord => ({ ...r, header: { ...r.header, status: 'active', confirmed: date } })) }));
-		if (!writes.length) {
-			io.out('no proposed records here');
-			return 0;
-		}
-		for (const { layer, active } of writes) {
-			writeRecords(memoryHome(io.env), active.map((record) => ({ layer, record })), `activate ${active.length} proposed record(s) (${layer.label})`);
-			io.out(`Activated ${active.length} record(s) in the ${layer.label} layer`);
-		}
+		for (const line of lines.length ? lines : ['no proposed records here']) io.out(line);
 		return 0;
 	},
 

@@ -25,7 +25,7 @@ import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
 import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
 import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
-import { applyVerb, isLive, isOn, readThread, scanThreads, type Thread, writeThread } from './threads.ts';
+import { isLive, isOn, noteStep, readThread, scanThreads, type Thread } from './threads.ts';
 import { threadLine } from './view.ts';
 import { closeNote, closeNudge, closeOwnSession, isDone, reportResult } from './worker.ts';
 
@@ -131,8 +131,7 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 		if (agent !== thread.to) {
 			return { reported: false, notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
 		}
-		const next = applyVerb(thread, 'note', { side: 'receiver', by: agent, at: new Date().toISOString(), text: closeNote(record, root) });
-		writeThread(home, next, `request note ${id} (${agent}): Task ${record.id} closed`);
+		const next = noteStep(home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
 		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistry(home), env: context.env });
 		recordDeliveries(home, next, deliveries, false, new Date().toISOString());
 		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...deliveries.map(deliveryLine)].join('\n') };

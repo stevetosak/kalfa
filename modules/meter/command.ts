@@ -13,11 +13,12 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { ownTaskId } from '../../src/core/own-task.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
+import { sleepSync } from '../../src/core/sleep.ts';
 import { readRecord } from '../../src/core/task-record.ts';
 import { startReset } from './handlers.ts';
 import { driverOf, hostOf } from './host.ts';
 import { report } from './report.ts';
-import { readResets, resetJobSchema, runReset, sleepSync, spawnWaiter } from './reset.ts';
+import { readResets, resetJobSchema, runReset, spawnWaiter } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
 const DAY_MS = 86_400_000;
