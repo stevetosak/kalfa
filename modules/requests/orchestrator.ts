@@ -16,7 +16,7 @@ import type { Agent } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type HostSession, sameSession } from '../../src/core/host-session.ts';
 import { readLine, writeLine } from '../../src/core/line-of-work.ts';
-import { isOrchestrator, orchestratorTask, type OrchestratorTask } from '../../src/core/own-task.ts';
+import { isOrchestrator, nameSession, orchestratorTask, type OrchestratorTask } from '../../src/core/own-task.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { readRecord, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../src/core/task-record.ts';
@@ -91,7 +91,9 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 		if (!(error instanceof UnknownRole)) throw new KalfaError(`${host.name} could not start the orchestrator session: ${(error as Error).message}. ${stays}`);
 		throw new KalfaError(`this ${host.name} cannot start an orchestrator session: it is older than that role (${error.message}). ${stays} once a newer ${host.name} runs. Until then this session starts the parts itself, with kalfa worker and kalfa request new`);
 	}
-	writeLine(env, { host: host.name, id: session }, { task, repo: main });
+	const held: HostSession = { host: host.name, id: session };
+	writeLine(env, held, { task, repo: main });
+	nameSession(main, task, held);
 	return { task, dir: main, session, note };
 }
 

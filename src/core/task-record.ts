@@ -65,6 +65,8 @@ const headerSchema = z.strictObject({
 	thread: recordId.optional(),
 	/** The session that started the worker or the orchestrator of this Task for the Operator's own work (`kalfa worker`, `kalfa orchestrator`); its close reports there. */
 	starter: hostSessionSchema.optional(),
+	/** The orchestrator session that has this Task as its own, the last one where it started more than once; it stays after the close. For readers of the record: the session itself finds its Task by its line of work (own-task.ts). */
+	session: hostSessionSchema.optional(),
 	/** An orchestrator's Task has this field, also with no part yet, and no other Task has it: the parts of its work, in the order they started. */
 	parts: z.array(workPartSchema).optional(),
 	status: z.enum(['open', 'closed']),
