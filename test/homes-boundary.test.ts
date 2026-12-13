@@ -210,7 +210,9 @@ test('every other command that can write a home leaves the Shared one as it is f
 	const world = await filled();
 	const shared = stateOf(world.sharedHome);
 	for (const step of Object.values(WRITES_SOMETIMES).flat()) {
-		const { all } = await run(world, step);
+		const { all, code } = await run(world, step);
+		// No thread of these waits for the release, which is refused for that and not for its home.
+		assert.equal(code, step.args[1] === 'release' ? 1 : 0, `${shown(step)}: ${all}`);
 		assert.equal(stateOf(world.sharedHome), shared, `${shown(step)}: ${all}`);
 	}
 });

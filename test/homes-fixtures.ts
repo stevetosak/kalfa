@@ -8,11 +8,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { adapters } from '../src/adapters/index.ts';
+import type { Command } from '../src/cli/command.ts';
+import { installCommand } from '../src/cli/commands/install.ts';
 import { main } from '../src/cli/main.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { commitHome } from '../src/core/memory/home.ts';
 import { twoHomes } from '../src/core/memory/homes.ts';
+import { moduleDirs } from '../src/core/module-dirs.ts';
+import { machineSteps } from '../src/modules/index.ts';
 import { captureIo, tempDir } from './helpers.ts';
 
 export const LOCAL = 'quokka';
@@ -92,6 +97,17 @@ export function machine(list = `[github.com/o/${SHARED}*]`) {
 
 const PATH = process.env.PATH;
 
+/** `kalfa install` needs a built kalfa, and the tests run before the build. */
+function installOf(root: string): Command {
+	const built = join(root, 'built');
+	for (const file of ['kalfa-hook', join('adapters', 'claude', 'status-tap')]) {
+		mkdirSync(dirname(join(built, 'dist', file)), { recursive: true });
+		writeFileSync(join(built, 'dist', file), '');
+	}
+	writeFileSync(join(built, 'package.json'), '{}\n');
+	return installCommand(adapters, moduleDirs, () => built, machineSteps);
+}
+
 /** The machine whose files are at `root`, as the one this process works on. */
 function open(root: string) {
 	const [shared, shared2, local, local2] = Object.values(REPOS).map((name) => repoDir(root, name)) as [string, string, string, string];
@@ -103,10 +119,11 @@ function open(root: string) {
 	const home = join(root, 'home');
 	const outside = join(root, 'outside');
 	const env: NodeJS.ProcessEnv = { HOME: home, PATH: process.env.PATH };
+	const install = installOf(root);
 
 	const kalfa = async (cwd: string, args: string[], { stdin = '', session = {} }: { stdin?: string; session?: NodeJS.ProcessEnv } = {}): Promise<Run> => {
 		const io = captureIo(cwd, { ...env, ...session }, stdin);
-		const code = await main(args, io);
+		const code = args[0] === 'install' ? await install.run(args.slice(1), io) : await main(args, io);
 		const [out, err] = [io.stdout.join('\n'), io.stderr.join('\n')];
 		return { code, out, err, all: `${out}\n${err}` };
 	};
