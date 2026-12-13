@@ -262,7 +262,9 @@ the main checkout, where the branch is not its own and another orchestrator may
 run beside it. So its Task has a name and no branch, and the session finds it by
 its line of work, which kalfa keeps by the session host's id of the session and
 which outlives a `/clear` (built 2026-12-13). The line stays on that Task also
-when the orchestrator writes to the Task of one of its workers. A worktree and a
+when the orchestrator writes to the Task of one of its workers. The Task Record
+names that session as well, also after the close, so booster, which looks for a
+Task by its branch, can show this one at its session. A worktree and a
 branch for each orchestrator would have kept the one rule, but it was rejected:
 nothing would ever be committed there, and it would look like work to merge.
 

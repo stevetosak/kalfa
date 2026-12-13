@@ -61,7 +61,7 @@ async function started(...names: string[]) {
 	return { ...setup, root: setup.repo.main, prompts, orchestrators, own: orchestrators[0]! };
 }
 
-test('a main session, and one with no role, starts an orchestrator in the main checkout: its Task with the starter, no branch and no part yet', async () => {
+test('a main session, and one with no role, starts an orchestrator in the main checkout: its Task with the starter, its session, no branch and no part yet', async () => {
 	for (const starter of ['i1', 'i2']) {
 		const { base, infra, main, repo, host, calls, sessions } = ownMachine();
 		const { out, error } = await orchestrator(infra, starter === 'i1' ? main : inSession(base, 'i2'), args(), host);
@@ -74,6 +74,7 @@ test('a main session, and one with no role, starts an orchestrator in the main c
 		assert.ok(promptsOf(calls).every((p) => isAgentPrompt(p) && !p.includes('\n')), 'the host types it, and the idle guard lets it pass');
 		const { header } = readRecord(repo.main, 'both-tools')!;
 		assert.deepEqual([header.goal, header['done-when'], header.starter, header.parts, header.branch, header.status], ['Change both tools', 'both are merged and work together', ref, [], undefined, 'open']);
+		assert.deepEqual(header.session, { host: 'booster', id: 'new3' });
 		const line = readLine(base, { host: 'booster', id: 'new3' });
 		assert.deepEqual([line?.task, line?.repo], ['both-tools', repo.main]);
 		assert.equal(isOperatorHostSession(sessions.at(-1)!, base), false, 'results and answers reach it as typed prompts');
@@ -122,7 +123,10 @@ test('a name that another Task or a branch has is refused, and a worker takes ov
 	const gone = { ...host, sessions: () => host.sessions().filter((s) => s.role !== 'orchestrator') };
 	assert.match((await orchestrator(infra, main, args(), gone)).out, /^Task both-tools exists from an earlier start: using it/m);
 	assert.deepEqual(readRecord(root, 'both-tools')?.header.parts, [{ thread: 'x' }], 'with the parts it has');
-	assert.equal(readLine(base, { host: 'booster', id: host.sessions().at(-1)!.id })?.task, 'both-tools');
+	const second = { host: 'booster', id: host.sessions().at(-1)!.id } as const;
+	assert.notEqual(second.id, record.header.session?.id);
+	assert.equal(readLine(base, second)?.task, 'both-tools');
+	assert.deepEqual(readRecord(root, 'both-tools')?.header.session, second, 'the Task is the new session\'s now');
 });
 
 test('a host older than the role: the command says so, the Task stays, and the same command runs again', async () => {
@@ -139,12 +143,14 @@ test('a host older than the role: the command says so, the Task stays, and the s
 	assert.throws(() => down.start('/r', 'infra', 'worker', 'p'), (error) => error instanceof KalfaError && !(error instanceof UnknownRole) && error.message === 'booster new: no booster core is running');
 	assert.match((await orchestrator(infra, main, args(), { ...host, start: down.start })).error ?? '', /^booster could not start the orchestrator session: booster new: no booster core is running\. Task both-tools stays open, so the same command can run again$/);
 	assert.equal(calls.length, 0);
+	assert.equal(readRecord(repo.main, 'both-tools')?.header.session, undefined, 'no session has it yet');
 
 	// Later, with a newer booster, from another session: the result goes to the one that starts it now.
 	const again = await orchestrator(infra, inSession(base, 'i2'), args(), host);
 	assert.equal(again.error, undefined);
 	assert.match(again.out, /^Task both-tools exists from an earlier start: using it, with the goal and the Done when line it has$/m);
-	assert.deepEqual(readRecord(repo.main, 'both-tools')?.header.starter, { host: 'booster', id: 'i2' });
+	const { starter, session } = readRecord(repo.main, 'both-tools')!.header;
+	assert.deepEqual([starter, session], [{ host: 'booster', id: 'i2' }, { host: 'booster', id: 'new3' }]);
 	assert.deepEqual(calls.map((c) => c.slice(0, 4)), [['start', repo.main, 'infra', 'orchestrator']]);
 });
 
@@ -311,8 +317,33 @@ test('an orchestrator whose line of work is gone, or that runs elsewhere, is tol
 	assert.equal((await worker(root, own.env, ownArgs('feat/other'), host)).error, undefined);
 	writeLine(lost, { host: 'booster', id: own.id }, { task: 'feat-other', repo: root });
 	assert.match((await cli(host, root, lost, ['task', 'show'])).error ?? '', none);
+	// The record is from before it named its session: the write that brings the line back names it.
+	const before = readRecord(root, own.task)!;
+	writeRecord(root, { ...before, header: { ...before.header, session: undefined } });
 	await cli(host, root, lost, ['section', 'close', 'found', '--task', own.task], '**Done:** x\n');
 	assert.match((await cli(host, root, lost, ['task', 'show', '--handoff'])).out, /^Task both-tools: /);
+	const record = readRecord(root, own.task)!;
+	assert.deepEqual([record.header.session, record.sections.map((s) => s.title)], [{ host: 'booster', id: own.id }, ['found']]);
+	assert.equal(readRecord(root, 'feat-other')?.header.session, undefined, "a worker's Task names none");
+});
+
+test('the JSON names the session that has an orchestrator\'s Task, open and closed, and none for any other Task, whoever writes it', async () => {
+	const { root, host, orchestrators } = await started('one', 'two');
+	const [one, two] = orchestrators as [typeof orchestrators[0], typeof orchestrators[0]];
+	await worker(root, one.env, ownArgs(), host);
+	const sessionsOf = async () => {
+		const { tasks } = JSON.parse((await cli(host, root, one.env, ['task', 'list', '--json'])).out) as { tasks: { id: string }[] };
+		return Object.fromEntries(tasks.map((task) => [task.id, 'session' in task ? task.session : 'no key']));
+	};
+	const expected = { 'feat-own': 'no key', one: { host: 'booster', id: one.id }, two: { host: 'booster', id: two.id } };
+	assert.deepEqual(await sessionsOf(), expected);
+
+	// An orchestrator that writes to another one's Task, or to its worker's, does not become the session of it.
+	for (const task of ['two', 'feat-own']) assert.equal((await cli(host, root, one.env, ['section', 'close', 'a note', '--task', task], '**Done:** x\n')).error, undefined);
+	assert.equal((await cli(host, root, one.env, ['task', 'close'], '**Done when:** holds — merged\n')).error, undefined);
+	assert.deepEqual(await sessionsOf(), expected);
+	const shown = JSON.parse((await cli(host, root, two.env, ['task', 'show', '--json', '--task', 'one'])).out).task;
+	assert.deepEqual([shown.status, shown.session], ['closed', expected.one]);
 });
 
 test('its close leaves the result for the session that started it and ends its session; one whose Done when does not hold stays open', async () => {
