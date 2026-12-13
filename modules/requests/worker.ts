@@ -35,8 +35,6 @@ const MODULE = 'requests';
 
 /** The work given to a worker. */
 export interface WorkerOrder {
-	/** The project key of the repository the worker works in. */
-	repo: string;
 	branch: string;
 	goal: string;
 	doneWhen: string;
@@ -94,10 +92,11 @@ function earlierTask(root: string, task: string, source: WorkSource): TaskRecord
 	return record;
 }
 
-/** The main checkout of the repository `repo`, from the host's Project list; refused where the Module is off, since the Task close of `who` could not report there. */
-export function reportingCheckout(repo: string, who: Role, { host, settings }: Pick<StartDeps, 'host' | 'settings'>): string {
-	const folder = host.folderOf(repo);
-	if (!folder) throw new KalfaError(`${repo} is not in ${host.name}'s Project list, so kalfa cannot find its folder`);
+/** The main checkout of the repository of `agent`, from the host's Project list; refused where the Module is off, since the Task close of `who` could not report there. */
+export function reportingCheckout(agent: Agent, who: Role, { host, settings }: Pick<StartDeps, 'host' | 'settings'>): string {
+	if (!agent.store) throw new KalfaError(`Agent ${agent.name} has no store, so ${who === 'orchestrator' ? 'an' : 'a'} ${who} has no repository to work in`);
+	const folder = host.folderOf(agent.store);
+	if (!folder) throw new KalfaError(`${agent.store} is not in ${host.name}'s Project list, so kalfa cannot find its folder`);
 	const main = mainCheckout(folder);
 	if (!isModuleOn(MODULE, loadProject(main), settings)) {
 		throw new KalfaError(`the ${MODULE} Module is not on in ${main}, so the ${who}'s Task close could not report; turn it on (modules: in its kalfa.yaml, or in the machine settings)`);
@@ -105,12 +104,9 @@ export function reportingCheckout(repo: string, who: Role, { host, settings }: P
 	return main;
 }
 
-/** Starts a worker of `agent` for `source`, after the checks that keep its close able to report. */
+/** Starts a worker of `agent`, in the Agent's repository, for `source`, after the checks that keep its close able to report. */
 export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: StartDeps): WorkerStart {
-	if (agent.store !== order.repo) {
-		throw new KalfaError(`Agent ${agent.name} does not own ${order.repo} (it owns ${agent.store ?? 'no repository'}); work in another Agent's repository is a request to that Agent`);
-	}
-	const main = reportingCheckout(order.repo, 'worker', deps);
+	const main = reportingCheckout(agent, 'worker', deps);
 	const task = taskIdOf(order.branch);
 	const earlier = earlierTask(main, task, source);
 	const worktree = prepareWorktree(main, order.branch, deps.git, order.base);
@@ -140,7 +136,7 @@ export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrd
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
 	const { session, task, worktree } = started;
-	const note = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${order.repo}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
+	const note = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${agent.store}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
 	return { started, note };
 }
 

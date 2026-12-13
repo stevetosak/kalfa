@@ -128,15 +128,15 @@ _Avoid_: pointer, last task, context
 ### Agents
 
 **Agent**:
-A named owner of work: one repository, which is its Store, the live systems it owns and changes, and the sessions it runs (ADR 0005). Every repository in the session host's Project list has an Agent of its own (since 2026-12-12), with the name of its Project in lower case; the Infra Agent is the one with live systems, and keeps its name.
+A named owner of work: one repository, which is its Store, the live systems it owns and changes, and the sessions it runs (ADR 0005). Every repository in the session host's Project list has an Agent of its own, with the name of its Project in lower case; the Infra Agent is the one with live systems, and keeps its name.
 _Avoid_: bot, persona, role, subagent (a harness's in-session helper)
 
 **Store**:
-The repository that holds an Agent's context: its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key. It is also the repository the Agent works in: each Agent has one (since 2026-12-12).
+The one repository of an Agent: the Agent works in it, and it holds the Agent's context, which is its instruction file, its Rule pack, its Plans and ADRs, and the Project layer of its key.
 _Avoid_: context repo, home (the Memory home is another thing)
 
 **Agent's layer**:
-The Project layer of an Agent's Store. A session in the Store has it as its Project layer; one in a folder that no Agent owns gets it from the Agent its session host names, and `--layer agent` writes to it there. A finding that holds for several repositories goes to the Personal layer, not here.
+The Project layer of an Agent's Store. A session in the Store has it as its Project layer, and only one in a folder that no Agent owns sees it as a layer of its own: that of the Agent its session host names, with its rules in the session report. `--layer agent` writes to it there.
 _Avoid_: Agent layer as a third kind of Memory layer (it is a Project layer)
 
 **Agent registry**:

@@ -270,7 +270,7 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
 		...windowNotice(project, home, settingsOf(context)['window-days']),
 	].join('\n');
-	const agent = sessionContext(context.env, project).agentLayer?.agent;
+	const agent = sessionContext(context.env, project).hostedLayer?.agent;
 	return { context: cleanupSteps({ id: record.id, key, agent }, findings, upkeep, missed), notice };
 }
 

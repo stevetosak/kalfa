@@ -224,7 +224,7 @@ test("a worker whose record is in another checkout than the orchestrator's Task 
 	const other = ownMachine();
 	const host = { ...setup.host, folderOf: (key: string) => (key === 'github.com/o/app' ? other.repo.main : setup.host.folderOf(key)) };
 	const env = { ...setup.own.env, KALFA_AGENT: 'work' };
-	assert.equal((await worker(setup.root, env, ownArgs('feat/app', 'github.com/o/app'), host)).error, undefined);
+	assert.equal((await worker(setup.root, env, ownArgs('feat/app'), host)).error, undefined);
 	const record = readRecord(setup.root, setup.own.task)!;
 	assert.deepEqual(record.header.parts, [{ task: 'feat-app', repo: other.repo.main }]);
 	assert.equal(partsOf(record, setup.root, setup.base)?.[0]?.status, 'open');

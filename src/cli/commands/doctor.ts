@@ -159,7 +159,8 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 		return result.changed ? [`${adapter.name}: files missing or changed; run kalfa install`, ...result.report.map((line) => `  ${line}`)] : [`${adapter.name}: files current`];
 	}
 	const layout = adapter.project?.rules;
-	if (!layout || !project) return [`${adapter.name}: no rule files; the rules load from the session report`];
+	// No build writes the rules of an Agent the session host named for this folder.
+	if (!layout || !project || layer.agent) return [`${adapter.name}: no rule files; the rules load from the session report`];
 	const planned = planRuleFiles(layer, pack, layout, adapter.capabilities);
 	const { missing, changed } = staleFiles(project.root, planned.files);
 	missing.push(...planned.skills.filter((skill) => !existsSync(join(project.root, skill.target, SKILL_FILE))).map((skill) => skill.target));

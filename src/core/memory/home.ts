@@ -22,11 +22,11 @@ export interface Layer {
 	dir: string;
 	/** How messages name it: `personal`, or the project key. */
 	label: string;
-	/** Set on an Agent's layer (the Project layer of its Store) where a session in another repository sees it (ADR 0005). */
+	/** The Agent's name, on the layer of an Agent that the session host named for a folder no Agent owns (session-layers.ts). */
 	agent?: string;
 }
 
-/** What `--layer` names: a kind of layer, or the layer of the session's Agent. */
+/** What `--layer` names: a kind of layer, or the layer of the session's Agent, which in the Agent's own repository is the project's. */
 export type LayerChoice = LayerName | 'agent';
 
 /** The `--layer` value that names `layer` in the session that sees it. */

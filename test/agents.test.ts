@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Adapter } from '../src/adapters/adapter.ts';
 import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
@@ -13,6 +14,7 @@ import { ruleCommand } from '../src/cli/commands/rule.ts';
 import { layerFor, layerName } from '../src/cli/layers.ts';
 import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgent, unowned } from '../src/core/agents.ts';
 import type { BoosterProject } from '../src/core/booster.ts';
+import { readBuildState, writeBuildState } from '../src/core/build.ts';
 import { type Layer, memoryHome, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { sessionContext } from '../src/core/memory/session-layers.ts';
 import { readPack } from '../src/core/rules/pack.ts';
@@ -126,12 +128,12 @@ test("a session sees the Personal layer and the repository's, which in the Store
 	const env = machine();
 	const store = sessionContext(env, project(repo('work')));
 	assert.deepEqual(labels(store.layers), ['personal', 'github.com/o/work']);
-	assert.equal(store.agentLayer, store.layers[1]);
+	assert.equal(store.hostedLayer, undefined, 'the one layer there is the repository\'s');
 	const hosted = sessionContext({ ...env, KALFA_AGENT: 'work' }, project(repo('free')));
 	assert.deepEqual(labels(hosted.layers), ['personal', 'github.com/o/work [work]', 'github.com/o/free']);
-	assert.equal(hosted.agentLayer, hosted.layers[1]);
+	assert.equal(hosted.hostedLayer, hosted.layers[1]);
 	const noStore = sessionContext({ ...env, KALFA_AGENT: 'tools' }, project(repo('tools')));
-	assert.deepEqual([labels(noStore.layers), noStore.agent?.agent.name, noStore.agent?.by, noStore.agentLayer], [['personal', 'github.com/o/tools'], 'tools', 'host', undefined]);
+	assert.deepEqual([labels(noStore.layers), noStore.agent?.agent.name, noStore.agent?.by, noStore.hostedLayer], [['personal', 'github.com/o/tools'], 'tools', 'host', undefined]);
 	assert.deepEqual(labels(sessionContext({ ...env, KALFA_AGENT: 'infra' }, undefined).layers), ['personal', 'github.com/o/infra [infra]']);
 	assert.deepEqual(labels(sessionContext(env, project(repo('free'))).layers), ['personal', 'github.com/o/free']);
 });
@@ -223,6 +225,48 @@ test("an Agent's rule goes to its Store's pack; kalfa build writes it once in th
 	const report = sessionRules(project(free), hosted, 'claude', { project: claudeRules }, caps);
 	assert.match(report.context ?? '', /^Rules of the layer of Agent work \(github.com\/o\/work\) \(its Rule pack; no Agent of this folder, so no build writes them here\):\n- Use pnpm/m);
 	assert.equal(report.notice, undefined, 'the report is the normal way there, not a fault');
+});
+
+test("kalfa build removes the rules an earlier build wrote for an Agent beside the repository's own, also where the host names an Agent", async () => {
+	const env = machine();
+	for (const [name, session] of [['app', env], ['free', { ...env, KALFA_AGENT: 'work' }]] as const) {
+		const root = repo(name);
+		const layer = projectLayerOfKey(memoryHome(env), `github.com/o/${name}`);
+		await ruleCommand(adapters, () => []).run(['add', '--layer', 'project', '--summary', `A rule of ${name}.`], captureIo(root, session));
+		assert.equal(readPack(layer).length, 1);
+		// What the build of an Agent with several repositories left: files of its own, recorded with their hashes.
+		const earlier = { '.claude/rules/kalfa-agent/always.md': '# Rules of the layer of Agent work\n\n- Use pnpm in every app.\n', '.claude/rules/kalfa-agent/paths/sql.md': 'A rule by path.\n', '.claude/skills/deploy/SKILL.md': 'A rule as a skill.\n' };
+		const changed = '.claude/rules/kalfa-agent/paths/own.md';
+		const state = readBuildState(root);
+		for (const [path, text] of Object.entries({ ...earlier, [changed]: 'As kalfa wrote it.\n' })) {
+			mkdirSync(dirname(join(root, path)), { recursive: true });
+			writeFileSync(join(root, path), text);
+			state.harnesses.claude!.files[path] = createHash('sha256').update(text).digest('hex');
+		}
+		writeBuildState(root, state);
+		writeFileSync(join(root, changed), 'Changed by hand.\n');
+
+		const io = captureIo(root, session);
+		await buildCommand(adapters, () => []).run([], io);
+		for (const path of Object.keys(earlier)) {
+			assert.ok(!existsSync(join(root, path)), `${path} stayed in ${name}`);
+			assert.ok(io.stdout.includes(`  remove ${path}`), io.stdout.join('\n'));
+		}
+		assert.ok(existsSync(join(root, '.claude/rules/kalfa-project/always.md')), "the repository's own rules stay");
+		assert.ok(io.stdout.includes(`  keep ${changed} (no Module writes it any more, but it was changed by hand)`), io.stdout.join('\n'));
+		assert.deepEqual(Object.keys(readBuildState(root).harnesses.claude!.files), ['.claude/rules/kalfa-project/always.md']);
+	}
+});
+
+test("kalfa doctor says that a hosted Agent's rules load from the report, and does not send to a build that writes none", async () => {
+	const env = machine();
+	const free = repo('free');
+	const hosted = { ...env, KALFA_AGENT: 'work' };
+	await ruleCommand(adapters, () => []).run(['add', '--layer', 'agent', '--summary', 'Use pnpm in every app.'], captureIo(free, hosted));
+	const io = captureIo(free, hosted);
+	await doctorCommand(adapters, () => [], () => pkg, new Map(), () => undefined).run([], io);
+	assert.match(io.stdout.join('\n'), /github\.com\/o\/work: 1 rule\(s\): 1 always, 0 by path, 0 skill\(s\)\n\s+claude: no rule files; the rules load from the session report/);
+	assert.doesNotMatch(io.stdout.join('\n'), /run kalfa build/);
 });
 
 test('the session start names the Agent and its role in one line, first', async () => {

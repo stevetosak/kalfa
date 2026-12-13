@@ -41,9 +41,10 @@ The Operator decided the open points of the ADR on 2026-12-13, and the Plan is
 active since then. Two other Plans change the same ground and come before Part 2
 here. The [memory revision](plan-memory-revision.md) still has three project
 layers to move in its Part 5; the Personal, the kalfa and the infrastructure
-layers are done. [An Agent per repository](plan-agent-per-repository.md) still
-takes a layer out of `src/core/memory/session-layers.ts` in its Part 9, where
-Part 2 here places the homes.
+layers are done. [An Agent per repository](plan-agent-per-repository.md) took a
+layer out of `src/core/memory/session-layers.ts` in its Part 9 (2026-12-13), so
+Part 2 here has three to place: the Personal layer, the repository's, and that of
+an Agent the session host named for a folder no Agent owns.
 
 ## 1. Settle the design
 

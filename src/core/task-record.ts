@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { KalfaError } from './errors.ts';
 import { hostSessionSchema } from './host-session.ts';
 import { recordId } from './memory/record.ts';
+import { oneLine } from './one-line.ts';
 import { stateDir, statePath } from './private-dir.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
 
@@ -277,17 +278,39 @@ export const nextPart = (record: TaskRecord): string | undefined => record.close
 /** The first line of the Next part that tells where the Task stands; `undefined` before one is written. */
 export const nextLine = (record: TaskRecord): string | undefined => firstLine(nextPart(record));
 
+/** The most characters of each text of a Task in a view that tells where that one Task stands, and in a list of several. */
+export const SHORT_MAX = 600;
+export const LISTED_MAX = 240;
+
+/** A Task in a few lines: each text is one line, cut where it is too long. */
+export interface TaskInShort {
+	goal: string;
+	doneWhen?: string;
+	next?: string;
+}
+
+/**
+ * The goal, the finish line and the Next step for a view that only points at
+ * the Task, each at most `max` characters: a goal can be a page long, and a
+ * harness cuts a report that is too long. The Handoff has them whole.
+ */
+export function taskInShort(record: TaskRecord, max = SHORT_MAX): TaskInShort {
+	const short = (text: string | undefined) => (text ? oneLine(text, max) : undefined);
+	return { goal: oneLine(record.header.goal, max), doneWhen: short(record.header['done-when']), next: short(nextLine(record)) };
+}
+
 /** The few lines the Operator reads after /clear: what was done, where the work stands, what is next. */
 export function briefView(record: TaskRecord): string {
-	const { header, sections } = record;
+	const { sections } = record;
+	const { goal, doneWhen, next } = taskInShort(record);
 	const last = sections.at(-1);
 	const state = last ? `${last.title}: ${firstLine(last.parts.get('Found')) ?? firstLine(last.parts.get('Done')) ?? 'nothing recorded'}` : undefined;
 	return [
-		`Task ${record.id}: ${header.goal}`,
-		...(header['done-when'] ? [`  Done when: ${header['done-when']}`] : []),
+		`Task ${record.id}: ${goal}`,
+		...(doneWhen ? [`  Done when: ${doneWhen}`] : []),
 		`  Done: ${sections.length ? sections.map((s) => s.title).join('; ') : 'no Section closed yet'}`,
 		...(state ? [`  State: ${state}`] : []),
-		`  Next: ${nextLine(record) ?? 'not recorded'}`,
+		`  Next: ${next ?? 'not recorded'}`,
 	].join('\n');
 }
 

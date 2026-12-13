@@ -1,19 +1,19 @@
-// The layers a session sees (ADR 0003, ADR 0005): the Personal layer, the layer
-// of the session's Agent (the Project layer of its Store), and the Project
-// layer of the repository the session runs in. A session in the Store sees that
-// layer once, as its Project layer; only one in a folder that no Agent owns has
-// the two apart.
+// The layers a session sees (ADR 0003, ADR 0005): the Personal layer and the
+// Project layer of the repository it runs in, which in an Agent's repository is
+// the Agent's layer. Only a session in a folder that no Agent owns can have an
+// Agent from elsewhere, the one its session host names, and it sees the layer of
+// that Agent's repository as well.
 import { sessionAgent, type SessionAgentResult } from '../agents.ts';
 import type { Project } from '../project.ts';
 import { type Layer, memoryHome, personalLayer, projectKey, projectLayerOfKey } from './home.ts';
 
 export interface SessionContext extends SessionAgentResult {
-	/** Personal first, then the Agent's layer, then the repository's. */
+	/** Personal first and the repository's last; a hosted Agent's layer stands before the repository's. */
 	layers: Layer[];
 	/** The project key of the repository the session runs in; none outside a repository. */
 	key?: string;
-	/** The layer of the session's Agent, one of `layers`: none when the session has no Agent or its Agent no Store. */
-	agentLayer?: Layer;
+	/** The layer of an Agent the session host named for a folder no Agent owns, one of `layers`: none in an Agent's own repository, whose layer is the Agent's, and none for an Agent with no Store. */
+	hostedLayer?: Layer;
 }
 
 /** The Agent of a session in `project` and the layers the session sees. */
@@ -21,11 +21,10 @@ export function sessionContext(env: NodeJS.ProcessEnv, project: Project | undefi
 	const home = memoryHome(env);
 	const key = project ? projectKey(project.root) : undefined;
 	const found = sessionAgent(home, env, key);
-	const agent = found.agent?.agent;
-	const own = key ? projectLayerOfKey(home, key) : undefined;
-	const agentLayer = !agent?.store ? undefined : agent.store === key ? own : { ...projectLayerOfKey(home, agent.store), agent: agent.name };
-	const layers = [personalLayer(home), ...(agentLayer && agentLayer !== own ? [agentLayer] : []), ...(own ? [own] : [])];
-	return { ...found, layers, key, agentLayer };
+	const hosted = found.agent?.by === 'host' ? found.agent.agent : undefined;
+	const hostedLayer = hosted?.store ? { ...projectLayerOfKey(home, hosted.store), agent: hosted.name } : undefined;
+	const layers = [personalLayer(home), ...(hostedLayer ? [hostedLayer] : []), ...(key ? [projectLayerOfKey(home, key)] : [])];
+	return { ...found, layers, key, hostedLayer };
 }
 
 /** The layers a session in `project` sees. */
