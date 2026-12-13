@@ -7,12 +7,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { memoryHome } from '../../src/core/memory/homes.ts';
 import { hostTag } from '../../src/core/host-session.ts';
-import { readRecord, writeRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { waitingResults } from '../../src/core/waiting-results.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { cloned } from '../../test/space-fixtures.ts';
 import { fakeHost, inSession, machine, named, orchestrator, ownArgs, ownClose, ownMachine, request, worker } from '../../test/request-fixtures.ts';
 import { readThread, writeThread } from './threads.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 
 /** The same home, seen from the machine `two`. */
 function fromTwo(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -119,9 +120,9 @@ test("a name without a machine, from before it had one, is this machine's", asyn
 
 	const own = ownMachine();
 	await orchestrator(own.infra, own.main, ['--name', 'both', 'Both', '--done-when', 'it works'], own.host);
-	const record = readRecord(own.repo.main, 'both')!;
+	const record = readRecord(own.repo.main, 'both', own.base)!;
 	const { machine: _m, ...session } = record.header.session!;
-	writeRecord(own.repo.main, { ...record, header: { ...record.header, session } });
+	putRecord(own.repo.main, { ...record, header: { ...record.header, session } }, own.base);
 	own.sessions.splice(3);
 	assert.equal((await orchestrator(own.infra, own.main, ['--name', 'both', 'Both', '--done-when', 'it works'], own.host)).error, undefined);
 	assert.equal(hostTag(named('s1')), hostTag(old).replace('new0', 's1'), 'the shim knows no machine');

@@ -1,20 +1,20 @@
-// The Short-term window (ADR 0003). A closed Task Record stays in the
-// repository's state, with its Checkpoints, while open work may still need
-// it: while its Plan is open, while an open Task Record names it, or while it
-// closed fewer than N Active days ago, so the days a project lies idle do not
-// age it. A record leaves only after its Cleanup (reconciled); leaving moves
-// it and its Checkpoints to the project's folders in the Memory home, the
-// archive, where search still finds it.
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+// The Short-term window (ADR 0003). A closed Task Record stays beside the open
+// ones, with its Checkpoints, while open work may still need it: while its Plan
+// is open, while an open Task Record names it, or while it closed fewer than N
+// Active days ago, so the days a project lies idle do not age it. A record
+// leaves only after its Cleanup (reconciled); leaving moves it and its
+// Checkpoints to the archive in the project's layer, where search still finds
+// it. The records of a repository that still has them in `.kalfa/` leave for
+// the layer's `tasks/` and `checkpoints/`, which are their archive.
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
-import { checkpointsDir } from '../../src/core/checkpoint.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { commitHome, type Layer, layerCheckpointsDir, layerTasksDir } from '../../src/core/memory/home.ts';
-import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { isOpenPlan, parsePlan } from '../../src/core/plans.ts';
 import type { Project } from '../../src/core/project.ts';
-import { listRecords, type TaskRecord } from '../../src/core/task-record.ts';
+import type { TaskRecord } from '../../src/core/task-record.ts';
+import { archiveChange, changeStore, listRecords, markdownIn, readRecordOf, type TaskStore, tasksLayer } from '../../src/core/task-store.ts';
 
 /** Why a Task Record stays in the repository; a record with none leaves for the archive. */
 export type StayReason = 'open' | 'not reconciled' | 'plan open' | 'named by an open Task' | 'recent';
@@ -61,51 +61,55 @@ function planIsOpen(root: string, path: string): boolean {
 	}
 }
 
-function windowFacts(root: string, records: readonly TaskRecord[], days: number): WindowFacts {
+function windowFacts(root: string, records: readonly TaskRecord[], days: number, env: NodeJS.ProcessEnv): WindowFacts {
 	return {
 		planOpen: (path) => planIsOpen(root, path),
 		openTexts: records.filter((r) => r.header.status === 'open').map((r) => readFileSync(r.path, 'utf8')),
-		activeDays: activeDays(root),
+		activeDays: activeDays(root, env),
 		days,
 	};
 }
 
-const checkpointFiles = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith('.md')).sort() : []);
-
 /** The records among the repository's `records` that are outside the window. */
-export function outsideWindow(root: string, records: readonly TaskRecord[], days: number): TaskRecord[] {
-	const facts = windowFacts(root, records, days);
+export function outsideWindow(root: string, records: readonly TaskRecord[], days: number, env: NodeJS.ProcessEnv): TaskRecord[] {
+	const facts = windowFacts(root, records, days, env);
 	return records.filter((record) => stayReason(record, facts) === undefined);
 }
 
 /**
  * Moves each Task Record outside the window, with its Checkpoints, to the
- * archive in the project's `layer` in one commit, then removes them from the
- * repository's state. Returns the ids of the records that left. When the
- * commit fails it throws, and the repository keeps every file. The home's lock
- * covers the list too, since two Tasks of one repository can close at once.
+ * archive in one commit. Returns the ids of the records that left. When the
+ * commit fails it throws, and every file stays. The home's lock covers the list
+ * too, since two Tasks of one repository can close at once.
  */
-export function archiveOutsideWindow(project: Project, layer: Layer, days: number): string[] {
-	return withHomeLock(layer.home, () => archiveLocked(project, layer, days));
+export function archiveOutsideWindow({ root }: Project, days: number, env: NodeJS.ProcessEnv): string[] {
+	return changeStore(root, env, (store) => {
+		const leaving = outsideWindow(root, listRecords(root, env), days, env);
+		if (!leaving.length) return [];
+		const ids = leaving.map((record) => record.id);
+		const layer = store.layer ?? tasksLayer(env, store.main);
+		const change = store.layer ? archiveChange(layer, ids) : { write: copiesFrom(store, layer, leaving) };
+		commitHome(layer.home, change, `archive ${ids.length} Task Record${ids.length === 1 ? '' : 's'} (${layer.label}): ${ids.join(', ')}`);
+		if (!store.layer) {
+			for (const { id, path } of leaving) {
+				rmSync(path, { force: true });
+				rmSync(join(store.checkpoints, id), { recursive: true, force: true });
+			}
+		}
+		return ids;
+	});
 }
 
-function archiveLocked(project: Project, layer: Layer, days: number): string[] {
-	const leaving = outsideWindow(project.root, listRecords(project.root), days);
-	if (!leaving.length) return [];
-	const tasks = layerTasksDir(layer);
-	const checkpoints = layerCheckpointsDir(layer);
-	const write = leaving.flatMap((record) => {
-		const dir = checkpointsDir(project.root, record.id);
-		return [
-			{ path: join(tasks, `${record.id}.md`), text: readFileSync(record.path, 'utf8') },
-			...checkpointFiles(dir).map((name) => ({ path: join(checkpoints, record.id, name), text: readFileSync(join(dir, name), 'utf8') })),
-		];
+/** The records and their Checkpoints of a checkout that still has its own, as files of the layer. */
+function copiesFrom(store: TaskStore, layer: Layer, records: readonly TaskRecord[]): { path: string; text: string }[] {
+	return records.flatMap((record) => {
+		const dir = join(store.checkpoints, record.id);
+		return [copyOf(record, layer), ...markdownIn(dir).map((name) => ({ path: join(layerCheckpointsDir(layer), record.id, name), text: readFileSync(join(dir, name), 'utf8') }))];
 	});
-	const ids = leaving.map((record) => record.id);
-	commitHome(layer.home, { write }, `archive ${ids.length} Task Record${ids.length === 1 ? '' : 's'} (${layer.label}): ${ids.join(', ')}`);
-	for (const record of leaving) {
-		rmSync(record.path, { force: true });
-		rmSync(checkpointsDir(project.root, record.id), { recursive: true, force: true });
-	}
-	return ids;
+}
+
+/** The copy in the layer of a closed record that its checkout still has; refused over a live record there, which another checkout of the project has in work. */
+export function copyOf({ id, path }: TaskRecord, layer: Layer): { path: string; text: string } {
+	if (readRecordOf(layer, id)) throw new KalfaError(`another checkout of ${layer.label} has a Task Record '${id}' in the Memory home; move the records of this one there too: kalfa task migrate --dry-run`);
+	return { path: join(layerTasksDir(layer), `${id}.md`), text: readFileSync(path, 'utf8') };
 }

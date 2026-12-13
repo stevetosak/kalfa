@@ -17,6 +17,7 @@ import type { Share, SharedLayer } from '../../src/core/memory/share.ts';
 import { scanPack } from '../../src/core/rules/pack.ts';
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { listShares, syncListProblems } from '../../src/core/sync-list.ts';
+import { MOVE_RECORDS } from '../../src/core/task-checkouts.ts';
 import { homeGit } from './home-git.ts';
 import { belongsTo, connect, fetchHome, hasSharedHome, type Import, importHome, importRest, leftInLocal, makeSharedHome, planRest, projectsIn, type ThreadsOf, takeHome } from './init.ts';
 import { sideOf } from './merge.ts';
@@ -29,6 +30,8 @@ import { dropRepair, exportHome, faultLines, findingLines, importBundle, OTHER_S
 
 export interface SyncDeps {
 	threadsOf: ThreadsOf;
+	/** The repositories of this machine whose project is on the list while its Task Records are not in its layer, one line each. */
+	outsideOf: (list: readonly string[]) => string[];
 	/** The project the command runs in; none outside a repository. */
 	project?: string;
 	/** Asks the Operator for what the options do not say; none without a terminal. */
@@ -202,6 +205,9 @@ const checkLines = ({ findings, faults }: Import): string[] => [
 	findings.length ? `The secret scan found what must not leave this machine: ${findingLines(findings)}` : 'The secret scan found nothing in it',
 ];
 
+const OUTSIDE = 'The Task Records of these projects are not in the Memory home';
+const IN_EACH = `In each repository: ${MOVE_RECORDS}`;
+
 /** What the remote says: no branch yet, the Shared home of another machine, or why it cannot be asked. */
 type RemoteState = { first: boolean; hostKey?: string } | { fault: string };
 
@@ -256,7 +262,7 @@ const yesCommand = (list: readonly string[], target: SyncTarget): string =>
 
 const asideLine = (aside: string | undefined): string[] => (aside ? [`A Shared home that no session used, since there was no sync list, lies in ${aside} now`] : []);
 
-const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWithoutLogin }) => {
+const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, ask = askWithoutLogin }) => {
 	const { values } = parseCommandArgs(args, { remote: { type: 'string' }, key: { type: 'string' }, share: { type: 'string', multiple: true }, 'copy-to': { type: 'string' }, yes: { type: 'boolean' } });
 	const choice: Choice = { remote: values.remote, key: values.key, share: values.share ?? [] };
 	const known = loadSettings(io.env)['sync-list'];
@@ -294,6 +300,7 @@ const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWith
 	if (!list.length && prompter && !values.yes) list = await askList(prompter, projects);
 	if (!list.length) missing.push('--share <pattern>: the projects to share, once for each pattern; --share \'!<project>\' keeps one on this machine. Known here:', ...[...owners(projects)].map(([pattern, keys]) => `  --share '${pattern}'   ${names(keys)}`));
 	const homes = homesOf(list);
+	const outside = outsideOf(list);
 
 	if (remote && 'first' in remote && remote.hostKey) io.out(`The key of the host, taken at the first connection: ${remote.hostKey}. Compare it with the one on the host's own page`);
 	if (fault) io.out(`The remote cannot be read: ${fault}`);
@@ -301,11 +308,11 @@ const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWith
 
 	if (!values.yes) {
 		let stops = false;
-		if (list.length && second) io.out(secondLines(homes, project).join('\n'));
+		if (list.length && second) io.out(secondLines(homes, project, outside).join('\n'));
 		else if (list.length) {
 			const found = started ? await planRest(homes, threadsOf) : await makeInPassing(homes, threadsOf);
-			stops = found.findings.length + found.faults.length > 0;
-			io.out([started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...importLines(homes, found.share, project), ...checkLines(found)].join('\n'));
+			stops = found.findings.length + found.faults.length + outside.length > 0;
+			io.out([started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...importLines(homes, found.share, project), ...checkLines(found), ...(outside.length ? [`${OUTSIDE}, so they would not go along:`, ...outside.map((line) => `  ${line}`), IN_EACH] : [])].join('\n'));
 		}
 		if (stops) io.out('Nothing was changed, and kalfa sync init moves nothing before that is put right or its project is off the list');
 		else if (missing.length) io.out(['Still missing:', ...missing].join('\n'));
@@ -315,9 +322,10 @@ const init: Run = async (args, io, { threadsOf, project, prompter, ask = askWith
 
 	if (fetched) {
 		const { aside } = takeHome(io.env, homes, fetched, target!);
-		io.out([`The Shared home of the remote is in ${homes.shared}`, ...asideLine(aside), ...secondLines(homes, project).slice(1)].join('\n'));
+		io.out([`The Shared home of the remote is in ${homes.shared}`, ...asideLine(aside), ...secondLines(homes, project, outside).slice(1)].join('\n'));
 		return sync();
 	}
+	if (outside.length) throw new KalfaError(`nothing was moved. ${OUTSIDE}, so they would not go along: ${outside.join('; ')}. ${IN_EACH}`);
 	if (started) {
 		if (!(remote as { first: boolean }).first && !(await belongsTo(homes, target!))) {
 			throw new KalfaError(`the remote holds the Shared home of another machine, and this machine has one of its own in ${homes.shared} since its sync list was written; nothing joins the two. To take the remote's, move that folder away and run this again`);
@@ -344,13 +352,14 @@ async function makeInPassing(homes: TwoHomes, threadsOf: ThreadsOf): Promise<Imp
 }
 
 /** What another machine gets, and what of its own stays. */
-function secondLines(homes: TwoHomes, project: string | undefined): string[] {
+function secondLines(homes: TwoHomes, project: string | undefined, outside: readonly string[]): string[] {
 	const left = leftInLocal(homes);
 	const named = project === undefined || listShares(homes.list, project) ? left : [];
 	return [
 		'The remote has the Shared home of another machine. It becomes the Shared home here, with its Personal layer in every project.',
 		'The Memory home of this machine stays whole as its Local home, with its own Personal layer, which holds in its Local projects alone.',
 		...(left.length ? [`${plural(left.length, 'project')} on the list ${left.length === 1 ? 'has' : 'have'} memory in the Local home, which ${left.length === 1 ? 'its' : 'their'} sessions do not read: run kalfa sync add in ${left.length === 1 ? 'its repository' : 'each repository'}${named.length ? `: ${named.join(', ')}` : ''}`] : []),
+		...(outside.length ? [`${OUTSIDE}, so they stay on this machine until they move there. ${IN_EACH}`, ...outside.map((line) => `  ${line}`)] : []),
 	];
 }
 

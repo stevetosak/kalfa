@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { KalfaError } from '../errors.ts';
+import { dropEmptyFolders } from '../files-below.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
@@ -112,7 +113,7 @@ const NO_NOTES = ['.', `:(exclude,glob)**/${NOTES_FOLDER}/**`];
 export const isNote = (path: string): boolean => dirname(path).split('/').includes(NOTES_FOLDER);
 
 /** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
-export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills', NOTES_FOLDER]);
+export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'archive', 'active-days', 'deferred', 'rules', 'skills', NOTES_FOLDER]);
 
 /** The parts of the shortest project key: `local/<folder>`, or a host, an owner and a repository, which can have the name of a layer's folder. */
 export const shortestKey = (host: string | undefined): number => (host === 'local' ? 2 : 3);
@@ -172,13 +173,13 @@ export function readLayer(layer: Layer): MemoryRecord[] {
 }
 
 /**
- * The folder of a project's closed Task Records in its layer: each is copied
- * here at Task close, and the copy is the archive once the record has left the
- * repository (ADR 0003).
+ * The folder of a project's Task Records in its layer (src/core/task-store.ts).
+ * A repository that still has its records itself has the copies of its closed
+ * ones here.
  */
 export const layerTasksDir = (layer: Layer): string => join(layer.dir, 'tasks');
 
-/** The folder of the archived Task Records' Checkpoints in a project's layer: `<task>/<file>`, as in the repository. */
+/** The folder of the Task Records' Checkpoints in a project's layer: `<task>/<file>`. */
 export const layerCheckpointsDir = (layer: Layer): string => join(layer.dir, 'checkpoints');
 
 // The home's git runs with no hooks, no signing and its own identity, so a
@@ -357,6 +358,8 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		const rel = inside(path);
 		if (!existsSync(path) || (to !== undefined && !isCopied(path, to))) return [];
 		rmSync(path);
+		// Git keeps no empty folder either, so every clone of the home is alike.
+		dropEmptyFolders(home, dirname(path));
 		return [rel];
 	});
 	const paths = [...written, ...removed];

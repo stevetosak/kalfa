@@ -2,15 +2,17 @@
 // each test pins the whole document: a field that changes or appears fails here.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { main } from '../src/cli/main.ts';
-import { writeRecord } from '../src/core/task-record.ts';
-import { captureIo, gitRepo, tempRepo } from './helpers.ts';
+import { captureIo, gitRepo, tempDir, tempRepo } from './helpers.ts';
+import { putRecord, setWritten } from './task-fixtures.ts';
+
+/** The machine of these tests. */
+const env = { HOME: tempDir() };
 
 async function run(root: string, ...argv: string[]) {
-	const io = captureIo(root);
+	const io = captureIo(root, env);
 	const code = await main(argv, io);
 	return { code, stdout: io.stdout, stderr: io.stderr.join('\n') };
 }
@@ -27,9 +29,9 @@ const WRITTEN = new Date('2026-11-22T10:00:00.000Z');
 
 function taskRepo() {
 	const root = gitRepo({ '.gitignore': '.kalfa/\n' });
-	const write = (record: Parameters<typeof writeRecord>[1]) => {
-		const path = writeRecord(root, record);
-		utimesSync(path, WRITTEN, WRITTEN);
+	const write = (record: Parameters<typeof putRecord>[1]) => {
+		const path = putRecord(root, record, env);
+		setWritten(root, record.id, env, WRITTEN);
 		return path;
 	};
 	const closed = write({

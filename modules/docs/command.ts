@@ -7,7 +7,7 @@ import { type Command, parseCommandArgs, UsageError } from '../../src/cli/comman
 import { taskId } from '../../src/cli/commands/task.ts';
 import { requireModule, requireProject } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { logDraft, logFileIn } from './draft.ts';
 import { checkBranch, defaultBranch } from './gate.ts';
 import { docsSettings, HOW_TO_PASS } from './handlers.ts';
@@ -25,7 +25,7 @@ export function docsCommand(today = () => new Date().toISOString().slice(0, 10))
 				const { values } = parseCommandArgs(rest, { task: { type: 'string' }, out: { type: 'string' } });
 				requireModule(project, 'docs', io.env);
 				const id = taskId(project, values.task, io.env);
-				const record = readRecord(project.root, id);
+				const record = readRecord(project.root, id, io.env);
 				if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa task start "<goal>" --done-when "<finish line>"`);
 				const draft = logDraft(record, today());
 				if (!values.out) {

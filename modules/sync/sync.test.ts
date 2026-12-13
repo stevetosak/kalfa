@@ -5,15 +5,19 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
+import { activeDays, markActiveDay } from '../../src/core/active-days.ts';
+import { writeCheckpoint } from '../../src/core/checkpoint.ts';
 import { commitHome } from '../../src/core/memory/home.ts';
 import { HOME_FORMAT } from '../../src/core/memory/home-format.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
+import { changeRecord, listRecords, readRecord } from '../../src/core/task-store.ts';
 import { tempDir } from '../../test/helpers.ts';
+import { cloned } from '../../test/space-fixtures.ts';
 import { changesBetween, homeGit, moveLiveFiles } from './home-git.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { REMOTE_REF } from './remote-home.ts';
 import { dropRepair, syncHome, type SyncResult, syncLock, waitingCommits } from './sync.ts';
-import { filesOf, git, inProject, type Machine, personal, recordText, twoMachines } from './sync-fixtures.ts';
+import { filesOf, git, inProject, KEY, type Machine, personal, recordText, twoMachines } from './sync-fixtures.ts';
 import { mergeDir, noteState, readState, readStop } from './sync-folder.ts';
 
 const A = 'personal/a.md';
@@ -117,6 +121,41 @@ for (const [what, stop] of Object.entries(STOPS)) {
 		assert.equal(git(two.home, 'for-each-ref', '--format=%(refname)', 'refs/kalfa'), '', 'nothing of the repair is left');
 	});
 }
+
+test('Task Records, Checkpoints and Active days of two machines merge; Sections that both add to one record stop the sync, and neither is lost', async () => {
+	const { one, two } = await twoMachines();
+	const repos = [one, two].map(() => {
+		const { main } = cloned({}, 'app');
+		git(main, 'remote', 'set-url', 'origin', `git@github.com:${KEY.slice('github.com/'.length)}.git`);
+		return main;
+	}) as [string, string];
+	const start = (m: Machine, root: string, id: string) => changeRecord(root, id, m.env, 'started', () => ({ id, header: { schema: 1, goal: `Of ${id}`, status: 'open', started: '2026-12-01' }, sections: [] }));
+	const close = (m: Machine, root: string, title: string) => changeRecord(root, 'feat-x', m.env, title, (record) => record && { ...record, sections: [...record.sections, { title, closedAt: '2026-12-02T10:00:00.000Z', parts: new Map([['Done', title]]) }] });
+	const titles = (m: Machine, root: string) => readRecord(root, 'feat-x', m.env)!.sections.map((s) => s.title);
+
+	start(one, repos[0], 'feat-x');
+	await one.synced();
+	await two.synced();
+	assert.deepEqual(listRecords(repos[1], two.env).map((r) => r.id), ['feat-x'], 'the Task is open on the other machine');
+
+	start(one, repos[0], 'of-one');
+	close(two, repos[1], 'On two');
+	[one, two].forEach((m, i) => markActiveDay(repos[i]!, m.env, new Date(2026, 11, 3 + i)));
+	writeCheckpoint(repos[0], { task: 'feat-x', trigger: 'auto', at: '2026-12-02T11:00:00.000Z', summary: 'Where one stood.' }, one.env);
+	for (const m of [one, two, one]) await m.synced();
+	assert.deepEqual(one.state(), two.state());
+	assert.deepEqual(Object.keys(one.state().files).filter((path) => /\/(tasks|checkpoints|active-days)\//.test(path)), ['active-days/one', 'active-days/two', 'checkpoints/feat-x/20261202T110000Z-auto.md', 'tasks/feat-x.md', 'tasks/of-one.md'].map(inProject));
+	assert.deepEqual([one, two].map((m, i) => [titles(m, repos[i]!), activeDays(repos[i]!, m.env, '2026-12-03').filter((day) => day < '2026-12-05')]), Array(2).fill([['On two'], ['2026-12-03', '2026-12-04']]));
+
+	close(one, repos[0], 'One goes on');
+	close(two, repos[1], 'Two goes on');
+	await one.synced();
+	const before = two.state();
+	const { outcome, stop } = await two.sync();
+	assert.deepEqual([outcome, stop?.files.map(({ path, why }) => [path, why])], ['stopped', [[inProject('tasks/feat-x.md'), 'both machines changed it']]]);
+	assert.deepEqual(two.state(), before);
+	assert.deepEqual([titles(one, repos[0]), titles(two, repos[1])], [['On two', 'One goes on'], ['On two', 'Two goes on']], 'each goes on with its own');
+});
 
 test('a file that one machine removed and the other changed stops, though it has no markers, and is not taken as joined by itself', async () => {
 	const { one, two } = await twoMachines();

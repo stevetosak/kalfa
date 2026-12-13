@@ -4,15 +4,17 @@
 // so no copy can go stale. A part whose record cannot be read is named with the
 // reason, and the others still show. A thread is the requests Module's record,
 // so this stands here and not in the Core.
+import { existsSync } from 'node:fs';
 import { agentHostOf, type HostOf } from '../core/agent-host.ts';
 import type { ContextPart } from '../core/context-fit.ts';
 import { KalfaError } from '../core/errors.ts';
 import { hasCommit } from '../core/git.ts';
 import { thisMachine } from '../core/machine-name.ts';
-import { projectKey } from '../core/memory/home.ts';
-import { placeOf } from '../core/memory/homes.ts';
+import { projectKey, projectLayerOfKey } from '../core/memory/home.ts';
+import { homeOfKey, placeOf } from '../core/memory/homes.ts';
 import { oneLine } from '../core/one-line.ts';
-import { handoffView, nextLine, notPushed, readRecord, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
+import { handoffView, nextLine, notPushed, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
+import { readRecord, readRecordOf } from '../core/task-store.ts';
 import { readThread } from '../../modules/requests/threads.ts';
 
 /** The most characters of a part's title, its Next and the reason it cannot be read. */
@@ -42,16 +44,24 @@ export interface PartState {
 
 type TaskPart = Extract<WorkPart, { task: string }>;
 
-/** The checkout with the record of a part that names a project: the one the session host knows for it, else the orchestrator's own at `root` when it is of that project. */
+/** The checkout of a project whose records are not in its layer: the one the session host knows for it, else the orchestrator's own at `root` when it is of that project. */
 function checkoutOf(project: string, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf): string {
 	const folder = hostOf(env)?.folderOf(project) ?? (project === projectKey(root) ? root : undefined);
-	if (!folder) throw new KalfaError(`this machine's session host has no folder of ${project}`);
+	if (!folder) throw new KalfaError(`it is not in the layer of ${project}, and this machine's session host has no folder of that project`);
 	return folder;
 }
 
+/** The record of a part that names a project: from its layer, so this machine needs no checkout of it. */
+function recordOfProject(project: string, id: string, root: string, env: NodeJS.ProcessEnv): TaskRecord | undefined {
+	const home = homeOfKey(env, project);
+	if (!placeOf(env, projectKey(root)).reads.includes(home)) throw new KalfaError('its project is a Local one, which a session in a Shared project does not read');
+	return readRecordOf(projectLayerOfKey(home, project), id);
+}
+
 function taskState({ task: id, project, repo }: TaskPart, root: string, env: NodeJS.ProcessEnv, hostOf: HostOf): PartState {
-	const checkout = project ? checkoutOf(project, root, env, hostOf) : (repo ?? root);
-	const record = readRecord(checkout, id);
+	const inLayer = project && recordOfProject(project, id, root, env);
+	const checkout = inLayer || !project || (repo && existsSync(repo)) ? (repo ?? root) : checkoutOf(project, root, env, hostOf);
+	const record = inLayer || readRecord(checkout, id, env);
 	if (!record) return { kind: 'task', id, problem: `no Task Record in ${checkout}` };
 	const { status, goal } = record.header;
 	return { kind: 'task', id, status, title: goal, verdict: status === 'closed' ? verdictOf(record) : undefined, next: nextLine(record) };

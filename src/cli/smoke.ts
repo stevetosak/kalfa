@@ -30,6 +30,8 @@ const PERSONAL_RULES = '.claude/rules/kalfa-personal/always.md';
 const RETIRED_INSTRUCTIONS = '.claude/rules/kalfa-memory.md';
 /** The Memory home kalfa memory creates, the Operator's data: kalfa uninstall keeps it. */
 const MEMORY_HOME = '.local/share/kalfa/memory';
+/** Which repository has its Task Records there (src/core/task-store.ts). */
+const TASK_PLACES = '.local/share/kalfa/task-places';
 const FINDING = 'Smoke finding from the Task.';
 const REMEMBERED = 'Smoke remembered finding.';
 const ROOT_HUB = 'Smoke map of the project layer.';
@@ -241,11 +243,13 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		},
 	},
 	{
-		name: 'the private folder is refused until git ignores it',
+		name: 'a Task Record goes into the Memory home and leaves the repository as it is',
 		run(world) {
-			const out = exec(world, 'kalfa', ['task', 'start', GOAL, '--done-when', 'it works']);
-			expect(out.status === 1 && out.stderr.includes('git does not ignore it'), `kalfa task start was not refused: ${out.stderr.trim()}`);
-			expect(!existsSync(join(world.repo, '.kalfa')), '.kalfa/ was created');
+			const before = snapshot(world.repo, ['.git']);
+			const out = kalfa(world, ['task', 'start', GOAL, '--done-when', 'it works']);
+			const changed = differences(before, snapshot(world.repo, ['.git']));
+			expect(!changed.length, `kalfa task start changed the repository: ${changed.join(', ')}`);
+			expect(kalfa(world, ['task', 'list']).includes(GOAL), `the Task is not in the list after: ${out.trim()}`);
 		},
 	},
 	{
@@ -255,7 +259,6 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(isDeepStrictEqual(parse(read(world, 'kalfa.yaml')), { schema: 1, modules: ['smoke'], plans: ['docs/**/*.md'] }), 'kalfa.yaml is not as expected');
 			expect(read(world, '.gitignore').split('\n').includes('.kalfa/'), '.gitignore does not ignore .kalfa/');
 			expect(read(world, 'CLAUDE.md').startsWith('@AGENTS.md\n'), 'CLAUDE.md does not import AGENTS.md');
-			kalfa(world, ['task', 'start', GOAL, '--done-when', 'it works']);
 			world.afterInit = snapshot(world.repo, ['.git', '.kalfa']);
 			passSecond(world);
 		},
@@ -315,7 +318,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			kalfa(world, ['memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', PROJECT_FACT]);
 			// The smoke repository has no origin, so its layer is keyed by the folder name.
 			expect(existsSync(join(home, 'projects', 'local', 'repo', 'smoke-project-fact.md')), 'the project record is not keyed local/repo');
-			const log = exec(world, 'git', ['log', '--format=%s'], { cwd: home });
+			const log = exec(world, 'git', ['log', '-2', '--format=%s'], { cwd: home });
 			expect(log.status === 0 && log.stdout.trim() === 'add fact smoke-project-fact (local/repo)\nhand edits', `the Memory home does not hold the hand edit and the write as two commits: ${log.stdout.trim()}`);
 			kalfa(world, ['memory', 'confirm', 'smoke-personal-rule', 'read back in the smoke']);
 			expect(kalfa(world, ['memory', 'show', 'smoke-personal-rule']).includes('confirm smoke-personal-rule: read back in the smoke'), 'show does not list the proof of the confirm');
@@ -360,8 +363,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			const task = /`kalfa task reconciled --task (\S+)`/.exec(close)?.[1];
 			expect(close.includes('Cleanup of Task') && close.includes(`: ${FINDING}`) && task !== undefined, `task close does not give the Cleanup of the finding: ${close.trim()}`);
 			const home = join(world.home, MEMORY_HOME);
-			const copies = readdirSync(join(home, 'projects', 'local', 'repo', 'tasks'));
-			expect(copies.length === 1, `the Task Record is not copied into the Memory home: ${copies.join(', ')}`);
+			const records = readdirSync(join(home, 'projects', 'local', 'repo', 'tasks'));
+			expect(records.length === 1, `the Task Record is not in its project's layer: ${records.join(', ')}`);
 			kalfa(world, ['memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', REMEMBERED, '--source', `Task ${task}`]);
 			kalfa(world, ['task', 'reconciled', '--task', task!]);
 			expect(/\nreconciled: \d{4}-\d{2}-\d{2}\n/.test(kalfa(world, ['task', 'show', '--task', task!])), 'kalfa task reconciled did not mark the record');
@@ -484,8 +487,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			// The bin and cache folders are the user's own; kalfa leaves them, empty. Its backups stay.
 			const backup = new RegExp(`^${USER_SETTINGS.replace(/\./g, '\\.')}\\.bak-kalfa-\\S+ is new$`);
 			const userFolders = ['.local', relative(world.home, world.bin), '.cache'].map((path) => `${path} is new`);
-			// The Memory home holds the Operator's records, not kalfa's install: it stays, and the file of its lock with it.
-			const memory = (d: string) => MEMORY_HOME.split('/').some((_, i, parts) => d === `${parts.slice(0, i + 1).join('/')} is new`) || d.startsWith(`${MEMORY_HOME}/`) || d === `${homeLockPath(MEMORY_HOME)} is new`;
+			// The Memory home holds the Operator's records, not kalfa's install: it stays, with the file of its lock and the place of each repository's Task Records in it.
+			const memory = (d: string) => MEMORY_HOME.split('/').some((_, i, parts) => d === `${parts.slice(0, i + 1).join('/')} is new`) || d.startsWith(`${MEMORY_HOME}/`) || d === `${homeLockPath(MEMORY_HOME)} is new` || d.startsWith(TASK_PLACES);
 			const home = differences(world.homeBefore!, snapshot(world.home)).filter((d) => !userFolders.includes(d) && d !== `${USER_SETTINGS} changed` && !backup.test(d) && !memory(d));
 			expect(!home.length, `left in HOME: ${home.join(', ')}`);
 		},

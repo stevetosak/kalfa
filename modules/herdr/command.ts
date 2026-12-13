@@ -12,6 +12,7 @@ import type { Io } from '../../src/cli/io.ts';
 import { openRecord, taskId } from '../../src/cli/commands/task.ts';
 import { requireModule, requireProject } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { placeOfProject } from '../../src/core/memory/homes.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
 import { checkLimits, type LimitVerdict, limitsPath } from '../../src/core/usage-limits.ts';
@@ -59,7 +60,7 @@ export function herdrCommand(adapters: ReadonlyMap<string, Adapter>, deps: Herdr
 			});
 			const project = requireProject(io);
 			requireModule(project, 'herdr', io.env);
-			const record = openRecord(project, taskId(project, values.task, io.env));
+			const record = openRecord(project, taskId(project, values.task, io.env), io.env);
 			const adapter = harness(adapters, io.env, values.harness);
 			const result = continueTask({
 				task: record.id,
@@ -101,7 +102,7 @@ export function boardCommand(adapters: ReadonlyMap<string, Adapter>, deps: Board
 			} catch (error) {
 				throw new KalfaError(`kalfa board reads its sessions from Herdr, and herdr failed: ${errorText(error)}`);
 			}
-			const lookups = diskLookups(adapters, io.env, (deps.now ?? Date.now)());
+			const lookups = diskLookups(adapters, io.env, (deps.now ?? Date.now)(), loadProject(io.cwd));
 			const finished = finishedWorkspaces(snapshot, lookups);
 			io.out(values.clean ? cleanWorkspaces(exec, snapshot, finished, values.yes === true).join('\n') : renderBoard(snapshot, lookups, finished));
 			return 0;
@@ -178,8 +179,9 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 				io.out(openPopup(deps.exec ?? herdrCli, io.env, io.cwd, pane));
 				return 0;
 			}
-			const settings = spaceSettings(loadSettings(io.env), loadProject(io.cwd));
-			const context: SpaceContext = { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun, env: io.env };
+			const project = loadProject(io.cwd);
+			const settings = spaceSettings(loadSettings(io.env), project);
+			const context: SpaceContext = { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun, env: io.env, place: placeOfProject(io.env, project) };
 			if (sub === 'new') return spaceForm(rest, io, context, deps.prompter);
 
 			const { values, positionals } = parseCommandArgs(

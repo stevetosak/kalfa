@@ -7,7 +7,8 @@
 // without them, the size of the last session start's context against the
 // harness's cap, each layer's Rule pack against its Instruction files, and
 // whether the build is up to date, the Memory home with its format number and
-// what stops a write there, and the Agents: the registry, each project of
+// what stops a write there, where the Task Records are and what stands wrong
+// there, and the Agents: the registry, each project of
 // booster's Project list with no owner, and this session's Agent (ADR 0005).
 // A broken part is reported and the next part still runs; only a broken project
 // file stops it.
@@ -22,7 +23,7 @@ import { KalfaError } from '../../core/errors.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
 import { allLayers, homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
-import { isShared, type Place, placeOfProject, twoHomes } from '../../core/memory/homes.ts';
+import { isShared, type Place, placeOfProject, readsProjectAt, twoHomes } from '../../core/memory/homes.ts';
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../../core/memory/share.ts';
 import { machineName } from '../../core/machine-name.ts';
 import { homeFormat } from '../../core/memory/home-format.ts';
@@ -33,12 +34,16 @@ import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } fro
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
 import { onPath } from '../../core/path-lookup.ts';
+import { mainCheckout, statePath } from '../../core/private-dir.ts';
 import { planRuleFiles, staleFiles } from '../../core/rules/files.ts';
 import { type PackRule, SKILL_FILE, scanPack } from '../../core/rules/pack.ts';
 import { applyUserRules, planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings, memoryBudgets, settingsPath } from '../../core/settings.ts';
 import { samePath } from '../../core/same-path.ts';
 import { installedSkills, skillRefs } from '../../core/skill-refs.ts';
+import { strayFiles } from '../../core/task-migration.ts';
+import { knownCheckouts, MOVE_RECORDS, outsideLayer } from '../../core/task-checkouts.ts';
+import { checkoutStore, isInCheckout, markdownIn, readPlace, tasksLayer } from '../../core/task-store.ts';
 import { coreNeeds } from '../../modules/core.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 import type { Io } from '../io.ts';
@@ -224,6 +229,25 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 	];
 }
 
+/** Where the Task Records of this repository are, and what stands wrong in the repositories kalfa knows here. A Shared project's session names no Local one. */
+function taskRecordLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
+	const place = placeOfProject(env, project);
+	const here = project && mainCheckout(project.root);
+	const mains = knownCheckouts(env, [...(here ? [here] : []), ...(projects() ?? []).map((p) => p.dir)]).filter((main) => main === here || readsProjectAt(env, place, main));
+	const old = mains.filter((main) => isInCheckout(env, main));
+	const lines = old.map((main) => `not in the Memory home yet: ${main} (${plural(markdownIn(checkoutStore(main).tasks).length, 'record')}); there: ${MOVE_RECORDS}`);
+	for (const main of mains.filter((dir) => readPlace(env, dir))) {
+		const strays = strayFiles(main);
+		if (strays.length) lines.push(`problem: ${plural(strays.length, 'file')} in the old place, which no command reads: ${strays.map((file) => statePath(main, file)).join(', ')}`);
+		const where = outsideLayer(env, main);
+		if (where) lines.push(`problem: those of ${main} are ${where}; there: ${MOVE_RECORDS}`);
+	}
+	const own = here && (old.includes(here) ? statePath(here) : tasksLayer(env, here).dir);
+	return [own ? `in ${own}` : lines.length ? '' : 'nothing stands wrong', ...lines];
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const projectKeys = (home: string): string[] => allLayers(home).flatMap((layer) => (layer.name === 'project' ? [layer.label] : []));
 
 /** The homes this directory's session reads: the one there is, or each by its name. */
@@ -299,6 +323,7 @@ export function doctorCommand(
 			const project = loadProject(io.cwd);
 			part(io, 'sync', () => syncLines(io.env, project, projects));
 			part(io, 'Memory home', () => homesLines(placeOfProject(io.env, project)));
+			part(io, 'Task Records', () => taskRecordLines(io.env, project, projects));
 			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));

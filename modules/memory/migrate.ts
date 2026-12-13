@@ -5,9 +5,9 @@
 // It runs once per repository. A later run would also mark a record that missed its
 // Cleanup, so the dry run names each record before the real one.
 import { localDay } from '../../src/core/active-days.ts';
-import type { Layer } from '../../src/core/memory/home.ts';
 import type { Project } from '../../src/core/project.ts';
-import { listRecords, type TaskRecord, writeRecord } from '../../src/core/task-record.ts';
+import type { TaskRecord } from '../../src/core/task-record.ts';
+import { changeRecord, listRecords } from '../../src/core/task-store.ts';
 import { archiveOutsideWindow, outsideWindow } from './window.ts';
 
 /** The ids the Migration marks reconciled, and the ids it then moves to the archive; a failed move keeps the marks. */
@@ -24,10 +24,10 @@ const withMark = (record: TaskRecord, day: string): TaskRecord => ({ ...record, 
 const ids = (records: readonly TaskRecord[]) => records.map((record) => record.id);
 
 /** What the Migration would mark and move now; it writes nothing. */
-export function migrationPlan(project: Project, days: number, now = new Date()): Migration {
-	const records = listRecords(project.root);
+export function migrationPlan(project: Project, days: number, env: NodeJS.ProcessEnv, now = new Date()): Migration {
+	const records = listRecords(project.root, env);
 	const marked = records.map((record) => (awaitsMark(record) ? withMark(record, localDay(now)) : record));
-	return { marked: ids(records.filter(awaitsMark)), moved: ids(outsideWindow(project.root, marked, days)) };
+	return { marked: ids(records.filter(awaitsMark)), moved: ids(outsideWindow(project.root, marked, days, env)) };
 }
 
 /**
@@ -36,11 +36,11 @@ export function migrationPlan(project: Project, days: number, now = new Date()):
  * failed move keeps the marks and every file, and is returned as the
  * failure: the next Task close moves the records.
  */
-export function migrate(project: Project, layer: Layer, days: number, now = new Date()): Migration {
-	const waiting = listRecords(project.root).filter(awaitsMark);
-	for (const record of waiting) writeRecord(project.root, withMark(record, localDay(now)));
+export function migrate(project: Project, days: number, env: NodeJS.ProcessEnv, now = new Date()): Migration {
+	const waiting = listRecords(project.root, env).filter(awaitsMark);
+	for (const { id } of waiting) changeRecord(project.root, id, env, 'reconciled', (record) => (record && awaitsMark(record) ? withMark(record, localDay(now)) : record));
 	try {
-		return { marked: ids(waiting), moved: archiveOutsideWindow(project, layer, days) };
+		return { marked: ids(waiting), moved: archiveOutsideWindow(project, days, env) };
 	} catch (error) {
 		return { marked: ids(waiting), moved: [], failure: (error as Error).message };
 	}
@@ -54,7 +54,7 @@ export function migrationLines({ marked, moved, failure }: Migration, dryRun: bo
 	return [
 		marked.length ? `${mark} ${plural(marked.length, 'closed Task Record')} reconciled: ${marked.join(', ')}` : 'No closed Task Record waits for its mark.',
 		...(failure
-			? [`The move to the archive failed, so the records stay in .kalfa; the next Task close moves them: ${failure}`]
+			? [`The move to the archive failed, so the records stay where they are; the next Task close moves them: ${failure}`]
 			: [moved.length ? `${move} ${plural(moved.length, 'Task Record')} with ${moved.length === 1 ? 'its' : 'their'} Checkpoints to the archive in the Memory home: ${moved.join(', ')}` : 'No Task Record is outside the Short-term window.']),
 	];
 }

@@ -83,12 +83,13 @@ an Agent the session host named for a folder no Agent owns.
 
 **Done when:** Task Records, Checkpoints and Active days live in their project's layer; every command and Module that read them in `.kalfa/` reads them there; a record holds no path of one machine that another has to follow; a migration moves the existing ones of each repository, proved on a copy first; a worktree sees the same Tasks as its main checkout; local checks pass.
 
-- [ ] Task Records and Checkpoints in the layer, open and archived ones together.
+- [x] Task Records and Checkpoints in the layer, the archive in `archive/` beside them. `src/core/task-store.ts` is the one place that knows where a repository's are: it reads a fact written down per main checkout (`task-places/` in the data folder), so a repository that has not moved goes on in `.kalfa/`. Every write goes through `changeRecord`, which holds the home's lock from the read to the commit, also for the old place. The time of the last change is the header's `updated`. A project is shared only after its move: `kalfa sync add`, and `kalfa sync init` on the first machine, refuse it before and name the command. The check of a merged result reads the new places, and Sections that two machines add to one record stop the sync.
 - [x] A Section's machine, its commit and the count of commits that were not pushed, beside the closing time it has, and the line about them at session start. The count is of the commits that no remote branch known to the checkout has, which also answers for a detached HEAD, a branch with no remote branch and a repository without a remote; a checkout without a commit has the machine alone. The Handoff has the line, so `kalfa task show --handoff` and a Reset give it too.
 - [x] The name of a host session gets its machine, in the Task Record (`starter`, `session`) and in the thread (the asking session, the taker, the request sessions). A session on another machine is never taken for one that ended. `isElsewhere` in `src/core/host-session.ts` is the one question. A nudge, the end of a thread and a Task's result for such a session start nothing and wait for nobody here, since the thread or the Task Record holds them; a worker whose result is for one stays open. `kalfa worker`, `kalfa orchestrator` and `kalfa request worker` refuse what it holds, until Part 6. A name without a machine is this machine's.
 - [x] A part of an orchestrator's Task names its repository by project key, not by the folder of the checkout. A part that has the folder still reads.
-- [ ] Active days as one file per machine.
-- [ ] The migration, with `--dry-run`; it gives the existing names of sessions the machine they ran on.
+- [x] Active days as one file per machine, in `active-days/` of the layer. A session start waits for the lock only a moment and else leaves the day to the next one.
+- [x] The migration, `kalfa task migrate` with `--dry-run` and `--back`, proved on copies of every repository here with Task Records; it gives the existing names of sessions, in the records and in the request threads of the repository's Agent, the machine they ran on.
+- [ ] The migration run on the live repositories, one after the other.
 
 ## 5. Sync
 

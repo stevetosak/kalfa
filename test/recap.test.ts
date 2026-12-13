@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { NO_DECISIONS, sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { main } from '../src/cli/main.ts';
 import { writeCheckpoint } from '../src/core/checkpoint.ts';
-import { ago, lastActivity, recapView } from '../src/core/recap.ts';
-import { recordPath } from '../src/core/task-record.ts';
+import { ago, lastActivity, markSession, recapView } from '../src/core/recap.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
+import { setWritten } from './task-fixtures.ts';
+
+/** The machine of these tests. */
+const env = { HOME: tempDir() };
 
 const modules = registry(coreModule);
 const adapters = new Map([['fake', fakeAdapter]]);
@@ -57,30 +60,29 @@ function repo(age = 0): string {
 }
 
 async function sectionOf(root: string, title: string, parts: string) {
-	const io = captureIo(root, { HOME: tempDir() }, parts);
+	const io = captureIo(root, env, parts);
 	assert.equal(await section.run(['close', title], io), 0);
 	return io;
 }
 
 /** Sets the record's write time `age` ms back. */
 function age(root: string, id: string, ms: number): void {
-	const then = new Date(Date.now() - ms);
-	utimesSync(recordPath(root, id), then, then);
+	setWritten(root, id, env, new Date(Date.now() - ms));
 }
 
 test('the Recap: Plan parts, Task, recent Decisions, Next, Checkpoint, commits since, other Tasks', async () => {
 	const root = repo(2 * 60 * 60 * 1000);
-	await task.run(['start', '--plan', 'docs/plan.md', '--done-when', 'the Recap shows', 'Plan part 2: the recap'], captureIo(root));
+	await task.run(['start', '--plan', 'docs/plan.md', '--done-when', 'the Recap shows', 'Plan part 2: the recap'], captureIo(root, env));
 	await sectionOf(root, 's1', '**Done:** a\n**Decisions:** first choice.\n');
 	await sectionOf(root, 's2', '**Done:** b\n**Decisions:** keep the view plain.\n**Next:** show it at session start.\n');
-	await task.run(['start', '--task', 'other', '--done-when', 'x', 'Other work'], captureIo(root));
-	writeCheckpoint(root, { task: 'feat-recap', trigger: 'auto', at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), summary: 'The summary.' });
+	await task.run(['start', '--task', 'other', '--done-when', 'x', 'Other work'], captureIo(root, env));
+	writeCheckpoint(root, { task: 'feat-recap', trigger: 'auto', at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), summary: 'The summary.' }, env);
 	age(root, 'feat-recap', 60 * 60 * 1000);
 	writeFileSync(join(root, 'a.txt'), 'a');
 	git(root, ['add', 'a.txt']);
 	git(root, ['commit', '-q', '-m', 'add the view']);
 
-	const view = recapView(root, ['docs/*.md']);
+	const view = recapView(root, ['docs/*.md'], env);
 	assert.match(view, /^Recap of \S+: last work/);
 	assert.match(view, /Plan: Sessions \(active; docs\/plan\.md\)\n {2}1\. Checkpoint: done\n {2}2\. Recap: 1 of 2 steps done; next: Show it at session start\./);
 	assert.match(view, /Task feat-recap \(open, started [\d-]+; .*feat-recap\.md\)\n {2}Goal: Plan part 2: the recap\n {2}Done when: the Recap shows\n {2}Sections: s1; s2/);
@@ -94,42 +96,42 @@ test('the Recap: Plan parts, Task, recent Decisions, Next, Checkpoint, commits s
 
 test('the Recap of a closed Task after the merge: the newest record, its close and no Checkpoint', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'done', 'Old work'], captureIo(root));
-	await task.run(['start', '--task', 'newer', '--done-when', 'done', 'Newer work'], captureIo(root));
+	await task.run(['start', '--done-when', 'done', 'Old work'], captureIo(root, env));
+	await task.run(['start', '--task', 'newer', '--done-when', 'done', 'Newer work'], captureIo(root, env));
 	await sectionOf(root, 's1', '**Done:** a\n**Decisions:** one.\n**Next:** close it.\n');
-	await task.run(['close', '--task', 'newer'], captureIo(root, { HOME: tempDir() }, '**Done:** all.\n**Done when:** holds — seen.\n**Next:** Part 3.\n'));
+	await task.run(['close', '--task', 'newer'], captureIo(root, env, '**Done:** all.\n**Done when:** holds — seen.\n**Next:** Part 3.\n'));
 	age(root, 'feat-recap', DAY);
 	git(root, ['checkout', '-q', '-b', 'main']);
 
-	const view = recapView(root, ['docs/*.md']);
+	const view = recapView(root, ['docs/*.md'], env);
 	assert.match(view, /Task newer \(closed, started [\d-]+, closed [\d-]+;/);
 	assert.match(view, /At close: holds — seen\./);
 	assert.match(view, /Next: Part 3\./);
 	assert.match(view, /Last Checkpoint: none/);
 	assert.match(view, /Open Plans:\n- Sessions \(active, 2 of 3 steps done/, 'a Task without a Plan shows the open Plans');
 	assert.match(view, /Other open Tasks:\n {2}- feat-recap: Old work/);
-	assert.match(recapView(root, [], { task: 'feat/recap' }), /Task feat-recap \(open/, '--task picks a Task by id or branch');
+	assert.match(recapView(root, [], env, { task: 'feat/recap' }), /Task feat-recap \(open/, '--task picks a Task by id or branch');
 });
 
 test('the Recap shows the Decisions of the last three Sections only', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root));
+	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root, env));
 	for (const n of [1, 2, 3, 4]) await sectionOf(root, `s${n}`, `**Done:** d\n**Decisions:** choice ${n}.\n`);
-	const view = recapView(root, []);
+	const view = recapView(root, [], env);
 	assert.doesNotMatch(view, /choice 1/);
 	assert.match(view, /s2:\n {6}choice 2\.\n {4}s3:\n {6}choice 3\.\n {4}s4:\n {6}choice 4\./);
 });
 
 test('kalfa recap without Task Records says how to start one', async () => {
 	const root = repo();
-	const io = captureIo(root);
+	const io = captureIo(root, env);
 	assert.equal(await main(['recap'], io), 0);
 	assert.match(io.stdout.join('\n'), /Open Plans:[\s\S]*No Task Records; start one with: kalfa task start/);
 });
 
 test('a Section without Decisions gets a warning; one with Decisions does not', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root));
+	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root, env));
 	assert.deepEqual((await sectionOf(root, 'a', '**Done:** d\n')).stderr, [NO_DECISIONS]);
 	assert.deepEqual((await sectionOf(root, 'b', '**Done:** d\n**Decisions:** c.\n')).stderr, []);
 });
@@ -139,7 +141,7 @@ const settings = (afterDays?: number) => ({ schema: 1 as const, modules: [], ...
 /** A repository with an open Task and no activity for `days` days. */
 async function idleRepo(days: number) {
 	const root = repo(days * DAY);
-	await task.run(['start', '--done-when', 'it shows', 'Plan part 2: the recap'], captureIo(root));
+	await task.run(['start', '--done-when', 'it shows', 'Plan part 2: the recap'], captureIo(root, env));
 	await sectionOf(root, 'view', '**Done:** d\n**Decisions:** plain text.\n**Next:** the session start.\n');
 	age(root, 'feat-recap', days * DAY);
 	return root;
@@ -148,7 +150,7 @@ async function idleRepo(days: number) {
 const start = (root: string, afterDays?: number, source: 'startup' | 'resume' = 'startup') =>
 	coreModule.handlers['session.start']!(
 		{ harness: 'fake', cwd: root, name: 'session.start', source },
-		{ project: { root, file: { schema: 1, modules: [], plans: [], settings: {} } }, settings: settings(afterDays), env: { HOME: tempDir() }, capabilities: new Set() },
+		{ project: { root, file: { schema: 1, modules: [], plans: [], settings: {} } }, settings: settings(afterDays), env, capabilities: new Set() },
 	);
 
 test('a new session after 3 idle days starts with the Recap, once', async () => {
@@ -174,10 +176,10 @@ test('no Recap before the idle days, on a resume, or under a longer after-days s
 
 test('activity is the newest of the HEAD commit, the records and the session stamp', async () => {
 	const root = await idleRepo(4);
-	const since = lastActivity(root)!;
+	const since = lastActivity(root, env)!;
 	assert.ok(Date.now() - since.getTime() >= 4 * DAY - 1000);
-	writeFileSync(join(root, '.kalfa', 'last-session'), 'now\n');
-	assert.ok(Date.now() - lastActivity(root)!.getTime() < 60_000);
+	markSession(root);
+	assert.ok(Date.now() - lastActivity(root, env)!.getTime() < 60_000);
 	const now = new Date();
 	assert.equal(ago(new Date(now.getTime() - 3 * DAY), now), '3 days ago');
 	assert.equal(ago(new Date(now.getTime() - 5 * 60_000), now), '5 minutes ago');
@@ -189,8 +191,7 @@ test('a commit in the same second as the record write, but before it, is not "si
 	git(root, ['checkout', '-q', '-b', 'feat/recap']);
 	git(root, ['add', '.']);
 	git(root, ['commit', '-q', '-m', 'same second'], commit);
-	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root));
-	const write = new Date(commit.getTime() + 500);
-	utimesSync(recordPath(root, 'feat-recap'), write, write);
-	assert.match(recapView(root, []), /Commits since the record was last written \(.*\):\n {2}none/);
+	await task.run(['start', '--done-when', 'x', 'goal'], captureIo(root, env));
+	setWritten(root, 'feat-recap', env, new Date(commit.getTime() + 500));
+	assert.match(recapView(root, [], env), /Commits since the record was last written \(.*\):\n {2}none/);
 });

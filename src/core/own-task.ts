@@ -10,10 +10,11 @@
 // record and looks for its session, as booster's view does.
 import { ROLE_ENV, type Role } from './agents.ts';
 import { currentBranch } from './git.ts';
-import { type HostSession, hostSessionOf, sameSession } from './host-session.ts';
+import { type HostSession, hostSessionOf, sameSession, sessionWords } from './host-session.ts';
 import { markLine, readLine } from './line-of-work.ts';
 import { mainCheckout } from './private-dir.ts';
-import { readRecord, type TaskRecord, taskIdOf, writeRecord } from './task-record.ts';
+import { type TaskRecord, taskIdOf } from './task-record.ts';
+import { changeRecord, readRecord } from './task-store.ts';
 
 const ORCHESTRATOR: Role = 'orchestrator';
 
@@ -30,7 +31,7 @@ export function orchestratorTask(env: NodeJS.ProcessEnv): OrchestratorTask | und
 	const session = isOrchestrator(env) ? hostSessionOf(env) : undefined;
 	const line = session && readLine(env, session);
 	if (!line) return undefined;
-	const record = readRecord(line.repo, line.task);
+	const record = readRecord(line.repo, line.task, env);
 	return record?.header.parts ? { record, repo: mainCheckout(line.repo) } : undefined;
 }
 
@@ -47,25 +48,24 @@ export function ownTaskId(root: string, env: NodeJS.ProcessEnv): string | undefi
 /** The open Task this session works on in the repository at `root`. */
 export function ownOpenTask(root: string, env: NodeJS.ProcessEnv): TaskRecord | undefined {
 	const id = ownTaskId(root, env);
-	const record = id ? readRecord(root, id) : undefined;
+	const record = id ? readRecord(root, id, env) : undefined;
 	return record?.header.status === 'open' ? record : undefined;
 }
 
-/** Names `session` in the record of the orchestrator's Task `task` as the one that has it. The record is read here, since the session may have written it already. */
-export function nameSession(root: string, task: string, session: HostSession): void {
-	const record = readRecord(root, task);
-	if (!record || sameSession(record.header.session, session)) return;
-	writeRecord(root, { ...record, header: { ...record.header, session } });
+/** Names `session` in the record of the orchestrator's Task `task` as the one that has it. */
+export function nameSession(root: string, task: string, session: HostSession, env: NodeJS.ProcessEnv): void {
+	if (sameSession(readRecord(root, task, env)?.header.session, session)) return;
+	changeRecord(root, task, env, `held by ${sessionWords(session)}`, (record) => record && { ...record, header: { ...record.header, session } });
 }
 
 /** Moves this session's line of work to the Task it wrote to; an orchestrator's stays on its own Task, and one that lost its line gets it back from a Task of its kind, whose record names this session then. */
 export function markWork(env: NodeJS.ProcessEnv, root: string, task: string): void {
 	if (isOrchestrator(env)) {
 		const own = orchestratorTask(env);
-		const isOwn = own ? own.record.id === task && own.repo === mainCheckout(root) : !!readRecord(root, task)?.header.parts;
+		const isOwn = own ? own.record.id === task && own.repo === mainCheckout(root) : !!readRecord(root, task, env)?.header.parts;
 		if (!isOwn) return;
 		const session = hostSessionOf(env);
-		if (session) nameSession(root, task, session);
+		if (session) nameSession(root, task, session, env);
 	}
 	markLine(env, { task, repo: root });
 }

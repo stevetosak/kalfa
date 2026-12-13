@@ -92,7 +92,7 @@ test("a worker's worktree has the rules and skills of its repository before its 
 	const worktree = join(main, '../proj.worktrees/feat-own');
 	assert.match(read(worktree, ALWAYS), /- Pin every image by digest\. \(pin-images\)/);
 	assert.equal(status(worktree), '', 'the worker finds no change it did not make');
-	assert.deepEqual(filesUnder(main).filter((path) => !before.includes(path)), ['.kalfa', '.kalfa/tasks', '.kalfa/tasks/feat-own.md'], 'only the Task Record is new in the main checkout');
+	assert.deepEqual(filesUnder(main).filter((path) => !before.includes(path)), [], 'nothing is new in the main checkout');
 
 	const { context, notice } = await workerStart(base, worktree);
 	assert.match(context, /worker session/);

@@ -9,8 +9,10 @@ import { writeCheckpoint } from '../src/core/checkpoint.ts';
 import { projectLayerOfKey } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { loadProject, type Project } from '../src/core/project.ts';
-import { type TaskHeader, writeRecord } from '../src/core/task-record.ts';
+import type { TaskHeader } from '../src/core/task-record.ts';
+import { archiveOf, taskStore } from '../src/core/task-store.ts';
 import { gitRepo, tempRepo } from './helpers.ts';
+import { putOldRecord, putRecord } from './task-fixtures.ts';
 
 /** The project key of the fixture's remote. */
 export const KEY = 'github.com/someone/project';
@@ -36,8 +38,12 @@ function git(root: string, ...args: string[]): void {
 	execFileSync('git', ['-C', root, ...args], { env, stdio: 'ignore' });
 }
 
-/** The repository and the machine; `settings` is more YAML for the machine's config. */
-export function setup(settings = '') {
+/** Where a repository has its Task Records: in the Memory home, or still in the checkout (not migrated). */
+export const PLACES = ['home', 'checkout'] as const;
+export type Place = (typeof PLACES)[number];
+
+/** The repository, with its records in `place`, and the machine; `settings` is more YAML for the machine's config. */
+export function setup(settings = '', place: Place = 'home') {
 	const root = realpathSync(
 		gitRepo({
 			'kalfa.yaml': 'schema: 1\nmodules: []\n',
@@ -56,14 +62,17 @@ export function setup(settings = '') {
 	const env = { HOME: machine } as NodeJS.ProcessEnv;
 	const project = loadProject(root) as Project;
 	const write = (id: string, fields: Partial<TaskHeader> = {}, next = 'Nothing.') =>
-		writeRecord(root, { id, header: header(fields), sections: [{ title: `Work on ${id}`, parts: new Map([['Done', `The zeppelin work of ${id}.`], ['Next', next]]) }] });
-	const checkpoint = (task: string, at: string) => writeCheckpoint(root, { task, trigger: 'auto', at, summary: `Where ${task} stood at ${at}.` });
+		put({ id, header: header(fields), sections: [{ title: `Work on ${id}`, parts: new Map([['Done', `The zeppelin work of ${id}.`], ['Next', next]]) }] });
+	const put = (record: Parameters<typeof putRecord>[1]) => (place === 'home' ? putRecord(root, record, env) : putOldRecord(root, record));
+	const checkpoint = (task: string, at: string) => writeCheckpoint(root, { task, trigger: 'auto', at, summary: `Where ${task} stood at ${at}.` }, env);
 	const home = memoryHome(env);
-	return { root, env, home, layer: projectLayerOfKey(home, KEY), project, write, checkpoint };
+	const layer = projectLayerOfKey(home, KEY);
+	const recordOf = (id: string) => join(taskStore(root, env).tasks, `${id}.md`);
+	const checkpointsOf = (id: string) => join(taskStore(root, env).checkpoints, id);
+	/** Where the records go that leave the window. */
+	const archive = place === 'home' ? archiveOf(layer) : { tasks: join(layer.dir, 'tasks'), checkpoints: join(layer.dir, 'checkpoints') };
+	return { root, env, home, layer, project, put, write, checkpoint, recordOf, checkpointsOf, archive };
 }
-
-/** A path in the fixture project's folder of the Memory home, where the archive is. */
-export const archived = (home: string, ...path: string[]) => join(projectLayerOfKey(home, KEY).dir, ...path);
 
 /** The subjects of the Memory home's commits, the newest first. */
 export const homeLog = (home: string) => execFileSync('git', ['-C', home, 'log', '--format=%s'], { encoding: 'utf8' }).trim().split('\n');

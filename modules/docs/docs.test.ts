@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { sectionCommand, taskCommand } from '../../src/cli/commands/task.ts';
 import type { CoreEvent } from '../../src/core/events.ts';
 import { loadProject } from '../../src/core/project.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { coreModule } from '../../src/modules/core.ts';
 import { fakeAdapter, handlerContext, registry } from '../../test/fakes.ts';
 import { captureIo, gitRepo, tempDir } from '../../test/helpers.ts';
@@ -142,7 +142,7 @@ test('the draft puts the Task Record in page order: Sections, then Remember (fro
 	await taskCommand(adapters, reg).run(['start', '--done-when', 'it works', 'Build the docs Module'], captureIo(root, env));
 	await sectionCommand(adapters, reg).run(['close', 'The gate'], captureIo(root, env, '**Done:** The gate refuses a PR without a Log.\n\n**Found:** git diff base...head holds the PR.\n\n**Lesson candidates:** A test proves only the inputs it runs.\n\n**Next:** the draft.\n'));
 	await sectionCommand(adapters, reg).run(['close', 'The draft'], captureIo(root, env, '**Done:** The draft.\n\n**Decisions:** No overwrite.\n\n**Next:** open the PR.\n'));
-	const record = readRecord(root, 'feat-x')!;
+	const record = readRecord(root, 'feat-x', env)!;
 	assert.equal(
 		logDraft(record, '2026-10-27'),
 		[

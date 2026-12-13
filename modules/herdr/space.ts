@@ -15,12 +15,14 @@ import type { Adapter, SessionLaunch } from '../../src/adapters/adapter.ts';
 import { UsageError } from '../../src/cli/command.ts';
 import { startTask } from '../../src/cli/commands/task.ts';
 import { taskWorktree } from '../../src/cli/task-worktree.ts';
+import type { Place } from '../../src/core/memory/homes.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { Project } from '../../src/core/project.ts';
 import { loadProject, repoRootOf } from '../../src/core/project.ts';
 import type { Settings } from '../../src/core/settings.ts';
-import { readRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { taskIdOf } from '../../src/core/task-record.ts';
+import { checkTaskHome, readRecord } from '../../src/core/task-store.ts';
 import type { GitRun } from '../../src/core/worktree.ts';
 import { errorText, findWorkspace, focus, type HerdrExec, liveNames, newTab, type Opened, startAgent, workspaceLabel } from './launcher.ts';
 import { successorPrompt } from './successor.ts';
@@ -182,6 +184,8 @@ export interface SpaceContext {
 	exec: HerdrExec;
 	git: GitRun;
 	env: NodeJS.ProcessEnv;
+	/** Where the command runs, between the Memory homes. */
+	place: Place;
 }
 
 /** The name a `--model <tab>=<model>` choice uses for an agent tab: its label, else its Adapter. */
@@ -236,7 +240,8 @@ export function openSpace(request: SpaceRequest, ctx: SpaceContext): string[] {
 	}
 
 	const id = taskIdOf(task.branch);
-	const existing = readRecord(main, id);
+	checkTaskHome(ctx.place, main, ctx.env);
+	const existing = readRecord(main, id, ctx.env);
 	if (existing?.header.status === 'closed') throw new KalfaError(`Task '${id}' is closed`);
 	if (!existing && !(task.goal && task.doneWhen)) throw new UsageError(`Task '${id}' is new: give its goal and --done-when "<finish line>"`);
 	const lines: string[] = [];
@@ -247,7 +252,7 @@ export function openSpace(request: SpaceRequest, ctx: SpaceContext): string[] {
 	} else {
 		const project = loadProject(worktree.path);
 		if (!project) throw new KalfaError(`${worktree.path} is not a repository`);
-		lines.push(`Task ${id} started: ${startTask(project, id, { goal: task.goal!, doneWhen: task.doneWhen!, plan: task.plan })}`);
+		lines.push(`Task ${id} started: ${startTask(project, id, { goal: task.goal!, doneWhen: task.doneWhen!, plan: task.plan }, ctx.env)}`);
 	}
 	const prompt = leadPrompt(first, id);
 	const plans = tabs.map((tab, n) => ({ title: tabTitle(tab, label, id), cwd: worktree.path, tab, prompt: n === lead ? prompt : undefined }));

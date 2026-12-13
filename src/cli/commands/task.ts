@@ -14,13 +14,16 @@ import { thisMachine } from '../../core/machine-name.ts';
 import type { ModuleDefinition } from '../../core/modules.ts';
 import { isOrchestrator, markWork, ownTaskId } from '../../core/own-task.ts';
 import type { Project } from '../../core/project.ts';
-import { checkDoneWhen, closeParts, LISTED_MAX, listRecords, readRecord, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../core/task-record.ts';
+import { checkDoneWhen, closeParts, LISTED_MAX, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart } from '../../core/task-record.ts';
+import type { NameThreadSessions } from '../../core/task-migration.ts';
+import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { jsonOption, printJson, taskDetailJson, taskJson } from '../json.ts';
 import { requireProject } from '../project.ts';
 import { raise, report } from '../raise.ts';
+import { migrateTasks } from './task-migrate.ts';
 
 const taskOption = { task: { type: 'string' } } as const;
 
@@ -33,8 +36,10 @@ export function taskId(project: Project, flag: string | undefined, env: NodeJS.P
 	throw new KalfaError('no branch is checked out; name the Task with --task <id>');
 }
 
-export function openRecord(project: Project, id: string): TaskRecord {
-	const record = readRecord(project.root, id);
+export const openRecord = (project: Project, id: string, env: NodeJS.ProcessEnv): TaskRecord => requireOpen(readRecord(project.root, id, env), id);
+
+/** The record as it was read, when it is there and open. */
+function requireOpen(record: TaskRecord | undefined, id: string): TaskRecord {
 	if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa task start "<goal>" --done-when "<finish line>"`);
 	if (record.header.status !== 'open') throw new KalfaError(`Task '${id}' is closed`);
 	return record;
@@ -58,19 +63,22 @@ export interface NewTask {
 }
 
 /** Writes a new open Task Record, on the checked-out branch, and returns its path; refused when the id exists. */
-export function startTask(project: Project, id: string, task: NewTask): string {
+export function startTask(project: Project, id: string, task: NewTask, env: NodeJS.ProcessEnv): string {
 	if (task.plan) requirePlan(project, task.plan);
-	const existing = readRecord(project.root, id);
-	if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
 	const now = new Date();
-	return writeRecord(project.root, {
-		id,
-		header: { schema: 1, goal: task.goal, branch: task.parts ? undefined : currentBranch(project.root), plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, parts: task.parts, status: 'open', started: localDay(now), 'started-at': now.toISOString() },
-		sections: [],
+	const branch = task.parts ? undefined : currentBranch(project.root);
+	const started = changeRecord(project.root, id, env, 'start', (existing) => {
+		if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
+		return {
+			id,
+			header: { schema: 1, goal: task.goal, branch, plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, parts: task.parts, status: 'open', started: localDay(now), 'started-at': now.toISOString() },
+			sections: [],
+		};
 	});
+	return started.path;
 }
 
-export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
+export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions = () => []): Command {
 	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
 		async start(args, io) {
 			const { values, positionals } = parseCommandArgs(args, { ...taskOption, plan: { type: 'string' }, 'done-when': { type: 'string' } }, true);
@@ -80,7 +88,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			if (!doneWhen) throw new UsageError('give --done-when "<what is true when the Task is done>"; work found after it becomes an open record or a new Plan');
 			const project = requireProject(io);
 			const id = taskId(project, values.task, io.env);
-			io.out(`Task ${id} started: ${startTask(project, id, { goal, doneWhen, plan: values.plan })}`);
+			io.out(`Task ${id} started: ${startTask(project, id, { goal, doneWhen, plan: values.plan }, io.env)}`);
 			markWork(io.env, project.root, id);
 			return 0;
 		},
@@ -88,30 +96,32 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			// --wait made the Reset wait for the Operator until 2026-12-11; it still parses for sessions started before then.
 			const { values } = parseCommandArgs(args, { ...taskOption, wait: { type: 'boolean' } });
 			const project = requireProject(io);
-			const record = openRecord(project, taskId(project, values.task, io.env));
+			const { id } = openRecord(project, taskId(project, values.task, io.env), io.env);
 			const text = await io.stdin();
 			const close = text.trim() ? closeParts(text, project.file?.modules ?? []) : undefined;
-			checkDoneWhen(record.header, close);
 			const now = new Date();
-			const path = writeRecord(project.root, { ...record, header: { ...record.header, status: 'closed', closed: localDay(now), 'closed-at': now.toISOString() }, close });
-			io.out(`Task ${record.id} closed: ${path}`);
-			markWork(io.env, project.root, record.id);
-			report(await raise({ name: 'task.close', task: record.id, record: path }, project, io, adapters, registry), io);
+			const { path } = changeRecord(project.root, id, io.env, 'close', (current) => {
+				const record = requireOpen(current, id);
+				checkDoneWhen(record.header, close);
+				return { ...record, header: { ...record.header, status: 'closed', closed: localDay(now), 'closed-at': now.toISOString() }, close };
+			});
+			io.out(`Task ${id} closed: ${path}`);
+			markWork(io.env, project.root, id);
+			report(await raise({ name: 'task.close', task: id, record: path }, project, io, adapters, registry), io);
 			return 0;
 		},
 		async reconciled(args, io) {
 			const { values } = parseCommandArgs(args, taskOption);
 			const project = requireProject(io);
 			const id = taskId(project, values.task, io.env);
-			const record = readRecord(project.root, id);
-			if (!record) throw new KalfaError(`no Task Record '${id}'`);
-			if (record.header.status !== 'closed') throw new KalfaError(`Task '${id}' is open; close it with kalfa task close, then do its Cleanup`);
-			if (record.header.reconciled) {
-				io.out(`Task ${id} was reconciled on ${record.header.reconciled}`);
-				return 0;
-			}
-			const path = writeRecord(project.root, { ...record, header: { ...record.header, reconciled: localDay(new Date()) } });
-			io.out(`Task ${id} reconciled: ${path}`);
+			let before: string | undefined;
+			const { path } = changeRecord(project.root, id, io.env, 'reconciled', (record) => {
+				if (!record) throw new KalfaError(`no Task Record '${id}'`);
+				if (record.header.status !== 'closed') throw new KalfaError(`Task '${id}' is open; close it with kalfa task close, then do its Cleanup`);
+				before = record.header.reconciled;
+				return before ? record : { ...record, header: { ...record.header, reconciled: localDay(new Date()) } };
+			});
+			io.out(before ? `Task ${id} was reconciled on ${before}` : `Task ${id} reconciled: ${path}`);
 			return 0;
 		},
 		async show(args, io) {
@@ -119,7 +129,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			if (values.handoff && values.json) throw new UsageError('--handoff is text; give --handoff or --json');
 			const project = requireProject(io);
 			const id = taskId(project, values.task, io.env);
-			const record = readRecord(project.root, id);
+			const record = readRecord(project.root, id, io.env);
 			if (!record) throw new KalfaError(`no Task Record '${id}'`);
 			if (values.json) {
 				printJson(io, { task: taskDetailJson(record, partsOf(record, project.root, io.env)) });
@@ -130,7 +140,8 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 		},
 		async list(args, io) {
 			const { values } = parseCommandArgs(args, jsonOption);
-			const records = listRecords(requireProject(io).root);
+			const { records, problems } = scanRecords(requireProject(io).root, io.env);
+			for (const problem of problems) io.err(`kalfa: left out: ${problem}`);
 			if (values.json) {
 				printJson(io, { tasks: records.map(taskJson) });
 				return 0;
@@ -139,11 +150,12 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${oneLine(r.header.goal, LISTED_MAX)}`);
 			return 0;
 		},
+		migrate: (args, io) => migrateTasks(nameThreads, args, io),
 	};
 
 	return {
-		summary: 'Start, close, mark reconciled, show or list the Task Records of this repository',
-		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]',
+		summary: 'Start, close, mark reconciled, show or list the Task Records of this repository, or move them into the Memory home',
+		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]\n       kalfa task migrate [--back] [--dry-run]   (the records that are still in .kalfa/ go to the Memory home, with a backup; --back takes them out again)',
 		async run(args, io) {
 			const [sub, ...rest] = args;
 			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
@@ -155,6 +167,9 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 
 /** A Recap after days away tells why the work went this way from the Decisions; a Section without them leaves a gap. */
 export const NO_DECISIONS = 'kalfa: this Section has no **Decisions:** part. If a choice was made (an option taken, a design kept, a step dropped), add it in the next Section; a Recap after days away reads the why from there.';
+
+/** The characters of a Section's title in the home's history. */
+const TITLE_IN_HISTORY = 80;
 
 export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
 	return {
@@ -172,14 +187,17 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			const title = positionals.join(' ').trim();
 			if (!title) throw new UsageError('give the Section title');
 			const project = requireProject(io);
-			const record = openRecord(project, taskId(project, values.task, io.env));
+			const { id } = openRecord(project, taskId(project, values.task, io.env), io.env);
 			const parts = sectionParts(await io.stdin(), project.file?.modules ?? []);
 			const section: Section = { title, closedAt: new Date().toISOString(), machine: thisMachine(io.env), ...headCommit(project.root), parts };
-			const path = writeRecord(project.root, { ...record, sections: [...record.sections, section] });
+			const { path } = changeRecord(project.root, id, io.env, `section "${oneLine(title, TITLE_IN_HISTORY)}"`, (current) => {
+				const record = requireOpen(current, id);
+				return { ...record, sections: [...record.sections, section] };
+			});
 			io.out(`Section "${title}" recorded in ${path}`);
 			if (!section.parts.has('Decisions')) io.err(NO_DECISIONS);
-			markWork(io.env, project.root, record.id);
-			report(await raise({ name: 'section.close', task: record.id, record: path, section, ...(moves && { switch: true }) }, project, io, adapters, registry), io);
+			markWork(io.env, project.root, id);
+			report(await raise({ name: 'section.close', task: id, record: path, section, ...(moves && { switch: true }) }, project, io, adapters, registry), io);
 			return 0;
 		},
 	};

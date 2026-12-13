@@ -21,7 +21,8 @@ import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
-import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
+import type { TaskRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
 import { deliverAll, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
@@ -170,7 +171,7 @@ const endsWithTask = (role: Role | undefined, record: TaskRecord): role is 'work
 export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'task.close' || !context.project) return undefined;
 	const root = context.project.root;
-	const record = readRecord(root, event.task);
+	const record = readRecord(root, event.task, context.env);
 	if (!record) return undefined;
 	const { thread, starter } = record.header;
 	if (!thread && !starter) return undefined;

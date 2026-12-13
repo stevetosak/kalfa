@@ -16,9 +16,10 @@ import { memoryHome } from '../src/core/memory/homes.ts';
 import type { HandlerContext } from '../src/core/modules.ts';
 import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';
-import { readRecord, writeRecord } from '../src/core/task-record.ts';
+import { readRecord } from '../src/core/task-store.ts';
 import { captureIo, gitRepo, tempRepo } from './helpers.ts';
 import { cloned } from './space-fixtures.ts';
+import { putRecord } from './task-fixtures.ts';
 
 const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/app', '  tools:', '    store: github.com/o/tools', '  new: {}', ''].join('\n');
 
@@ -125,9 +126,9 @@ export function ownMachine() {
 export async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS.ProcessEnv, doneWhen: string) {
 	assert.equal((await worker(setup.infra, env, ownArgs(), setup.host)).error, undefined);
 	setup.calls.length = 0;
-	const record = readRecord(setup.repo.main, 'feat-own')!;
+	const record = readRecord(setup.repo.main, 'feat-own', setup.base)!;
 	const closed = { ...record, header: { ...record.header, status: 'closed' as const, closed: '2026-12-12' }, close: new Map([['Done when', doneWhen]]) };
-	writeRecord(setup.worktree, closed);
+	putRecord(setup.worktree, closed, setup.base);
 	const id = setup.sessions.at(-1)!.id;
 	const closeIn = (session: NodeJS.ProcessEnv) =>
 		taskCloseHandler(() => setup.host)({ name: 'task.close', task: 'feat-own', record: record.path, session: 's', cwd: setup.worktree } as never, handlerContext(setup.worktree, session));

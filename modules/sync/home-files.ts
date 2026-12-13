@@ -1,7 +1,9 @@
 // What every file of a Shared home has to be before the live files become it:
 // each kind is read with the parser that reads it in use, so a merge that git
 // made without a conflict, but that gives a file nobody can read, stops too.
+import { checkDays } from '../../src/core/active-days.ts';
 import { registryFormat } from '../../src/core/agents.ts';
+import { checkCheckpoint } from '../../src/core/checkpoint.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { LAYER_FOLDERS, shortestKey } from '../../src/core/memory/home.ts';
 import { parseFormat } from '../../src/core/memory/home-format.ts';
@@ -25,7 +27,9 @@ const IN_HOME: readonly (readonly [RegExp, Parser])[] = [
 /** The files of a layer, by their path in its folder. */
 const IN_LAYER: readonly (readonly [RegExp, Parser])[] = [
 	[/^([^/]+)\.md$/, parseMemoryRecord],
-	[/^tasks\/([^/]+)\.md$/, parseRecord],
+	[/^(?:archive\/)?tasks\/([^/]+)\.md$/, parseRecord],
+	[/^(?:archive\/)?checkpoints\/([^/]+)\/[^/]+\.md$/, checkCheckpoint],
+	[/^active-days\/([^/]+)$/, checkDays],
 	[/^deferred\/([^/]+)\.md$/, parseItem],
 	[/^rules\/([^/]+)\.md$/, (text, path, id) => parseRule(text, id, path)],
 	[/^skills\/([^/]+)\/SKILL\.md$/, parseSkill],

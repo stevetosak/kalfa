@@ -36,6 +36,14 @@ case "$1 $2" in
 esac
 `;
 
+const HERDR = `#!/bin/sh
+case "$1 $2" in
+  "workspace list"|"tab list"|"pane list"|"agent list") cat "$KALFA_TEST_WORLD/herdr-$1.json" ;;
+  "workspace create"|"tab create") echo '{"result":{"workspace":{"workspace_id":"w9"},"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p9"}}}' ;;
+  *) echo '{"result":{}}' ;;
+esac
+`;
+
 const SSH = `#!/bin/sh
 for command; do :; done
 cd "$KALFA_TEST_WORLD/remotes" && eval "$command"
@@ -88,6 +96,7 @@ function program(root: string, name: string, script: string): void {
 export function machine(list = `[github.com/o/${SHARED}*]`) {
 	const root = tempDir();
 	program(root, 'booster', BOOSTER);
+	program(root, 'herdr', HERDR);
 	program(root, 'stand-in-ssh', SSH);
 	for (const name of Object.values(REPOS)) makeRepo(root, name);
 	mkdirSync(join(root, 'outside'));
@@ -117,6 +126,9 @@ function open(root: string) {
 	const repos = { shared, shared2, local, local2 };
 	const projects = Object.entries(repos).map(([name, dir]) => ({ name: name.startsWith('local') ? `${LOCAL}-${name}` : name, dir }));
 	writeFileSync(join(root, 'projects.json'), JSON.stringify({ projects }));
+	// One Herdr workspace per project, with an agent in it; the labels are Herdr's, so they name no side.
+	const places = Object.values(repos).map((cwd, n) => ({ workspace_id: `w${n}`, tab_id: `t${n}`, pane_id: `p${n}`, label: `space ${n}`, cwd, agent: 'claude', agent_status: 'idle' }));
+	for (const list of ['workspace', 'tab', 'pane', 'agent']) writeFileSync(join(root, `herdr-${list}.json`), JSON.stringify({ result: { [`${list}s`]: places } }));
 	// kalfa starts booster and git with the environment of its own process.
 	Object.assign(process.env, { PATH: `${join(root, 'bin')}:${PATH}`, KALFA_TEST_WORLD: root, GIT_SSH_COMMAND: 'stand-in-ssh', GIT_SSH_VARIANT: 'simple' });
 	const home = join(root, 'home');

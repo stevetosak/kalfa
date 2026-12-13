@@ -16,13 +16,13 @@ import { handlerContext } from '../../test/fakes.ts';
 import { gitRepo, tempDir } from '../../test/helpers.ts';
 import { COMPACT_AT, LARGE_AT, LARGE_EVERY, RESET_FROM } from './budget.ts';
 import { decide, type GuardInput } from './guard.ts';
-import { writeRecord } from '../../src/core/task-record.ts';
 import { meterModule, type ResetDeps, sectionClose, taskClose } from './handlers.ts';
 import { claimReset, holdsClaim } from './claim.ts';
 import { boosterDriver, type HostDriver } from './host.ts';
 import { resets } from './report.ts';
 import { READY_WAIT_MS, readResets, type ResetJob, resetJobSchema, runReset, takeHandoff } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 
 const NOW = Date.parse('2026-11-13T12:00:00Z');
 const usage = { input: 0, output: 0, cacheWrite: { '5m': 0, '1h': 0 }, cacheRead: 0 };
@@ -365,7 +365,7 @@ test('after a Reset the new session start asks for a wake and names the point, a
 	const env = boosterEnv();
 	const dir = stateDir(env);
 	const repo = gitRepo({ '.gitignore': '.kalfa/\n' });
-	writeRecord(repo, { id: 't', header: { schema: 1, goal: 'the goal', status: 'open', started: '2026-12-04' }, sections: [{ title: 'one', parts: new Map([['Next', 'Ask the Operator: push, PR and merge?']]) }] });
+	putRecord(repo, { id: 't', header: { schema: 1, goal: 'the goal', status: 'open', started: '2026-12-04' }, sections: [{ title: 'one', parts: new Map([['Next', 'Ask the Operator: push, PR and merge?']]) }] }, env);
 	// The new session's start runs inside the /clear, as in booster: the waiter then types its continue word.
 	const context = { ...handlerContext(['meter']), env };
 	const start = () => meterModule.handlers['session.start']({ harness: 'claude', cwd: repo, name: 'session.start', source: 'clear', sessionId: 'new' }, context);

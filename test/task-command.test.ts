@@ -7,16 +7,22 @@ import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { main } from '../src/cli/main.ts';
 import { continuePrompt, isContinueWord } from '../src/core/continue-word.ts';
 import { readLine, recentLines, writeLine } from '../src/core/line-of-work.ts';
-import { CHECKPOINTS_KEPT, checkpointsDir, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
+import { CHECKPOINTS_KEPT, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
-import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
+import { COMPACT_FOCUS_MAX, compactFocus } from '../src/core/task-record.ts';
+import { taskStore } from '../src/core/task-store.ts';
 import { wakePath } from '../src/core/wake.ts';
 import { promptOfResult } from '../src/core/waiting-results.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
+import { oldPlace, putOldRecord, putRecord } from './task-fixtures.ts';
+
+/** The machine of these tests, and a session of the fake harness on it. */
+const env = { HOME: tempDir() };
+const inHarness = { ...env, KALFA_FAKE_HARNESS: '1' };
 
 const docs = { name: 'docs', handlers: { 'section.close': () => ({ context: 'docs saw it' }), 'task.close': () => ({ context: 'docs closes' }) } };
 const modules = registry(coreModule, docs);
@@ -32,14 +38,16 @@ function repo(kalfaYaml = 'schema: 1\nmodules: [docs]\n', ignore = '.kalfa/\n'):
 	return root;
 }
 
-const inHarness = { HOME: tempDir(), KALFA_FAKE_HARNESS: '1' };
+
+/** The record of Task feat-monitoring in the Memory home. */
+const recordIn = (root: string) => join(taskStore(root, env).tasks, 'feat-monitoring.md');
 
 /** A repository with Task feat-monitoring open on its branch, one Section closed. */
-async function openTask() {
+async function openTask(on: NodeJS.ProcessEnv = env) {
 	const root = repo();
-	await task.run(['start', '--done-when', 'it works', 'Build the monitoring'], captureIo(root));
-	await section.run(['close', 'proven'], captureIo(root, { HOME: tempDir() }, '**Done:** x\n**Found:** the API answers.\n**Next:** render it.\n'));
-	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env: { HOME: tempDir() }, capabilities: new Set<never>() };
+	await task.run(['start', '--done-when', 'it works', 'Build the monitoring'], captureIo(root, on));
+	await section.run(['close', 'proven'], captureIo(root, on, '**Done:** x\n**Found:** the API answers.\n**Next:** render it.\n'));
+	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
 	const base = { harness: 'fake', cwd: root, name: 'session.start' as const };
 	return { root, context, base };
 }
@@ -48,7 +56,7 @@ test('start, close Sections, close: the whole Task in one record', async () => {
 	const root = repo();
 	let io = captureIo(root, inHarness);
 	assert.equal(await task.run(['start', '--done-when', 'it works', 'Build', 'the', 'monitoring', '--plan', 'docs/plan.md'], io), 0);
-	const path = join(root, '.kalfa', 'tasks', 'feat-monitoring.md');
+	const path = recordIn(root);
 	assert.deepEqual(io.stdout, [`Task feat-monitoring started: ${path}`]);
 
 	io = captureIo(root, inHarness, '**Done:** proved.\n\n**docs.pages:** runbook\n\n**Next:** render.\n');
@@ -79,7 +87,7 @@ interface Times {
 /** The times of the repository's one Task, which `task list` and `task show` must give alike. */
 async function timesOf(root: string): Promise<Times> {
 	const document = async (...args: string[]) => {
-		const io = captureIo(root);
+		const io = captureIo(root, env);
 		assert.equal(await task.run([...args, '--json'], io), 0);
 		return JSON.parse(io.stdout[0]!);
 	};
@@ -92,7 +100,7 @@ async function timesOf(root: string): Promise<Times> {
 test('the start, each Section close and the Task close keep their exact time', async () => {
 	const root = repo();
 	const before = new Date().toISOString();
-	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root));
+	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root, env));
 	assert.equal((await timesOf(root)).closedAt, undefined, 'an open Task has no closing time');
 	for (const title of ['one', 'two']) await section.run(['close', title], captureIo(root, inHarness, '**Done:** x\n'));
 	await task.run(['close'], captureIo(root, inHarness, '**Done when:** holds — the test closed it.\n'));
@@ -108,8 +116,8 @@ test('the start, each Section close and the Task close keep their exact time', a
 test('a record from before the times reads, takes a Section and closes; nothing is filled in for the old part', async () => {
 	const root = repo();
 	const old = '---\nschema: 1\ngoal: old\nstatus: open\nstarted: 2026-10-01\n---\n\n## Section: first\n\n**Done:** x\n';
-	const path = join(root, '.kalfa', 'tasks', 'feat-monitoring.md');
-	mkdirSync(join(root, '.kalfa', 'tasks'), { recursive: true });
+	const path = oldPlace(root, 'tasks', 'feat-monitoring.md');
+	mkdirSync(oldPlace(root, 'tasks'), { recursive: true });
 	writeFileSync(path, old);
 	assert.deepEqual(await timesOf(root), { startedAt: undefined, closedAt: undefined, sectionTitles: ['first'], sectionTimes: [null] });
 
@@ -126,67 +134,74 @@ test('a record from before the times reads, takes a Section and closes; nothing 
 
 test('kalfa task reconciled marks a closed record once, refuses an open one, and --task names it from another branch', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root));
-	await assert.rejects(task.run(['reconciled'], captureIo(root)), /Task 'feat-monitoring' is open; close it with kalfa task close/);
+	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root, env));
+	await assert.rejects(task.run(['reconciled'], captureIo(root, env)), /Task 'feat-monitoring' is open; close it with kalfa task close/);
 	assert.equal(await task.run(['close'], captureIo(root, inHarness, '**Done when:** holds — the test closed it.\n')), 0);
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'other']);
-	const path = join(root, '.kalfa', 'tasks', 'feat-monitoring.md');
+	const path = recordIn(root);
 	const day = new Date().toLocaleDateString('sv-SE');
-	let io = captureIo(root);
+	let io = captureIo(root, env);
 	assert.equal(await task.run(['reconciled', '--task', 'feat-monitoring'], io), 0);
 	assert.deepEqual(io.stdout, [`Task feat-monitoring reconciled: ${path}`]);
 	const text = readFileSync(path, 'utf8');
-	assert.match(text, new RegExp(`\\nclosed: ${day}\\nclosed-at: .*Z\\nreconciled: ${day}\\n---\\n`));
-	io = captureIo(root);
+	assert.match(text, new RegExp(`\\nclosed: ${day}\\nclosed-at: .*Z\\nreconciled: ${day}\\nupdated: .*Z\\n---\\n`));
+	io = captureIo(root, env);
 	assert.equal(await task.run(['reconciled', '--task', 'feat-monitoring'], io), 0);
 	assert.deepEqual(io.stdout, [`Task feat-monitoring was reconciled on ${day}`]);
 	assert.equal(readFileSync(path, 'utf8'), text, 'a second mark changes nothing');
-	await assert.rejects(task.run(['reconciled', '--task', 'nope'], captureIo(root)), /no Task Record 'nope'/);
+	await assert.rejects(task.run(['reconciled', '--task', 'nope'], captureIo(root, env)), /no Task Record 'nope'/);
 });
 
 test('without a task list the Section is not mapped', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root));
-	const io = captureIo(root, { HOME: tempDir() }, '**Done:** x\n');
+	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root, env));
+	const io = captureIo(root, env, '**Done:** x\n');
 	await section.run(['close', 's'], io);
 	assert.deepEqual(io.stdout.slice(1), ['docs saw it']);
 });
 
-test('kalfa refuses to start a Task where git would commit the record', async () => {
+test('a record in the checkout is refused where git would commit it; one in the Memory home needs nothing of the checkout', async () => {
 	const root = repo('schema: 1\n', '');
-	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root)), /git does not ignore it/);
-	assert.equal(existsSync(join(root, '.kalfa')), false);
+	assert.equal(await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root, env)), 0);
+	assert.equal(existsSync(oldPlace(root)), false);
+
+	const before = repo('schema: 1\n', '');
+	const path = putOldRecord(before, { id: 'old', header: { schema: 1, goal: 'old', status: 'open', started: '2026-10-01' }, sections: [] });
+	const text = readFileSync(path, 'utf8');
+	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal'], captureIo(before, env)), /git does not ignore it/);
+	await assert.rejects(section.run(['close', 'x', '--task', 'old'], captureIo(before, env, '**Done:** x\n')), /git does not ignore it/);
+	assert.equal(readFileSync(path, 'utf8'), text);
 });
 
 test('a new Task needs a finish line; an old record without one still reads and closes', async () => {
 	const root = repo();
-	await assert.rejects(task.run(['start', 'goal'], captureIo(root)), /give --done-when/);
-	writeRecord(root, { id: 'feat-monitoring', header: { schema: 1, goal: 'old', status: 'open', started: '2026-10-01' }, sections: [] });
-	assert.equal(await task.run(['close'], captureIo(root)), 0);
-	assert.match(readFileSync(join(root, '.kalfa', 'tasks', 'feat-monitoring.md'), 'utf8'), /status: closed/);
+	await assert.rejects(task.run(['start', 'goal'], captureIo(root, env)), /give --done-when/);
+	putRecord(root, { id: 'feat-monitoring', header: { schema: 1, goal: 'old', status: 'open', started: '2026-10-01' }, sections: [] }, env);
+	assert.equal(await task.run(['close'], captureIo(root, env)), 0);
+	assert.match(readFileSync(recordIn(root), 'utf8'), /status: closed/);
 });
 
 test('a second start on the same branch is refused, --task names another', async () => {
 	const root = repo();
-	await task.run(['start', '--done-when', 'it works', 'one'], captureIo(root));
-	await assert.rejects(task.run(['start', '--done-when', 'it works', 'two'], captureIo(root)), /already exists \(open\)/);
-	assert.equal(await task.run(['start', '--done-when', 'it works', 'two', '--task', 'side/quest'], captureIo(root)), 0);
-	const io = captureIo(root);
+	await task.run(['start', '--done-when', 'it works', 'one'], captureIo(root, env));
+	await assert.rejects(task.run(['start', '--done-when', 'it works', 'two'], captureIo(root, env)), /already exists \(open\)/);
+	assert.equal(await task.run(['start', '--done-when', 'it works', 'two', '--task', 'side/quest'], captureIo(root, env)), 0);
+	const io = captureIo(root, env);
 	await task.run(['list'], io);
 	assert.deepEqual(io.stdout, ['feat-monitoring  open  0 Section(s)  one', 'side-quest  open  0 Section(s)  two']);
 });
 
 test('--plan must name a Plan page from the repository root', async () => {
 	const root = repo();
-	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal', '--plan', 'plan.md'], captureIo(root)), /--plan: no file 'plan\.md'/);
-	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal', '--plan', 'docs/log.md'], captureIo(root)), /is not a Plan/);
-	assert.equal(existsSync(join(root, '.kalfa')), false);
+	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal', '--plan', 'plan.md'], captureIo(root, env)), /--plan: no file 'plan\.md'/);
+	await assert.rejects(task.run(['start', '--done-when', 'it works', 'goal', '--plan', 'docs/log.md'], captureIo(root, env)), /is not a Plan/);
+	assert.equal(existsSync(recordIn(root)), false);
 });
 
 test('a Section for a Module that is off is refused through main, with exit 1', async () => {
 	const root = repo('schema: 1\n');
-	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root));
-	const io = captureIo(root, { HOME: tempDir() }, '**Done:** x\n**docs.pages:** y\n');
+	await task.run(['start', '--done-when', 'it works', 'goal'], captureIo(root, env));
+	const io = captureIo(root, env, '**Done:** x\n**docs.pages:** y\n');
 	assert.equal(await main(['section', 'close', 's'], io), 1);
 	assert.match(io.stderr.join('\n'), /Module docs is not enabled/);
 });
@@ -316,9 +331,9 @@ test('after /clear a host session goes on with its own line of work: a closed Ta
 });
 
 test('"continue" in a host session with no line of its own lists the lines of the other sessions, and with none says so', async () => {
-	const { root } = await openTask();
 	const home = tempDir();
 	const env = booster('b3', home);
+	const { root } = await openTask({ HOME: home });
 	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
 	const firstPrompt = async (sessionId: string) => {
 		const start = await dispatch({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup', sessionId }, modules, context);
@@ -398,7 +413,7 @@ test('"continue" in a main session with no line of work: the line the Operator c
 
 test('before a compaction the summary is told what the Task needs: goal, finish line, Decisions, Next', async () => {
 	const { root, context } = await openTask();
-	await section.run(['close', 'chose'], captureIo(root, { HOME: tempDir() }, '**Done:** y\n**Decisions:** Grafana, not Kibana.\n**Next:** wire the alerts.\n'));
+	await section.run(['close', 'chose'], captureIo(root, env, '**Done:** y\n**Decisions:** Grafana, not Kibana.\n**Next:** wire the alerts.\n'));
 	const event = { harness: 'fake', cwd: root, name: 'compact.before' as const, trigger: 'auto' };
 	const focus = await coreModule.handlers['compact.before']!(event, context);
 	assert.match(focus?.context ?? '', /^This session works on kalfa Task feat-monitoring \(record: .*feat-monitoring\.md\)\. Keep these in the summary/);
@@ -426,8 +441,8 @@ test('the compact focus stays under its limit with texts of 5,000 characters, an
 	assert.match(focus, /\n- Goal: The goal, .*…\n- Done when: It holds, .*…\n- Sections closed: Section 0 .* …\n- Decisions:\n[^]* {4}29 decided\n- Next: a long text .* …\n/);
 
 	const { root } = await openTask();
-	writeRecord(root, { id: 'long-goal', header, sections: [] });
-	const io = captureIo(root, { HOME: tempDir() });
+	putRecord(root, { id: 'long-goal', header, sections: [] }, env);
+	const io = captureIo(root, env);
 	await task.run(['list'], io);
 	assert.match(io.stdout.join('\n'), /^long-goal {2}open {2}0 Section\(s\) {2}The goal, .{150,240}…$/m);
 });
@@ -436,31 +451,31 @@ test('after a compaction the summary is the Task\'s newest Checkpoint; only the 
 	const { root, context } = await openTask();
 	const after = (summary: string) => coreModule.handlers['compact.after']!({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'manual', summary, sessionId: 's1' }, context);
 	const result = await after('## 1. Primary request\nBuild it.');
-	assert.match(result?.notice ?? '', /^kalfa: checkpoint of Task feat-monitoring saved \(manual compaction\): .*\.kalfa\/checkpoints\/feat-monitoring\/\d{8}T\d{6}Z-manual\.md$/);
-	const last = lastCheckpoint(root, 'feat-monitoring');
+	assert.match(result?.notice ?? '', /^kalfa: checkpoint of Task feat-monitoring saved \(manual compaction\): .*\/checkpoints\/feat-monitoring\/\d{8}T\d{6}Z-manual\.md$/);
+	const last = lastCheckpoint(root, 'feat-monitoring', env);
 	assert.equal(last?.summary, '## 1. Primary request\nBuild it.');
 	assert.equal(last?.trigger, 'manual');
 	assert.equal(last?.session, 's1');
 	assert.equal(await after('  '), undefined, 'an empty summary is not kept');
 
-	const dir = checkpointsDir(root, 'feat-monitoring');
-	for (let i = 0; i < CHECKPOINTS_KEPT + 2; i++) writeCheckpoint(root, { task: 'feat-monitoring', trigger: 'auto', at: `2030-01-01T00:00:0${i}.000Z`, summary: `n${i}` });
+	const dir = join(taskStore(root, env).checkpoints, 'feat-monitoring');
+	for (let i = 0; i < CHECKPOINTS_KEPT + 2; i++) writeCheckpoint(root, { task: 'feat-monitoring', trigger: 'auto', at: `2030-01-01T00:00:0${i}.000Z`, summary: `n${i}` }, env);
 	assert.equal(readdirSync(dir).length, CHECKPOINTS_KEPT);
-	assert.equal(lastCheckpoint(root, 'feat-monitoring')?.summary, `n${CHECKPOINTS_KEPT + 1}`);
+	assert.equal(lastCheckpoint(root, 'feat-monitoring', env)?.summary, `n${CHECKPOINTS_KEPT + 1}`);
 });
 
 test('a compaction on a branch without an open Task does nothing', async () => {
 	const root = repo();
-	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env: { HOME: tempDir() }, capabilities: new Set<never>() };
+	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
 	assert.equal(await coreModule.handlers['compact.before']!({ harness: 'fake', cwd: root, name: 'compact.before', trigger: 'auto' }, context), undefined);
 	assert.equal(await coreModule.handlers['compact.after']!({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'auto', summary: 's' }, context), undefined);
-	assert.equal(existsSync(join(root, '.kalfa/checkpoints')), false);
+	assert.equal(existsSync(taskStore(root, env).checkpoints), false);
 });
 
 test('the session report puts the open Plans before the Tasks, and a broken glob is a notice', async () => {
 	const root = repo("schema: 1\nplans: ['docs/**/*.md', 'nowhere/*.md']\n");
-	await task.run(['start', '--done-when', 'it works', 'Build the monitoring', '--plan', 'docs/plan.md'], captureIo(root));
-	const context = { project: { root, file: { schema: 1 as const, modules: [], plans: ['docs/**/*.md', 'nowhere/*.md'], settings: {} } }, settings: { schema: 1 as const, modules: [] }, env: { HOME: tempDir() }, capabilities: new Set<never>() };
+	await task.run(['start', '--done-when', 'it works', 'Build the monitoring', '--plan', 'docs/plan.md'], captureIo(root, env));
+	const context = { project: { root, file: { schema: 1 as const, modules: [], plans: ['docs/**/*.md', 'nowhere/*.md'], settings: {} } }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
 	const result = await coreModule.handlers['session.start']!({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup' }, context);
 	assert.match(
 		result?.context ?? '',
@@ -471,7 +486,7 @@ test('the session report puts the open Plans before the Tasks, and a broken glob
 
 test('a repository without Plans or Tasks gets no session report', async () => {
 	const root = repo();
-	const context = { project: { root, file: { schema: 1 as const, modules: [], plans: [], settings: {} } }, settings: { schema: 1 as const, modules: [] }, env: { HOME: tempDir() }, capabilities: new Set<never>() };
+	const context = { project: { root, file: { schema: 1 as const, modules: [], plans: [], settings: {} } }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
 	assert.equal(await coreModule.handlers['session.start']!({ harness: 'fake', cwd: root, name: 'session.start', source: 'startup' }, context), undefined);
 });
 

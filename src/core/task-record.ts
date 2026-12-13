@@ -1,14 +1,12 @@
 // The Task Record: one Task's Sections with what was done, found with proof,
-// decided, what to remember and the next step. It lives in
-// `<repo>/.kalfa/tasks/<task>.md`: a YAML header, then one `## Section:`
-// block per closed Section, each made of a `*Closed <time>*` line and
-// `**Part:** text` parts. A record from before 2026-12-12 has days only: no
+// decided, what to remember and the next step. Where it lives is task-store.ts;
+// this is the file itself: a YAML header, then one `## Section:` block per
+// closed Section, each made of a `*Closed <time>*` line and `**Part:** text`
+// parts. A record from before 2026-12-12 has days only: no
 // `started-at`, `closed-at` or Closed line, and nothing fills them in later.
 // Since 2026-12-13 the Closed line also says where the Section was made (ADR
 // 0004): `*Closed <time> on <machine> at <commit>, <n> commits not pushed*`,
 // with no commit for a checkout that had none yet.
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
@@ -17,7 +15,6 @@ import { isProjectKey } from './memory/home.ts';
 import { recordId } from './memory/record.ts';
 import { cutText } from './cut-text.ts';
 import { oneLine } from './one-line.ts';
-import { stateDir, statePath } from './private-dir.ts';
 import { MACHINE_NAME } from './settings.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
 
@@ -51,7 +48,7 @@ const workPartSchema = z.union([
 		task: z.string().min(1),
 		/** The project key of the repository that holds the Task's record, when that is not in the checkout of the orchestrator's own. */
 		project: z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo').optional(),
-		/** The same as the folder of its main checkout, in a part from before 2026-12-13; only its own machine can follow it. */
+		/** The folder of its main checkout, in a part from before 2026-12-13; only its own machine can follow it. Beside `project` while that repository has its records itself. */
 		repo: z.string().min(1).optional(),
 	}),
 	z.strictObject({ thread: recordId }),
@@ -87,6 +84,8 @@ const headerSchema = z.strictObject({
 	'closed-at': exactTime.optional(),
 	/** The day the Cleanup took the closed record's findings into Long-term memory (ADR 0003). */
 	reconciled: z.iso.date().optional(),
+	/** When it was last written, in the Memory home alone: the time of a file there is the time of the last sync. */
+	updated: exactTime.optional(),
 });
 
 export type TaskHeader = z.infer<typeof headerSchema>;
@@ -240,8 +239,14 @@ function parseSection(title: string, body: string, isEnabled: (module: string) =
 	return { title, ...parseClosed(closed, `${path}: Section "${title}"`), parts: parseParts(body.replace(CLOSED_LINE, ''), isEnabled, path) };
 }
 
+/** The time of writing comes last, whatever was added since it was read. */
+const renderHeader = ({ updated, ...header }: TaskHeader): string => `---\n${stringify({ ...header, ...(updated && { updated }) }).trimEnd()}\n---`;
+
+/** The text of a record with `header` in place of its own, and every Section as it is. */
+export const withHeader = (text: string, header: TaskHeader): string => text.replace(/^---\r?\n[\s\S]*?\n---/, () => renderHeader(header));
+
 export function renderRecord(record: Omit<TaskRecord, 'id' | 'path'>): string {
-	const blocks = [`---\n${stringify(record.header).trimEnd()}\n---`];
+	const blocks = [renderHeader(record.header)];
 	blocks.push(...record.sections.map(renderSection));
 	if (record.close) blocks.push(`${CLOSE_HEADING}\n\n${renderParts(record.close)}`);
 	return `${blocks.join('\n\n')}\n`;
@@ -268,38 +273,6 @@ export function parseRecord(text: string, path: string, id: string): TaskRecord 
 		}
 	}
 	return record;
-}
-
-export function tasksDir(root: string): string {
-	return statePath(root, 'tasks');
-}
-
-export function recordPath(root: string, id: string): string {
-	return join(tasksDir(root), `${id}.md`);
-}
-
-export function readRecord(root: string, id: string): TaskRecord | undefined {
-	const path = recordPath(root, id);
-	if (!existsSync(path)) return undefined;
-	return parseRecord(readFileSync(path, 'utf8'), path, id);
-}
-
-/** Writes the record; refused unless git ignores `.kalfa/`. */
-export function writeRecord(root: string, record: Omit<TaskRecord, 'path'>): string {
-	stateDir(root);
-	mkdirSync(tasksDir(root), { recursive: true });
-	const path = recordPath(root, record.id);
-	writeFileSync(path, renderRecord(record));
-	return path;
-}
-
-export function listRecords(root: string): TaskRecord[] {
-	const dir = tasksDir(root);
-	if (!existsSync(dir)) return [];
-	return readdirSync(dir)
-		.filter((name) => name.endsWith('.md'))
-		.sort()
-		.map((name) => parseRecord(readFileSync(join(dir, name), 'utf8'), join(dir, name), name.slice(0, -3)));
 }
 
 const firstLine = (text: string | undefined) => text?.split('\n').find((line) => line.trim())?.trim();

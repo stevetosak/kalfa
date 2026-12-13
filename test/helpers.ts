@@ -60,6 +60,14 @@ export interface CapturedIo extends Io {
 	stderr: string[];
 }
 
+/** The environment of a machine with this name; two of one `home` have the same data, as after a sync. */
+export function machineNamed(name: string, home = tempDir()): NodeJS.ProcessEnv & { HOME: string } {
+	const config = join(home, `config-${name}`);
+	mkdirSync(join(config, 'kalfa'), { recursive: true });
+	writeFileSync(join(config, 'kalfa', 'config.yaml'), `schema: 1\nmachine: ${name}\n`);
+	return { HOME: home, XDG_CONFIG_HOME: config };
+}
+
 export function captureIo(cwd: string, env: NodeJS.ProcessEnv = { HOME: tempDir() }, stdin = ''): CapturedIo {
 	const stdout: string[] = [];
 	const stderr: string[] = [];

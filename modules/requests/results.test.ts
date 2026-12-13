@@ -7,7 +7,7 @@ import { isOperatorHostSession } from '../../src/core/delegation.ts';
 import { dispatch } from '../../src/core/dispatcher.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { memoryHome } from '../../src/core/memory/homes.ts';
-import { readRecord, writeRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { leaveResult, promptOfResult, resultsDir, waitingResults } from '../../src/core/waiting-results.ts';
 import { registry } from '../../test/fakes.ts';
 import { gitRepo } from '../../test/helpers.ts';
@@ -16,6 +16,7 @@ import { sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { giveResults, leaveFor, promptHandler, RESULTS_LEAD } from './results.ts';
 import { readThread } from './threads.ts';
 import { resultPrompt } from './worker.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 
 interface PromptOptions {
 	prompt?: string;
@@ -194,8 +195,8 @@ test('two workers that close at the same moment leave two results, and the first
 	const closes: (() => unknown)[] = [];
 	for (const [branch, task] of [['feat/one', 'feat-one'], ['feat/two', 'feat-two']] as const) {
 		assert.equal((await worker(setup.infra, setup.main, ownArgs(branch), setup.host)).error, undefined);
-		const record = readRecord(setup.repo.main, task)!;
-		writeRecord(setup.repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) });
+		const record = readRecord(setup.repo.main, task, setup.base)!;
+		putRecord(setup.repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) }, setup.base);
 		const env = { ...inSession(setup.base, setup.sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 		const cwd = join(setup.repo.dir, 'proj.worktrees', task);
 		closes.push(() => taskCloseHandler(() => setup.host)({ harness: 'fake', name: 'task.close', task, record: record.path, cwd } as CoreEvent, handlerContext(cwd, env)));
@@ -304,9 +305,9 @@ test('a starting session the Operator does not talk to gets the result as a prom
 	const env = { ...inSession(setup.base, 'f1'), KALFA_AGENT: 'infra' };
 	const started = await worker(free, env, ownArgs(), setup.host);
 	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
-	const record = readRecord(setup.repo.main, 'feat-own')!;
+	const record = readRecord(setup.repo.main, 'feat-own', setup.base)!;
 	const closed = { ...record, header: { ...record.header, status: 'closed' as const, closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) };
-	writeRecord(setup.worktree, closed);
+	putRecord(setup.worktree, closed, setup.base);
 	setup.calls.length = 0;
 	const own = { ...inSession(setup.base, setup.sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 	const result = await taskCloseHandler(() => setup.host)({ harness: 'fake', name: 'task.close', task: 'feat-own', record: record.path, cwd: setup.worktree } as CoreEvent, handlerContext(setup.worktree, own));
@@ -370,8 +371,8 @@ test("a long goal is cut in a result, so one worker's page of a goal does not fi
 	const setup = ownMachine();
 	const args = ownArgs().map((arg) => (arg === 'Make' ? `Make ${'a very long goal '.repeat(300)}` : arg));
 	assert.equal((await worker(setup.infra, setup.main, args, setup.host)).error, undefined);
-	const record = readRecord(setup.repo.main, 'feat-own')!;
-	writeRecord(setup.worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', `holds — ${'proof '.repeat(300)}`]]) });
+	const record = readRecord(setup.repo.main, 'feat-own', setup.base)!;
+	putRecord(setup.worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', `holds — ${'proof '.repeat(300)}`]]) }, setup.base);
 	const own = { ...inSession(setup.base, 'new3'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 	let typed = '';
 	setup.host.prompt = (_, text) => {
@@ -426,8 +427,8 @@ const ENDINGS: Record<string, (setup: ReturnType<typeof ownMachine>) => Ending> 
 		async begin({ base, infra, host, sessions }, starter) {
 			assert.equal((await orchestrator(infra, starter, ['--name', 'both-tools', 'Change', 'both tools', '--done-when', 'they work together'], host)).error, undefined);
 			const own = { ...inSession(base, sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'orchestrator' };
-			const record = readRecord(repo.main, 'both-tools')!;
-			writeRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — tested together']]) });
+			const record = readRecord(repo.main, 'both-tools', base)!;
+			putRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — tested together']]) }, base);
 			const event = { harness: 'fake', name: 'task.close', task: 'both-tools', record: record.path, cwd: repo.main } as CoreEvent;
 			return async (by = own) => (await taskCloseHandler(() => host)(event, handlerContext(repo.main, by)))?.context ?? '';
 		},
@@ -577,8 +578,8 @@ test('a thread the main session took for the Operator goes on in a request sessi
 	await request(infra, main, ['take', 'by-hand'], '', host);
 	const given = await request(infra, main, ['worker', 'by-hand', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);
 	assert.match(given.out, /^Its Task close writes the result in the thread, and a request session checks it and answers: do not wait in this turn\.$/m);
-	const record = readRecord(repo.main, 'feat-own')!;
-	writeRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) });
+	const record = readRecord(repo.main, 'feat-own', base)!;
+	putRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) }, base);
 	const cwd = join(repo.dir, 'proj.worktrees', 'feat-own');
 	const own = { ...inSession(base, sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 	calls.length = 0;

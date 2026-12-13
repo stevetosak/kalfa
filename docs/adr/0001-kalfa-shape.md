@@ -37,9 +37,10 @@ same split into three layers with budgets: a small private personal layer, the
 public rule packs of the Modules, and a private project layer.
 
 **The work record is the Core's, and it stays private.** The Task Record, which
-replaces the documentation workflow's brief, lives in `<repo>/.kalfa/`, and kalfa
-refuses to write there unless git ignores the folder, because the repositories
-are public. A Handoff is a view of it. Plans are a Core concept too; the other
+replaces the documentation workflow's brief, is never in a tracked file, because
+the repositories are public. It started in `<repo>/.kalfa/`, where kalfa writes
+only when git ignores the folder, and is in the Memory home since
+[ADR 0004](0004-memory-on-more-than-one-machine.md). A Handoff is a view of it. Plans are a Core concept too; the other
 documentation types stay in the documentation Module until that workflow is
 reviewed.
 

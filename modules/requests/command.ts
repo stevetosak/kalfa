@@ -132,7 +132,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return thread;
 	});
 	io.out(`Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${thread.parent ? `, it serves ${thread.parent}` : ''}).`);
-	if (own) io.out(listPart(own, { thread: thread.id }));
+	if (own) io.out(listPart(own, { thread: thread.id }, io.env));
 	if (thread.waits) {
 		io.out(`It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
 		return 0;
@@ -196,7 +196,7 @@ function checkOldRepo(repo: string | undefined, agent: Agent, io: Io): void {
 function startDeps(ctx: Context, io: Io, role: Role): StartDeps {
 	const host = ctx.host();
 	if (!host) throw new KalfaError(`${role === 'orchestrator' ? 'an' : 'a'} ${role} session needs a session host with Agents (booster) on this machine`);
-	return { host, env: io.env, settings: loadSettings(io.env), now: now() };
+	return { host, env: io.env, settings: loadSettings(io.env), place: ctx.place, now: now() };
 }
 
 /** What a worker start needs; refused in a worker session. */
@@ -253,7 +253,7 @@ async function ownWorker(args: string[], io: Io, adapters: ReadonlyMap<string, A
 	const own = partsList(io.env);
 	const started = startWorker({ starter: ctx.session }, agent, order, deps);
 	printStart(io, agent, started, '', 'Its Task close tells this session the result, as a later prompt');
-	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.worktree.path))));
+	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.worktree.path)), io.env));
 	return 0;
 }
 

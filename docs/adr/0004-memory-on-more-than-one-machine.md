@@ -185,14 +185,42 @@ of two lines of work goes on. A Task closed on one machine and gone on with on
 the other stops in the same way. Two messages added to one request thread do too.
 
 **The open Task Records move into the home.** The Task Records and Checkpoints of
-a project live in its layer from their start, and the archive is a place in the
-same layer instead of another store. A mirror of `.kalfa/tasks` was rejected,
-because two copies that can both change need a rule for which one is right.
-`.kalfa/` keeps what belongs to one checkout: the event table, the wake markers
-and the session stamp. Active days become one file per machine in the layer, read
-together, so two machines age a closed Task alike and never write the same file.
-A record must then mean the same on every machine, so the part of an
-orchestrator's work that names a folder names the project key instead.
+a project live in its layer from their start, open and closed ones together, and
+the archive is a folder of the same layer instead of another store. Each change
+is a commit under the home's lock, like that of a Memory record. A mirror of
+`.kalfa/tasks` was rejected, because two copies that can both change need a rule
+for which one is right. `.kalfa/` keeps what belongs to one checkout: the event
+table, the wake markers and the session stamp. Active days become one file per
+machine in the layer, read together, so two machines age a closed Task alike and
+never write the same file. A record must then mean the same on every machine, so
+the part of an orchestrator's work that names a folder names the project key
+instead, and the time of its last change is a field in it, since git carries no
+file times.
+
+**A repository moves when it is told to.** Where the records of a repository are
+is written down on the machine for its main checkout. It is not guessed from the
+folders that exist, so an agent that writes a stray file to the old path turns
+nothing back. A repository whose records are still in `.kalfa/` goes on there as
+before, and one without any record starts in the home. `kalfa task migrate`
+moves one repository. It makes a backup that stays, writes the layer in one
+commit, writes the new place down and then removes the old files. It holds the
+home's lock from the first read to the last step, and every write to the old
+place takes the same lock, so sessions can stay open in that repository. The next
+run takes back one that stopped half-way and starts again. `--back` takes a whole
+move back: what nobody changed since returns byte for byte, and what was written
+since returns as it is. A move of each repository by the first write of a new
+kalfa was rejected, because it touches the records of open work, so someone
+should read its dry run first. `kalfa doctor` names the repositories of the
+machine that have not moved. `kalfa sync add` refuses one, and `kalfa sync init`
+does on the first machine, since the layer moves and its Tasks would stay behind.
+On another machine, where init moves nothing, it only names them: their records
+can move into the Shared home later.
+
+A repository that gets another `origin` keeps its records in the layer of the old
+key until the same command moves them to the new one. Without a remote the key is
+the name of the folder. Such a repository no longer finds its records after its
+folder is renamed, and of two with one folder name the second is refused its
+first Task Record, because both would write into one layer.
 
 **A Section says where it was made.** A Section has its closing time since
 2026-12-12, but nothing in it shows that its code is on another machine. It also

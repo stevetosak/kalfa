@@ -31,11 +31,13 @@ function fakeHerdr(snapshot: Snapshot) {
 	return { exec, calls };
 }
 
+/** The machine of these tests. */
+const env = { HOME: tempDir() };
+
 /** A repository on branch `feat/<name>` with that branch's Task, and optionally a closed Task. */
 async function repoWithTask(name: string, { close = false, next }: { close?: boolean; next?: string } = {}) {
 	const root = gitRepo({ 'kalfa.yaml': 'schema: 1\n', '.gitignore': '.kalfa/\n' });
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', `feat/${name}`]);
-	const env = { HOME: tempDir() };
 	await taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule)).run(['start', '--done-when', 'it works', `Work on ${name}`], captureIo(root, env));
 	if (next) await sectionCommand(new Map([['fake', fakeAdapter]]), registry(coreModule)).run(['close', 'First'], captureIo(root, env, `**Done:** a\n**Decisions:** b\n**Next:** ${next}\n`));
 	if (close) await taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule)).run(['close'], captureIo(root, env, '**Done when:** holds — the test says so\n'));
@@ -68,7 +70,7 @@ test('the board shows each session with its Task, state, context, last request, 
 		agent('w1:p2', plain, { agent: 'pi', name: 'helper' }),
 		agent('w2:p1', closed, { agent_status: 'done', name: 'old' }),
 	]);
-	const real = diskLookups(new Map(), {}, 0);
+	const real = diskLookups(new Map(), env, 0, undefined);
 	const lookups: Lookups = {
 		...real,
 		use: (a) => (a.pane_id === 'w1:p1' ? { context: 152_400, idleMs: 120_000, warm: true } : a.pane_id === 'w2:p1' ? { context: 66_000, idleMs: 3 * 3_600_000, warm: false } : undefined),
@@ -96,7 +98,7 @@ test('a workspace is finished only when its repositories have Task Records and n
 	const open = await repoWithTask('open');
 	const untracked = gitRepo();
 	const outside = tempDir();
-	const lookups = diskLookups(new Map(), {}, 0);
+	const lookups = diskLookups(new Map(), env, 0, undefined);
 	const pane = (id: string, cwd: string) => ({ pane_id: id, tab_id: id.replace(':p', ':t'), workspace_id: id.split(':')[0]!, cwd });
 	const snapshot = snapshotOf([], [pane('w1:p1', closed), pane('w1:p2', untracked), pane('w1:p3', outside), pane('w2:p1', closed), pane('w2:p2', open), pane('w3:p1', untracked), pane('w4:p1', outside)]);
 	assert.deepEqual([...finishedWorkspaces(snapshot, lookups)], ['w1'], 'a repository without records or a folder outside one does not hold a workspace open');
@@ -122,7 +124,7 @@ test('labels: the repository\'s agent panes get the task and next tokens, its wo
 	const other = gitRepo();
 	const snapshot = snapshotOf([agent('w1:p1', open), agent('w1:p2', other), agent('w2:p1', open)]);
 	const { exec, calls } = fakeHerdr(snapshot);
-	assert.deepEqual(refreshLabels(exec, open, diskLookups(new Map(), {}, 0)), []);
+	assert.deepEqual(refreshLabels(exec, open, diskLookups(new Map(), env, 0, undefined)), []);
 	const reports = calls.filter((c) => c[1] === 'report-metadata');
 	assert.deepEqual(reports.map((c) => c.slice(0, 3)), [['pane', 'report-metadata', 'w1:p1'], ['pane', 'report-metadata', 'w2:p1'], ['workspace', 'report-metadata', 'w1'], ['workspace', 'report-metadata', 'w2']]);
 	const pane = reports[0]!;
@@ -133,7 +135,7 @@ test('labels: the repository\'s agent panes get the task and next tokens, its wo
 
 	const closed = await repoWithTask('done', { close: true });
 	const after = fakeHerdr(snapshotOf([agent('w1:p1', closed)]));
-	assert.deepEqual(refreshLabels(after.exec, closed, diskLookups(new Map(), {}, 0)), ['space-w1']);
+	assert.deepEqual(refreshLabels(after.exec, closed, diskLookups(new Map(), env, 0, undefined)), ['space-w1']);
 	const [paneReport, spaceReport] = after.calls.filter((c) => c[1] === 'report-metadata');
 	assert.deepEqual(paneReport!.slice(5), ['--token', 'task=feat-done (closed)', '--clear-token', 'next']);
 	assert.deepEqual(spaceReport!.slice(5), ['--token', 'finished=finished']);
@@ -141,7 +143,7 @@ test('labels: the repository\'s agent panes get the task and next tokens, its wo
 	const link = join(tempDir(), 'link');
 	symlinkSync(closed, link);
 	const linked = fakeHerdr(snapshotOf([agent('w1:p1', link)]));
-	assert.deepEqual(refreshLabels(linked.exec, closed, diskLookups(new Map(), {}, 0)), ['space-w1'], 'a pane that names the repository by another path');
+	assert.deepEqual(refreshLabels(linked.exec, closed, diskLookups(new Map(), env, 0, undefined)), ['space-w1'], 'a pane that names the repository by another path');
 });
 
 test('the session use comes from the transcript: context, time since the last request, and the cache against its TTL', () => {
@@ -150,13 +152,13 @@ test('the session use comes from the transcript: context, time since the last re
 	const at = Date.parse('2026-11-12T10:00:00Z');
 	const line = JSON.stringify({ type: 'assistant', requestId: 'r1', timestamp: new Date(at).toISOString(), message: { model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 99_990, cache_creation_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 0 } } } });
 	writeFileSync(join(projects, '-home-op-kalfa', 'abc.jsonl'), `${line}\n`);
-	const env = { CLAUDE_PROJECTS_DIR: projects };
+	const env = { HOME: tempDir(), CLAUDE_PROJECTS_DIR: projects };
 	const session = agent('w1:p1', '/x', { agent_session: { kind: 'id', value: 'abc' } });
 	const adapters = new Map([['claude', claudeAdapter]]);
-	assert.deepEqual(diskLookups(adapters, env, at + 30 * 60_000).use(session), { context: 100_000, idleMs: 30 * 60_000, warm: true });
-	assert.equal(diskLookups(adapters, env, at + 61 * 60_000).use(session)!.warm, false);
-	assert.equal(diskLookups(adapters, env, at).use({ ...session, agent_session: { kind: 'id', value: 'missing' } }), undefined);
-	assert.equal(diskLookups(adapters, env, at).use({ ...session, agent: 'pi' }), undefined, 'no Adapter, no usage');
+	assert.deepEqual(diskLookups(adapters, env, at + 30 * 60_000, undefined).use(session), { context: 100_000, idleMs: 30 * 60_000, warm: true });
+	assert.equal(diskLookups(adapters, env, at + 61 * 60_000, undefined).use(session)!.warm, false);
+	assert.equal(diskLookups(adapters, env, at, undefined).use({ ...session, agent_session: { kind: 'id', value: 'missing' } }), undefined);
+	assert.equal(diskLookups(adapters, env, at, undefined).use({ ...session, agent: 'pi' }), undefined, 'no Adapter, no usage');
 });
 
 /** A folder with an executable `herdr`, for the PATH check of inHerdr. */
@@ -171,7 +173,7 @@ test('Task close inside Herdr labels the panes and names a finished workspace; o
 	const closed = await repoWithTask('end', { close: true });
 	const { exec, calls } = fakeHerdr(snapshotOf([agent('w1:p1', closed)]));
 	const module = herdrModuleWith(exec);
-	const context = { ...handlerContext(['herdr'], closed), env: { HOME: tempDir(), HERDR_ENV: '1', PATH: herdrOnPath() } };
+	const context = { ...handlerContext(['herdr'], closed), env: { ...env, HERDR_ENV: '1', PATH: herdrOnPath() } };
 	const result = await module.handlers['task.close']!({ name: 'task.close', task: 'feat-end', record: '' } as never, context);
 	assert.match(result!.notice!, /workspace space-w1 has no open Task left.*kalfa board --clean.*only after their yes/);
 	assert.ok(calls.some((c) => c[0] === 'workspace' && c[1] === 'report-metadata'));

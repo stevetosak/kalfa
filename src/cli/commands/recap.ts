@@ -13,7 +13,7 @@ export const recapCommand: Command = {
 		const { values } = parseCommandArgs(args, { task: { type: 'string' } });
 		const project = requireProject(io);
 		const task = values.task ?? (isOrchestrator(io.env) ? ownTaskId(project.root, io.env) : undefined);
-		io.out(recapView(project.root, project.file?.plans ?? [], { task }));
+		io.out(recapView(project.root, project.file?.plans ?? [], io.env, { task }));
 		return 0;
 	},
 };

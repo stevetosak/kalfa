@@ -12,13 +12,13 @@ import { memoryHome } from '../../src/core/memory/homes.ts';
 import { checkLimits } from '../../src/core/usage-limits.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { handlerContext } from '../../test/fakes.ts';
-import { writeRecord } from '../../src/core/task-record.ts';
 import { gitRepo, pathOf, tempDir } from '../../test/helpers.ts';
 import { COMPACT_AT, GUARD_FROM, IDLE_MS, REPEAT_EVERY } from './budget.ts';
 import { decide, type GuardInput, meterLevel, onlyMonitorExpiry, parseMeter } from './guard.ts';
 import { freshStart, meterModule } from './handlers.ts';
 import { carryCost, requestCost, rewriteCost } from './pricing.ts';
 import { cacheWrites, report, wakeups } from './report.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 
 const NOW = Date.parse('2026-10-04T13:30:00Z');
 const usage = { input: 0, output: 0, cacheWrite: { '5m': 0, '1h': 0 }, cacheRead: 0 };
@@ -230,10 +230,11 @@ test('the idle guard offers the open Task of the branch, else a fresh session', 
 	const root = gitRepo({ '.gitignore': '.kalfa/\n' });
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'feat/x']);
 	const project = { root, file: undefined };
-	assert.equal(freshStart(project, {}), '/clear starts a fresh, small session.');
-	writeRecord(root, { id: 'feat-x', header: { schema: 1, goal: 'g', status: 'open', started: '2026-10-27' }, sections: [] });
-	assert.match(freshStart(project, {}), /^Task feat-x is open: record the Section with `kalfa section close`, then \/clear shows its brief and "continue" loads its Handoff/);
-	assert.equal(freshStart(undefined, {}), '/clear starts a fresh, small session.');
+	const env = { HOME: tempDir() };
+	assert.equal(freshStart(project, env), '/clear starts a fresh, small session.');
+	putRecord(root, { id: 'feat-x', header: { schema: 1, goal: 'g', status: 'open', started: '2026-10-27' }, sections: [] }, env);
+	assert.match(freshStart(project, env), /^Task feat-x is open: record the Section with `kalfa section close`, then \/clear shows its brief and "continue" loads its Handoff/);
+	assert.equal(freshStart(undefined, env), '/clear starts a fresh, small session.');
 });
 
 test('the usage report sums the sessions of the projects folder', () => {
