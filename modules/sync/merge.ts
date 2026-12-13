@@ -13,7 +13,7 @@ import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
 import { type Fault, faultsOf } from './home-files.ts';
 import { type Change, changesBetween, commitOf, contains, homeGit, readBlobs } from './home-git.ts';
 import type { Git } from './git-run.ts';
-import { mergeDir, readStop, type Stop, type StoppedFile, writeStop } from './sync-folder.ts';
+import { mergeDir, type Stop, type StoppedFile, writeStop } from './sync-folder.ts';
 
 /** The files among `changes`, which led to the commit or tree `to`, that cannot be used, whatever their content says they are. */
 export function faultsIn(git: Git, to: string, changes: readonly Change[]): Fault[] {
@@ -163,6 +163,3 @@ function keepStop(home: string, stop: Stop, files: StoppedFile[]): Stop {
 	writeStop(home, next);
 	return next;
 }
-
-/** Whether a merge waits for a person in `home`. */
-export const waitsForRepair = (home: string): boolean => readStop(home) !== undefined;
