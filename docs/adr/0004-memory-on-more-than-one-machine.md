@@ -17,8 +17,8 @@ that stops in the middle of a Task can only go on where it started.
 The Operator's machines should hold the same memory, the same open Tasks and the
 same requests, so work that stopped on one goes on on another. Not every project
 belongs in that: some are done for someone else, and their memory is worth
-keeping where it is. What syncs is therefore a property of the project. kalfa
-has no notion of a kind of machine, and the same choice holds on each of them.
+keeping where it is. What syncs is therefore a property of the project. kalfa has
+no notion of a kind of machine, and the same choice holds on each of them.
 
 **One machine is in use at a time** (the Operator's choice, 2026-12-13). The
 design is made for work on one machine after the other. Two at once must stay
@@ -92,13 +92,13 @@ Operator carries such a request by hand, as all of them were carried before ADR
 
 **The Shared home starts without the old history.** Its first commit is an
 import of the listed layers, their Agents and the threads between them as they
-are that day, scanned for secrets before the first push. The old home becomes
-the first machine's Local home with its history intact, and the history shown
-for an imported record comes from both. Pushing the old history was rejected: it
-holds every text that was ever written, including the layers of projects that
-are not listed, and a scan of it proves less than leaving it out. A home that
-already exists on the second machine becomes its Local home in the same way, so
-nothing in it moves unless it is moved by name.
+are that day, scanned for secrets before the first push. The old home becomes the
+first machine's Local home with its history intact, and the history shown for an
+imported record comes from both. Pushing the old history was rejected: it holds
+every text that was ever written, including the layers of projects that are not
+listed, and a scan of it proves less than leaving it out. A home that already
+exists on the second machine becomes its Local home in the same way, so nothing
+in it moves unless it is moved by name.
 
 **Git carries it, through a private remote.** The home already is a git
 repository with one file per record, so most changes of two machines merge with
@@ -138,44 +138,43 @@ orchestrator has its own. The fast-forward takes the lock that every write holds
 takes the two in one fixed order. The lock is made for a change of some
 milliseconds, and a write gives up on it after 5 s, so the fetch and the merge
 stay outside, and the sync looks under it whether the home moved meanwhile. That
-one sync at a time runs on a machine needs a lock of its own for the same
-reason: a whole sync can take longer than a write waits. A sync that finds
-another one running leaves the work to it.
+one sync at a time runs on a machine needs a lock of its own for the same reason:
+a whole sync can take longer than a write waits. A sync that finds another one
+running leaves the work to it.
 
-**A conflict stops the sync, and the agent repairs it with the Operator.** What
-a plain `git merge` joins is joined. Anything else, a result that does not parse
+**A conflict stops the sync, and the agent repairs it with the Operator.** What a
+plain `git merge` joins is joined. Anything else, a result that does not parse
 included, leaves the live files as they were. Every session of that machine goes
 on reading and writing, but the whole home neither sends nor receives until the
-repair, also for the projects the conflict is not about; the other machine is
-not affected. The session start and `kalfa doctor` name the file. The agent
-joins the two texts in the temporary worktree, shows the result to the Operator,
-and `kalfa sync` finishes the merge, with what was written meanwhile, and checks
-it like any other.
+repair, also for the projects the conflict is not about; the other machine is not
+affected. The session start and `kalfa doctor` name the file. The agent joins the
+two texts in the temporary worktree, shows the result to the Operator, and
+`kalfa sync` finishes the merge, with what was written meanwhile, and checks it
+like any other.
 
 A resolver for each conflict that can be foreseen (a record superseded on both
 machines, an id made twice, confirm dates and statuses, the Sections of a Task
 Record) was rejected for now. With one machine in use these should be rare, and
-each resolver is a rule that must be right every time without anyone looking.
-One is added when real use shows that the same repair comes back.
+each resolver is a rule that must be right every time without anyone looking. One
+is added when real use shows that the same repair comes back.
 
 For one Task Record this means that Sections closed on both machines always stop
 the sync, because both were added at the end of the same file. No Section is
-lost: each machine keeps its own record and goes on with it. The repair keeps
-the Sections of both in the order of their closing times and writes one Next for
-the two, which is the part that no rule could have joined, since it has to say
-which of two lines of work goes on. A Task closed on one machine and gone on
-with on the other stops in the same way. Two messages added to one request
-thread do too.
+lost: each machine keeps its own record and goes on with it. The repair keeps the
+Sections of both in the order of their closing times and writes one Next for the
+two, which is the part that no rule could have joined, since it has to say which
+of two lines of work goes on. A Task closed on one machine and gone on with on
+the other stops in the same way. Two messages added to one request thread do too.
 
-**The open Task Records move into the home.** The Task Records and Checkpoints
-of a project live in its layer from their start, and the archive is a place in
-the same layer instead of another store. A mirror of `.kalfa/tasks` was
-rejected, because two copies that can both change need a rule for which one is
-right. `.kalfa/` keeps what belongs to one checkout: the event table, the wake
-markers and the session stamp. Active days become one file per machine in the
-layer, read together, so two machines age a closed Task alike and never write
-the same file. A record must then mean the same on every machine, so the part of
-an orchestrator's work that names a folder names the project key instead.
+**The open Task Records move into the home.** The Task Records and Checkpoints of
+a project live in its layer from their start, and the archive is a place in the
+same layer instead of another store. A mirror of `.kalfa/tasks` was rejected,
+because two copies that can both change need a rule for which one is right.
+`.kalfa/` keeps what belongs to one checkout: the event table, the wake markers
+and the session stamp. Active days become one file per machine in the layer, read
+together, so two machines age a closed Task alike and never write the same file.
+A record must then mean the same on every machine, so the part of an
+orchestrator's work that names a folder names the project key instead.
 
 **A Section says where it was made.** A Section has its closing time since
 2026-12-12, but nothing in it shows that its code is on another machine. It also
@@ -188,14 +187,14 @@ it is needed most, and a forgotten one blocks the machine the Operator sits at.
 
 **A session on another machine is not one that has ended.** Task Records and
 threads name sessions by the session host's id: the one that started a worker,
-the one that has an orchestrator's Task, the ones on each side of a thread.
-kalfa asks the local host whether such a session lives, and starts another or
-passes its result on when it does not. With records that travel every session of
-the other machine would count as ended, so the name of a session gets its
-machine. What a session on another machine holds, an open Task as much as a
-taken thread, stays with it until the Operator goes on with it here. Then a
-worker starts on the same Task, the command that started an orchestrator starts
-one again with the record it has, and a thread gets a request session here.
+the one that has an orchestrator's Task, the ones on each side of a thread. kalfa
+asks the local host whether such a session lives, and starts another or passes
+its result on when it does not. With records that travel every session of the
+other machine would count as ended, so the name of a session gets its machine.
+What a session on another machine holds, an open Task as much as a taken thread,
+stays with it until the Operator goes on with it here. Then a worker starts on
+the same Task, the command that started an orchestrator starts one again with the
+record it has, and a thread gets a request session here.
 
 An orchestrator's Task needs this most. It has no branch, and its session finds
 it by the line of work, which is kept on the machine. On another machine it is
@@ -206,35 +205,35 @@ travel as well.
 Operator typed last. A prompt that kalfa had the session host type, such as a
 nudge, a worker's result or the continue word of a Reset, does not move it. Only
 on that machine does the session host start request sessions, so one open thread
-does not get a session on each. The mark decides nothing else: every session
-goes on where it is, also when the mark is old or its machine is offline, and
-the next prompt the Operator types on a machine moves it there at once, without
-the remote. The price is that a request sent by work on the machine the Operator
-left waits until the one in use has synced. Two machines that are both offline
-can both hold the mark and take one thread twice, which the conflict in the
-thread shows.
+does not get a session on each. The mark decides nothing else: every session goes
+on where it is, also when the mark is old or its machine is offline, and the next
+prompt the Operator types on a machine moves it there at once, without the
+remote. The price is that a request sent by work on the machine the Operator left
+waits until the one in use has synced. Two machines that are both offline can
+both hold the mark and take one thread twice, which the conflict in the thread
+shows.
 
 **A sync failure is visible and harmless.** The session start syncs with a short
 limit and goes on without the remote when it fails, with one line that says when
 the last sync succeeded and how many commits wait. The push runs in the
 background, and what was pushed is read from git, never from a note that kalfa
-sent it. A sync runs without hooks, prompts or signing, as the home's commits
-do, and with a key of its own: in the spike a merge commit under the Operator's
-git settings waited on a signing key, and a fetch through an SSH agent fails
-when the agent is not there. On GitHub the key is a deploy key with write
-access, one per machine. It opens one repository only, and a lost machine is cut
-off by deleting its key. It usually has no passphrase, so whoever reads that
-machine's disk can read and write the Shared home until the key is deleted. A
-test on 2026-12-13 pushed, fetched and replaced a machine's ref with such a key,
-and GitHub refused it at the owner's other repositories. kalfa refuses a remote
-that it cannot show to be private: a read of it without any login has to fail.
-The branch is `memory`, so the rule against a push to a protected branch holds
-for kalfa's own pushes too.
+sent it. A sync runs without hooks, prompts or signing, as the home's commits do,
+and with a key of its own: in the spike a merge commit under the Operator's git
+settings waited on a signing key, and a fetch through an SSH agent fails when the
+agent is not there. On GitHub the key is a deploy key with write access, one per
+machine. It opens one repository only, and a lost machine is cut off by deleting
+its key. It usually has no passphrase, so whoever reads that machine's disk can
+read and write the Shared home until the key is deleted. A test on 2026-12-13
+pushed, fetched and replaced a machine's ref with such a key, and GitHub refused
+it at the owner's other repositories. kalfa refuses a remote that it cannot show
+to be private: a read of it without any login has to fail. The branch is
+`memory`, so the rule against a push to a protected branch holds for kalfa's own
+pushes too.
 
 **Each machine has a ref of its own beside the branch.** It holds the state of
 the machine (when it synced, when the Operator typed there last, and which
-worker, request and orchestrator sessions were in work, with their Tasks) and
-its Code bundles. It is replaced each time, so it makes no history, and no other
+worker, request and orchestrator sessions were in work, with their Tasks) and its
+Code bundles. It is replaced each time, so it makes no history, and no other
 machine writes it, so it cannot conflict and still goes out while a conflict
 holds the branch. A file per machine in the home was rejected for this, because
 every turn would be a commit.
@@ -265,15 +264,15 @@ the other machines, and the Local home already holds what must not travel.
 **The sync runs when a turn ends.** A sync that waits for a command gets
 forgotten, and a timer does not run on a machine that was just closed, which is
 the moment the Operator leaves it. Idle compaction cannot carry the sync either:
-it is the harness's own timer, and kalfa only receives its hooks. kalfa
-therefore gets a Core event at the end of each turn, a Capability that Claude
-Code's `Stop` hook provides, and syncs in the background when the turn changed
-the home, the code or the mark. A harness without that event syncs at Section
-close. One more run after ten idle minutes, a machine setting, catches what the
-Operator changed by hand after the last turn, and a turn the Operator
-interrupted, for which `Stop` does not run. The writes of a turn go out in one
-push, and turns of several sessions that end together share one. `kalfa away`
-does the same at once and shows the result.
+it is the harness's own timer, and kalfa only receives its hooks. kalfa therefore
+gets a Core event at the end of each turn, a Capability that Claude Code's `Stop`
+hook provides, and syncs in the background when the turn changed the home, the
+code or the mark. A harness without that event syncs at Section close. One more
+run after ten idle minutes, a machine setting, catches what the Operator changed
+by hand after the last turn, and a turn the Operator interrupted, for which
+`Stop` does not run. The writes of a turn go out in one push, and turns of
+several sessions that end together share one. `kalfa away` does the same at once
+and shows the result.
 
 **Unfinished code travels as a Code bundle.** A Task whose code stays on the
 machine that was closed cannot go on elsewhere. A push of unfinished work to the
@@ -293,12 +292,12 @@ yes for this push, because it reaches only the private remote.
 
 On the other machine the session start names the bundle and `kalfa pickup`
 applies it; nothing applies it by itself. `kalfa pickup` makes the Task's
-worktree as a worker's start does, so it changes no checkout that another
-session works in. It fetches `origin` when the bundle's base commits are
-missing, and refuses a branch that went on there since and a worktree with
-changes of its own. A work-in-progress branch on the project's remote was
-rejected for the reasons above, and a copy of the whole checkout because it
-carries untracked files and secrets.
+worktree as a worker's start does, so it changes no checkout that another session
+works in. It fetches `origin` when the bundle's base commits are missing, and
+refuses a branch that went on there since and a worktree with changes of its own.
+A work-in-progress branch on the project's remote was rejected for the reasons
+above, and a copy of the whole checkout because it carries untracked files and
+secrets.
 
 **Arriving is visible.** The session start says when each other machine synced
 last and whether a worker was still in work there, with its Task. It lists the
@@ -311,12 +310,12 @@ nothing left to send, and a worker in work there means that more may come.
 harness, the live sessions, the lines of work and the results that wait do not
 travel, so a Task goes on elsewhere only from what its Sections, Checkpoints and
 Code bundles hold. A result that waits is a file in the cache, and that file is
-what makes it come once; in the Shared home each machine would give it again.
-The closed Task Record travels in its place: the session start names the Tasks
-of workers and orchestrators that closed on another machine since the last
-session of the repository here. A Task that was taken over closes on this
-machine, where its starter does not live, so its result goes to the Agent's main
-session here, as it does today when a starter has ended.
+what makes it come once; in the Shared home each machine would give it again. The
+closed Task Record travels in its place: the session start names the Tasks of
+workers and orchestrators that closed on another machine since the last session
+of the repository here. A Task that was taken over closes on this machine, where
+its starter does not live, so its result goes to the Agent's main session here,
+as it does today when a starter has ended.
 
 **The sync is a Module that a machine turns on.** The Core must place every read
 and write in one of two homes, so the homes, the sync list, the lock, the format
@@ -324,13 +323,13 @@ number and the names of machines in the records are its part, with or without a
 sync. The network part is the Module: the remote, the key, the merge, the
 machine's ref and the Code bundles. A machine that does not sync then runs no
 network code in its hooks, and the part can be tested and replaced as a whole,
-the reason ADR 0002 gave for the memory Module. The price is one new place in
-the Core: Modules run after the Core's own handlers, but the sync must come
-before the Core reads the rules. `kalfa sync init` turns the Module on and
-writes the sync list in one step. A sync in the Core, switched on by the sync
-list alone, would need neither the place nor a second switch. It was rejected
-(the Operator's choice, 2026-12-13) because every machine would carry the code
-and a fault in it would reach sessions that never sync.
+the reason ADR 0002 gave for the memory Module. The price is one new place in the
+Core: Modules run after the Core's own handlers, but the sync must come before
+the Core reads the rules. `kalfa sync init` turns the Module on and writes the
+sync list in one step. A sync in the Core, switched on by the sync list alone,
+would need neither the place nor a second switch. It was rejected (the Operator's
+choice, 2026-12-13) because every machine would carry the code and a fault in it
+would reach sessions that never sync.
 
 **booster's notes travel through the Shared home.** booster keeps the Operator's
 notes in one file of its state folder. It will write each note as a file of its
@@ -371,16 +370,15 @@ with booster.
 ## What this changes in ADR 0002, ADR 0003 and ADR 0005
 
 The Memory home becomes two homes, and the layers of a session depend on whether
-its project is on the sync list. The Task Records and Checkpoints leave
-`.kalfa/` for their layer in a home, and the archive is in the same layer. The
-Memory record, the Rule pack file, the Task Record, the request thread and the
-home get a format change (the machine, the format number). At session start the
-sync comes before the rules and the Root Hubs, the one place where a Module runs
-ahead of the Core, and a new Core event at the end of each turn syncs again. The
-personal Instruction files are rewritten at session start, after the harness has
-read them, and a layer counts as current once they are; a rule that a sync
-brought would first hold in the next session, so the report of that session
-carries it.
+its project is on the sync list. The Task Records and Checkpoints leave `.kalfa/`
+for their layer in a home, and the archive is in the same layer. The Memory
+record, the Rule pack file, the Task Record, the request thread and the home get
+a format change (the machine, the format number). At session start the sync comes
+before the rules and the Root Hubs, the one place where a Module runs ahead of
+the Core, and a new Core event at the end of each turn syncs again. The personal
+Instruction files are rewritten at session start, after the harness has read
+them, and a layer counts as current once they are; a rule that a sync brought
+would first hold in the next session, so the report of that session carries it.
 
 Of ADR 0005, the registry and the threads are in the home of their projects, the
 name of a session holds its machine, request sessions start only on the machine
