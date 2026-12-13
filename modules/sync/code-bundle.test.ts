@@ -8,7 +8,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { prepareWorktree } from '../../src/core/worktree.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { applyCodeBundle, missingBase } from './apply-bundle.ts';
-import { commit, git, type Machines, machines, stateOf, statusOf, write } from './bundle-fixtures.ts';
+import { commit, git, type Machines, machines, stateOf, statusOf, withEnv, write } from './bundle-fixtures.ts';
 import { type CodeBundle, manifestPath, readCodeBundle, writeCodeBundle } from './code-bundle.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { makeCodeBundle, type MakeOptions } from './make-bundle.ts';
@@ -337,33 +337,40 @@ test('limits: an edit of a large file is left out and named, and a commit that h
 
 test('git-lfs and submodules: git has a pointer only, so the files are named and their edits left out, and git-lfs does not run', async () => {
 	const pointerTo = (content: string) => `version https://git-lfs.github.com/spec/v1\noid sha256:${createHash('sha256').update(content).digest('hex')}\nsize ${content.length}\n`;
-	const m = machines({ '.gitattributes': '*.psd filter=lfs\n', 'old.psd': pointerTo('old picture') });
-	// What git-lfs does when git looks at a file: it gives the pointer, and keeps the content in .git.
-	const ran = join(m.dir, 'lfs-ran');
-	write(m.dir, { 'lfs-clean': `#!/usr/bin/env bash\ntouch '${ran}'\ncat >/dev/null\nprintf '%s' '${pointerTo('the picture')}'\n` });
-	chmodSync(join(m.dir, 'lfs-clean'), 0o755);
-	git(m.one, 'config', 'filter.lfs.clean', `'${join(m.dir, 'lfs-clean')}'`);
-	git(m.one, 'config', 'filter.lfs.required', 'true');
-	commit(m.one, { 'committed.psd': 'the picture' });
-	git(m.one, 'submodule', '--quiet', 'add', join(m.dir, 'origin.git'), 'vendor/lib');
-	git(m.one, 'commit', '-qm', 'a submodule');
-	write(m.one, { 'old.psd': 'new picture', 'a.txt': 'edit\n' });
-	commit(join(m.one, 'vendor/lib'), { 'a.txt': 'in the submodule\n' });
-	rmSync(ran);
-	const before = stateOf(m.one);
-	const bundle = await made(m);
-	assert.deepEqual(stateOf(m.one), before);
-	assert.ok(!existsSync(ran));
 	const byPath = (found: CodeBundle) => Object.fromEntries(found['left-out'].map(({ path, why }) => [path, why]));
-	assert.deepEqual(byPath(bundle), { 'committed.psd': 'lfs', 'old.psd': 'lfs', 'vendor/lib': 'submodule' });
+	// A git-lfs of this machine is in its settings, and the one of the test has to run instead of it.
+	const alone = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+	const m = await withEnv(alone, async () => {
+		const all = machines({ '.gitattributes': '*.psd filter=lfs\n', 'old.psd': pointerTo('old picture') });
+		// What git-lfs does when git looks at a file: it gives the pointer, and keeps the content in .git.
+		const [clean, ran] = [join(all.dir, 'lfs-clean'), join(all.dir, 'lfs-ran')];
+		writeFileSync(clean, `#!/usr/bin/env bash\ntouch '${ran}'\ncat >/dev/null\nprintf '%s' '${pointerTo('the picture')}'\n`);
+		chmodSync(clean, 0o755);
+		git(all.one, 'config', 'filter.lfs.clean', `'${clean}'`);
+		git(all.one, 'config', 'filter.lfs.required', 'true');
+		commit(all.one, { 'committed.psd': 'the picture' });
+		git(all.one, 'submodule', '--quiet', 'add', join(all.dir, 'origin.git'), 'vendor/lib');
+		git(all.one, 'commit', '-qm', 'a submodule');
+		write(all.one, { 'old.psd': 'new picture', 'a.txt': 'edit\n' });
+		commit(join(all.one, 'vendor/lib'), { 'a.txt': 'in the submodule\n' });
+		rmSync(ran);
+		const before = stateOf(all.one);
+		assert.deepEqual(byPath(await made(all)), { 'committed.psd': 'lfs', 'old.psd': 'lfs', 'vendor/lib': 'submodule' });
+		assert.deepEqual(stateOf(all.one), before);
+		assert.ok(!existsSync(ran));
+		return all;
+	});
+	// With the git-lfs of this machine, where it has one: it does not look for the content.
 	assert.deepEqual(apply(m), { commits: 2, edits: true });
 	assert.deepEqual(statusOf(m.two), [' M a.txt']);
 	assert.equal(read(m.two, 'committed.psd'), pointerTo('the picture'));
 
 	// Origin has the pointers now: only what changed since is named, and not a file that was written again as it was.
-	git(m.one, 'push', '-q', 'origin', 'feat/x');
-	write(m.one, { 'committed.psd': 'the picture' });
-	assert.deepEqual(byPath(await made(m)), { 'old.psd': 'lfs', 'vendor/lib': 'submodule' });
+	await withEnv(alone, async () => {
+		git(m.one, 'push', '-q', 'origin', 'feat/x');
+		write(m.one, { 'committed.psd': 'the picture' });
+		assert.deepEqual(byPath(await made(m)), { 'old.psd': 'lfs', 'vendor/lib': 'submodule' });
+	});
 });
 
 test('a filter of the repository runs, so a file that it encrypts does not travel as plain text', async () => {
@@ -401,12 +408,7 @@ test("what starts kalfa and the Operator's settings change nothing: a hook's GIT
 	}
 	const before = stateOf(m.one);
 	const inherited = { GIT_DIR: join(m.two, '.git'), GIT_INDEX_FILE: join(m.two, '.git/index'), GIT_WORK_TREE: m.two };
-	Object.assign(process.env, inherited);
-	try {
-		assert.equal((await made(m)).branch, 'feat/x');
-	} finally {
-		for (const name of Object.keys(inherited)) delete process.env[name];
-	}
+	assert.equal((await withEnv(inherited, () => made(m))).branch, 'feat/x');
 	git(m.two, '-c', `core.hooksPath=${tempDir()}`, '-c', 'core.fsmonitor=false', 'switch', '-q', 'feat/x');
 	apply(m);
 	assert.deepEqual(stateOf(m.one), before);
@@ -418,20 +420,16 @@ test('a run that fails leaves the checkout and the temporary folder as they were
 	const m = machines();
 	unfinished(m.one);
 	const before = stateOf(m.one);
-	const temp = process.env.TMPDIR;
-	process.env.TMPDIR = tempDir();
-	try {
+	const temp = tempDir();
+	await withEnv({ TMPDIR: temp }, async () => {
 		const fails = async () => {
 			throw new KalfaError('the scan broke');
 		};
 		await assert.rejects(makeCodeBundle(m.one, m.bundle, { scan: fails }), /the scan broke/);
-		assert.deepEqual(readdirSync(process.env.TMPDIR), []);
+		assert.deepEqual(readdirSync(temp), []);
 		await made(m);
-		assert.deepEqual(readdirSync(process.env.TMPDIR), []);
-	} finally {
-		if (temp === undefined) delete process.env.TMPDIR;
-		else process.env.TMPDIR = temp;
-	}
+		assert.deepEqual(readdirSync(temp), []);
+	});
 	assert.deepEqual(stateOf(m.one), before);
 });
 
