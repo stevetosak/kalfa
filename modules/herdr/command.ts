@@ -59,7 +59,7 @@ export function herdrCommand(adapters: ReadonlyMap<string, Adapter>, deps: Herdr
 			});
 			const project = requireProject(io);
 			requireModule(project, 'herdr', io.env);
-			const record = openRecord(project, taskId(project, values.task));
+			const record = openRecord(project, taskId(project, values.task, io.env));
 			const adapter = harness(adapters, io.env, values.harness);
 			const result = continueTask({
 				task: record.id,

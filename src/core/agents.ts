@@ -17,8 +17,12 @@ export const AGENT_ENV = 'KALFA_AGENT';
 /** The session's role, as its session host names it. */
 export const ROLE_ENV = 'KALFA_AGENT_ROLE';
 
-/** main: the Agent's way in for the Operator, kept live by its session host; request: one session per request thread (modules/requests); worker: a session for one Task, of a thread or of the session that started it. */
-export const ROLES = ['main', 'request', 'worker'] as const;
+/**
+ * main: the Agent's way in for the Operator, kept live by its session host; orchestrator: one piece of the
+ * Operator's work with several parts; request: one session per request thread; worker: a session for one Task, of a
+ * thread or of the session that started it. modules/requests starts all but the first.
+ */
+export const ROLES = ['main', 'orchestrator', 'request', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 
 const projectKeySchema = z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo');

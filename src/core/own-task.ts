@@ -1,0 +1,61 @@
+// Which Task a session works on when no command names one. A session works in
+// the checkout of its Task's branch, so the branch names the Task. An
+// orchestrator session (ADR 0005) changes no file and has no branch: it runs in
+// the main checkout beside other sessions, another orchestrator among them, so
+// the branch there says nothing about its Task. Its line of work does
+// (line-of-work.ts): `kalfa orchestrator` writes it at the start, it is kept by
+// the host's id of the session, which a /clear and a Reset do not change, and
+// it stays on the orchestrator's own Task whatever other Task the session
+// writes to.
+import { ROLE_ENV, type Role } from './agents.ts';
+import { currentBranch } from './git.ts';
+import { hostSessionOf } from './host-session.ts';
+import { markLine, readLine } from './line-of-work.ts';
+import { mainCheckout } from './private-dir.ts';
+import { readRecord, type TaskRecord, taskIdOf } from './task-record.ts';
+
+const ORCHESTRATOR: Role = 'orchestrator';
+
+export const isOrchestrator = (env: NodeJS.ProcessEnv): boolean => env[ROLE_ENV] === ORCHESTRATOR;
+
+/** An orchestrator's Task, and the main checkout that holds its record. */
+export interface OrchestratorTask {
+	record: TaskRecord;
+	repo: string;
+}
+
+/** The Task of the orchestrator session this runs in, open or closed, in any folder; none when its line of work is gone or names another kind of Task. */
+export function orchestratorTask(env: NodeJS.ProcessEnv): OrchestratorTask | undefined {
+	const session = isOrchestrator(env) ? hostSessionOf(env) : undefined;
+	const line = session && readLine(env, session);
+	if (!line) return undefined;
+	const record = readRecord(line.repo, line.task);
+	return record?.header.parts ? { record, repo: mainCheckout(line.repo) } : undefined;
+}
+
+/** The id of the Task this session works on in the repository at `root`, whether its record exists or not; none on a detached HEAD, or in an orchestrator session whose Task is not here. */
+export function ownTaskId(root: string, env: NodeJS.ProcessEnv): string | undefined {
+	if (isOrchestrator(env)) {
+		const own = orchestratorTask(env);
+		return own?.repo === mainCheckout(root) ? own.record.id : undefined;
+	}
+	const branch = currentBranch(root);
+	return branch ? taskIdOf(branch) : undefined;
+}
+
+/** The open Task this session works on in the repository at `root`. */
+export function ownOpenTask(root: string, env: NodeJS.ProcessEnv): TaskRecord | undefined {
+	const id = ownTaskId(root, env);
+	const record = id ? readRecord(root, id) : undefined;
+	return record?.header.status === 'open' ? record : undefined;
+}
+
+/** Moves this session's line of work to the Task it wrote to; an orchestrator's stays on its own Task, and one that lost its line gets it back from a Task of its kind. */
+export function markWork(env: NodeJS.ProcessEnv, root: string, task: string): void {
+	if (isOrchestrator(env)) {
+		const own = orchestratorTask(env);
+		const isOwn = own ? own.record.id === task && own.repo === mainCheckout(root) : !!readRecord(root, task)?.header.parts;
+		if (!isOwn) return;
+	}
+	markLine(env, { task, repo: root });
+}

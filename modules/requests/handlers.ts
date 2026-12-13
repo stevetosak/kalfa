@@ -3,15 +3,17 @@
 // no request; a request session gets its own threads and its way of working,
 // and a main session (or one with no role) learns that each thread has its own
 // session, so it works none unless the Operator asks, and that it gives each
-// repository change to a worker (src/core/delegation.ts). The report of a worker's
-// Task close, in its thread with a nudge to the thread's own session, or to the
-// session that started it, and the close of a worker that is done; the results
+// repository change to a worker (src/core/delegation.ts). An orchestrator session
+// gets its way of working and no list: its Task names its parts. The report of
+// the Task close of a worker, in its thread with a nudge to the thread's own
+// session, or to the session that started it, and of an orchestrator, and the
+// close of such a session when its work is done; the results
 // that wait for this session, with its prompt (results.ts); and the
 // refusal of `kalfa request release` in an agent's shell, since the release of
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list: its Task is its work.
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
-import { readRegistry } from '../../src/core/agents.ts';
+import { readRegistry, type Role } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
@@ -24,7 +26,7 @@ import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
 import { applyVerb, isLive, isOn, readThread, scanThreads, type Thread, writeThread } from './threads.ts';
 import { threadLine } from './view.ts';
-import { closeNote, closeNudge, closeWorker, isDone, reportResult } from './worker.ts';
+import { closeNote, closeNudge, closeOwnSession, isDone, reportResult } from './worker.ts';
 
 /** How many threads the session start names; the rest are in kalfa request list. */
 const SHOWN = 8;
@@ -52,6 +54,10 @@ export const DELEGATE_LINE =
 export const requestSessionLine = (agent: string): string =>
 	`This is a request session of Agent ${agent}: it works its side of one request thread, the one its first prompt names, and nothing else. As the receiver, take it at once; answer a small request yourself (a lookup, a decision, a change of a few steps), give a larger one to a worker session (kalfa request worker), and note each step in the thread (kalfa request note). As the asker, answer the question or check the answer's proof. kalfa closes this session once the thread is done or dropped and its turn has ended. The request skill says how.`;
 
+/** How an orchestrator session works; the orchestrator skill has the steps. */
+export const orchestratorSessionLine = (agent: string): string =>
+	`This is an orchestrator session of Agent ${agent}: it holds one piece of the Operator's work with several parts together, its Task, and does nothing else. It starts the parts and acts on each result, and it changes no file itself: a change in this Agent's repository goes to a worker session (kalfa worker), and one that another Agent owns is a request to that Agent (kalfa request new). Do not wait in a turn: each result and each answer comes as a prompt of its own. Its Task lists the parts with their state (kalfa task show --handoff). Ask the Operator in this session for what needs them. When the parts have ended, test the whole against the Done when line, then close the Task (kalfa task close): the close reports to the session that started this one, and this session closes once your turn has ended. The orchestrator skill says how.`;
+
 /** The lead of the list in a session host with Agents: the list is for the Operator's view, since each thread has its own session. */
 const HOSTED_LEAD = 'Each has its own request session, which booster nudges; work one here only when the Operator asks.';
 
@@ -74,6 +80,7 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const { agent } = sessionContext(context.env, context.project);
 	if (!agent || agent.role === 'worker') return undefined;
 	const name = agent.agent.name;
+	if (agent.role === 'orchestrator') return { context: orchestratorSessionLine(name) };
 	const scan = scanThreads(memoryHome(context.env));
 	if (agent.role === 'request') return requestSessionStart(name, scan.threads, context);
 	const lead = [...(agent.role === 'main' ? [mainSessionLine(name)] : []), ...(delegatesWork(context, hostOf) ? [DELEGATE_LINE] : [])];
@@ -134,18 +141,21 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 	}
 }
 
-/** Leaves the result for the session that started the Task's worker, or tells it; a session that closes the Task it started itself needs no report. */
+/** Leaves the result for the session that started the Task's worker or orchestrator, or tells it; a session that closes the Task it started itself needs no report. */
 function reportToStarter(starter: HostSession, { record, root, agent, context, host }: Closing): Report | undefined {
 	if (!agent || sameSession(hostSessionOf(context.env), starter)) return undefined;
 	const { reached, line } = reportResult(record, starter, agent, root, host, context.env);
 	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa requests: ${line}` };
 }
 
+/** Whether the session with the role `role` was started for the Task alone, so it ends with it: a worker, and an orchestrator with its own Task, not when it closes the one of a worker that stopped. */
+const endsWithTask = (role: Role | undefined, record: TaskRecord): role is 'worker' | 'orchestrator' => role === 'worker' || (role === 'orchestrator' && !!record.header.parts);
+
 /**
- * The close of a worker's Task: its result goes to the thread or the session
- * the work is for, and a worker whose Done when holds then closes its own
- * session once its turn has ended. A worker whose result reached no one, or
- * whose Done when does not hold, stays open.
+ * The close of the Task of a worker or an orchestrator: its result goes to the
+ * thread or the session the work is for, and a session whose Done when holds
+ * then closes itself once its turn has ended. One whose result reached no one,
+ * or whose Done when does not hold, stays open.
  */
 export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'task.close' || !context.project) return undefined;
@@ -159,7 +169,8 @@ export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: 
 	const report = thread ? reportInThread(thread, closing) : reportToStarter(starter!, closing);
 	if (!report) return undefined;
 	const { reported, ...result } = report;
-	const ends = reported && isDone(record) && agent?.role === 'worker' ? closeWorker(hostSessionOf(context.env), closing.host) : undefined;
+	const role = agent?.role;
+	const ends = reported && isDone(record) && endsWithTask(role, record) ? closeOwnSession(role, hostSessionOf(context.env), closing.host) : undefined;
 	return ends ? { ...result, context: [result.context, ends].filter(Boolean).join('\n') } : result;
 };
 

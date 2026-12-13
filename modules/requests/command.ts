@@ -8,6 +8,9 @@
 // Operator's: the Module refuses it in an agent's shell (handlers.ts). `kalfa
 // request worker` gives a taken thread's work to a worker session, and `kalfa
 // worker` gives one the work the Operator asked of this session (worker.ts).
+// `kalfa orchestrator` gives work with several parts to an orchestrator session
+// (orchestrator.ts); in such a session a new request and a new worker become
+// parts of its Task.
 import { type Agent, agentNamed, readRegistry, type Role } from '../../src/core/agents.ts';
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { isOperatorSession } from '../../src/core/delegation.ts';
@@ -15,6 +18,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { hostSessionOf } from '../../src/core/host-session.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
+import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
@@ -22,15 +26,18 @@ import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
 import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, leaveEnds, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
+import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
 import { applyVerb, heldBy, isLive, newThreadId, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
-import { startThreadWorker, startWorker, type WorkerDeps, type WorkerOrder, type WorkerStart } from './worker.ts';
+import { type StartDeps, startThreadWorker, startWorker, type WorkerOrder, type WorkerStart } from './worker.ts';
 
 interface Context {
 	home: string;
 	agents: Agent[];
 	/** The Agent this session acts as. */
 	agent?: string;
+	/** The project key of the Agent's repository this session works in: the one it runs in, or the Agent's store in a folder no Agent owns. */
+	repo?: string;
 	/** The session's role, as its session host named it. */
 	role?: Role;
 	session?: SessionRef;
@@ -46,13 +53,14 @@ function contextOf(io: Io, hostOf: HostOf): Context {
 	requireModule(project, 'requests', io.env);
 	const home = memoryHome(io.env);
 	let host: AgentHost | undefined | null = null;
-	const agent = sessionContext(io.env, project).agent;
+	const { agent, key } = sessionContext(io.env, project);
 	const agents = readRegistry(home);
 	const theHost = () => (host === null ? (host = hostOf(io.env)) : host);
 	return {
 		home,
 		agents,
 		agent: agent?.agent.name,
+		repo: agent?.by === 'owner' ? key : agent?.agent.store,
 		role: agent?.role,
 		session: hostSessionOf(io.env),
 		withOperator: () => isOperatorSession({ project, env: io.env }, theHost),
@@ -97,6 +105,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	if (!agentNamed(ctx.agents, values.to)) throw new KalfaError(`no Agent ${values.to} in the registry (kalfa agent list)`);
 	const text = await textOf(io);
 	if (!text) throw new UsageError('give the request on stdin: what, why, which commit, and the proof you need');
+	const own = partsList(io.env);
 	const parent = parentOf(ctx, ctx.agent, values.for, scanThreads(ctx.home).threads);
 	const thread = openThread({
 		id: newThreadId(ctx.home, values.summary),
@@ -109,6 +118,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	});
 	writeThread(ctx.home, thread, `request new ${thread.id}: ${thread.from.agent} → ${thread.to}, hop ${thread.hops}`);
 	io.out(`Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${parent ? `, it serves ${parent.id}` : ''}).`);
+	if (own) io.out(listPart(own, { thread: thread.id }));
 	if (thread.waits) {
 		io.out(`It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
 		return 0;
@@ -152,12 +162,17 @@ function orderOf(values: { repo?: string; branch?: string; base?: string; 'done-
 	return values.repo && values.branch && goal && doneWhen ? { repo: values.repo, branch: values.branch, goal, doneWhen, base: values.base } : undefined;
 }
 
-/** What a start needs from this session's machine; refused in a worker session and without a host that knows Agents. */
-function workerDeps(ctx: Context, io: Io): WorkerDeps {
-	if (ctx.role === 'worker') throw new KalfaError('a worker session starts no workers: its Task is its work');
+/** What the start of a session with the role `role` needs from this session's machine; refused without a host that knows Agents. */
+function startDeps(ctx: Context, io: Io, role: Role): StartDeps {
 	const host = ctx.host();
-	if (!host) throw new KalfaError('a worker session needs a session host with Agents (booster) on this machine');
+	if (!host) throw new KalfaError(`${role === 'orchestrator' ? 'an' : 'a'} ${role} session needs a session host with Agents (booster) on this machine`);
 	return { host, env: io.env, settings: loadSettings(io.env), now: now() };
+}
+
+/** What a worker start needs; refused in a worker session. */
+function workerDeps(ctx: Context, io: Io): StartDeps {
+	if (ctx.role === 'worker') throw new KalfaError('a worker session starts no workers: its Task is its work');
+	return startDeps(ctx, io, 'worker');
 }
 
 /** Says what a start made, and where the worker's close reports. */
@@ -194,8 +209,32 @@ async function ownWorker(args: string[], io: Io, hostOf: HostOf): Promise<number
 	const deps = workerDeps(ctx, io);
 	if (!ctx.session) throw new KalfaError(`run it in a session of ${deps.host.name}: the result of the worker's Task is for the session that starts it`);
 	const agent = agentNamed(ctx.agents, ctx.agent)!;
+	const own = partsList(io.env);
 	const started = startWorker({ starter: ctx.session }, agent, order, deps);
 	printStart(io, agent, started, '', ctx.withOperator() ? 'The result of its Task waits for this session and comes with a later prompt of the Operator' : 'Its Task close tells this session the result, as a later prompt');
+	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.worktree.path))));
+	return 0;
+}
+
+const FOR_THE_OPERATOR = "only a session the Operator talks to starts an orchestrator: an Agent's main session, or one with no role in the Agent's repository";
+
+/** Gives work with several parts, which the Operator asked of this session, to an orchestrator session. */
+async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<number> {
+	const { values, positionals } = parseCommandArgs(args, { name: { type: 'string' }, plan: { type: 'string' }, 'done-when': { type: 'string' } }, true);
+	const goal = positionals.join(' ').replace(/\s+/g, ' ').trim();
+	const doneWhen = values['done-when']?.replace(/\s+/g, ' ').trim();
+	if (!values.name || !goal || !doneWhen) throw new UsageError('give --name <name> "<goal>" --done-when "<finish line>"');
+	const ctx = contextOf(io, hostOf);
+	if (!ctx.agent) throw new KalfaError(noAgent);
+	if (ctx.role && ctx.role !== 'main') throw new KalfaError(`${FOR_THE_OPERATOR}; the role of this one is ${ctx.role}`);
+	const deps = startDeps(ctx, io, 'orchestrator');
+	if (!ctx.session || !ctx.withOperator()) throw new KalfaError(`${FOR_THE_OPERATOR}, that ${deps.host.name} runs`);
+	if (!ctx.repo) throw new KalfaError(`Agent ${ctx.agent} has no store, so an orchestrator has no repository to work in`);
+	const agent = agentNamed(ctx.agents, ctx.agent)!;
+	const started = startOrchestrator(ctx.session, agent, { repo: ctx.repo, name: values.name, goal, doneWhen, plan: values.plan }, deps);
+	io.out(started.note);
+	io.out(`Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
+	io.out('It asks the Operator in its own session. The result of its Task waits for this session and comes with a later prompt of the Operator: do not wait in this turn.');
 	return 0;
 }
 
@@ -288,5 +327,14 @@ export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree, in a repository this session's Agent owns; its result waits for this session and comes with a later prompt",
 		usage: 'kalfa worker --repo <key> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (from origin\'s default branch; a worker whose Done when holds closes its session)',
 		run: (args, io) => ownWorker(args, io, hostOf),
+	};
+}
+
+/** `kalfa orchestrator`: an orchestrator session for work with several parts that the Operator asked of this session. */
+export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
+	return {
+		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result waits for this session and comes with a later prompt",
+		usage: 'kalfa orchestrator --name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; after a start the host refused, the same command runs again with the same Task)',
+		run: (args, io) => orchestrate(args, io, hostOf),
 	};
 }

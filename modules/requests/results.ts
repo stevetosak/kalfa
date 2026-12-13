@@ -28,12 +28,6 @@ import { leaveResult, removeResults, type WaitingResult, waitingResults } from '
 
 const plural = (n: number) => (n === 1 ? '1 result' : `${n} results`);
 
-/** `text` as one line of at most `max` characters: a goal can be a page long, and several results share one hook's cap. */
-export function oneLine(text: string, max: number): string {
-	const line = text.replace(/\s+/g, ' ').trim();
-	return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
-
 /** The live session of `host` that `ref` names. In a shell no agent listens, so it counts as none. */
 export const liveSession = (sessions: readonly HostAgentSession[], host: AgentHost, ref: HostSession | undefined): HostAgentSession | undefined =>
 	ref?.host === host.name ? sessions.find((s) => s.id === ref.id && !s.shell) : undefined;

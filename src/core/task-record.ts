@@ -34,6 +34,21 @@ const CLOSED_LINE = /^\s*\*Closed ([^*\n]*)\*[ \t]*(?:\n|$)/;
 /** An exact time: ISO 8601 in UTC, as `Date.toISOString()` writes it. */
 const exactTime = z.iso.datetime();
 
+/**
+ * A part of an orchestrator's work (ADR 0005): the Task of one of its workers, or a request thread it sent. Only its
+ * name is kept, never its state, which the part's own record holds (src/modules/parts.ts reads it).
+ */
+const workPartSchema = z.union([
+	z.strictObject({
+		task: z.string().min(1),
+		/** The main checkout that holds the Task's record, when it is not the one of the orchestrator's. */
+		repo: z.string().min(1).optional(),
+	}),
+	z.strictObject({ thread: recordId }),
+]);
+
+export type WorkPart = z.infer<typeof workPartSchema>;
+
 const headerSchema = z.strictObject({
 	schema: z.literal(1),
 	goal: z.string().min(1),
@@ -48,8 +63,10 @@ const headerSchema = z.strictObject({
 		.optional(),
 	/** The request thread a worker session's Task does the work of (ADR 0005); its close reports there. */
 	thread: recordId.optional(),
-	/** The session that started the worker of this Task for the Operator's own work (`kalfa worker`); its close reports there. */
+	/** The session that started the worker or the orchestrator of this Task for the Operator's own work (`kalfa worker`, `kalfa orchestrator`); its close reports there. */
 	starter: hostSessionSchema.optional(),
+	/** An orchestrator's Task has this field, also with no part yet, and no other Task has it: the parts of its work, in the order they started. */
+	parts: z.array(workPartSchema).optional(),
 	status: z.enum(['open', 'closed']),
 	/** The local day, and the exact time beside it. */
 	started: z.iso.date(),
@@ -161,6 +178,14 @@ export function checkDoneWhen(header: TaskHeader, close: Parts | undefined): voi
 	}
 }
 
+/** How a closed Task's close answered its finish line. */
+export type Verdict = 'holds' | 'not met' | 'not answered';
+
+export function verdictOf(record: TaskRecord): Verdict {
+	const answer = /^(holds|not met)/i.exec(record.close?.get(DONE_WHEN_PART) ?? '')?.[1]?.toLowerCase();
+	return (answer as Verdict | undefined) ?? 'not answered';
+}
+
 function renderParts(parts: Parts): string {
 	return [...parts].map(([name, body]) => `**${name}:** ${body}`).join('\n\n');
 }
@@ -264,15 +289,15 @@ export function briefView(record: TaskRecord): string {
 	].join('\n');
 }
 
-/** The short view a fresh session reads to go on with the Task. */
-export function handoffView(record: TaskRecord): string {
+/** The short view a fresh session reads to go on with the Task. `parts` are the lines on an orchestrator's parts: `handoffOf` (src/modules/parts.ts) reads them and is what a command or a handler calls. */
+export function handoffView(record: TaskRecord, parts: readonly string[] = []): string {
 	const { header, sections } = record;
 	const last = sections.at(-1);
 	const lines = [`Task ${record.id}: ${header.goal} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
 	if (header['done-when']) lines.push(`Done when: ${header['done-when']}`);
 	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa request show ${header.thread}); the Task's close reports there`);
 	if (header.starter) lines.push(`Started by ${header.starter.host} session ${header.starter.id}; the Task's close reports there`);
-	lines.push(`Record: ${record.path}`);
+	lines.push(`Record: ${record.path}`, ...parts);
 	if (sections.length) lines.push(`Sections closed: ${sections.map((s) => s.title).join('; ')}`);
 	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, last.parts.get('Found')!);
 	const remember = sections.flatMap((s) => (s.parts.get(REMEMBER_PART) ? [s.parts.get(REMEMBER_PART)!] : []));

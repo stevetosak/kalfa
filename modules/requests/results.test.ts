@@ -228,7 +228,7 @@ test('a starting session the Operator does not talk to gets the result as a prom
 	setup.calls.length = 0;
 	const own = { ...inSession(setup.base, setup.sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 	const result = await taskCloseHandler(() => setup.host)({ harness: 'fake', name: 'task.close', task: 'feat-own', record: record.path, cwd: setup.worktree } as CoreEvent, handlerContext(setup.worktree, own));
-	assert.match(result?.context ?? '', /^told session f1, which started this worker, of the result$/m);
+	assert.match(result?.context ?? '', /^told session f1, which started this work, of the result$/m);
 	assert.deepEqual(setup.calls[0], ['prompt', 'f1', resultPrompt(closed, setup.worktree)]);
 	assert.ok(promptsOf(setup.calls).every(isAgentPrompt));
 	assert.deepEqual(waitingResults(setup.base), []);

@@ -10,10 +10,10 @@ import type { Adapter } from '../../src/adapters/adapter.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { currentBranch } from '../../src/core/git.ts';
+import { ownTaskId } from '../../src/core/own-task.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
-import { readRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-record.ts';
 import { startReset } from './handlers.ts';
 import { driverOf, hostOf } from './host.ts';
 import { report } from './report.ts';
@@ -103,8 +103,8 @@ function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, n
 	const adapter = [...adapters.values()].find((a) => a.detect(io.env));
 	const sessionId = adapter?.currentSession?.(io.env);
 	const project = loadProject(io.cwd);
-	const branch = project && currentBranch(project.root);
-	const record = branch ? readRecord(project.root, taskIdOf(branch)) : undefined;
+	const task = project && ownTaskId(project.root, io.env);
+	const record = task ? readRecord(project.root, task) : undefined;
 	const { refused } = startReset(
 		{
 			env: io.env,

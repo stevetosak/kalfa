@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { requestCommand, workerCommand } from '../modules/requests/command.ts';
+import { orchestratorCommand, requestCommand, workerCommand } from '../modules/requests/command.ts';
 import { taskCloseHandler } from '../modules/requests/handlers.ts';
 import type { AgentHost, HostAgentSession } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
@@ -80,23 +80,27 @@ export function handlerContext(cwd: string, env: NodeJS.ProcessEnv): HandlerCont
 	return { project: loadProject(cwd), settings: loadSettings(env), env, capabilities: new Set(['context-injection']) };
 }
 
-/** `kalfa worker` run in `cwd`. */
-export async function worker(cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) {
+/** A command that starts a session, run in `cwd`. */
+const starts = (command: typeof workerCommand) => async (cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) => {
 	const io = captureIo(cwd, env, '');
 	try {
-		const code = await workerCommand(() => host).run(args, io);
+		const code = await command(() => host).run(args, io);
 		return { code, out: io.stdout.join('\n'), error: undefined as string | undefined };
 	} catch (error) {
 		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), error: error.message };
 		throw error;
 	}
-}
+};
+
+/** `kalfa worker` and `kalfa orchestrator`, run in `cwd`. */
+export const worker = starts(workerCommand);
+export const orchestrator = starts(orchestratorCommand);
 
 export const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['--repo', repo, '--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
 
 /** The main session of Agent infra, i1, beside another session of it and a shell, with its repository on disk. */
 export function ownMachine() {
-	const { base, infra, app } = machine();
+	const { base, infra, app, tools } = machine();
 	const repo = cloned();
 	const { host, calls, sessions, told } = fakeHost(
 		[
@@ -107,7 +111,7 @@ export function ownMachine() {
 		{ 'github.com/o/infra': repo.main },
 	);
 	const main = { ...inSession(base, 'i1'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' };
-	return { base, infra, app, repo, host, calls, sessions, told, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
+	return { base, infra, app, tools, repo, host, calls, sessions, told, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
 }
 
 /** Starts the worker from `env`, closes its Task with `doneWhen`, and returns what its close does. */

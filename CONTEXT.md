@@ -64,7 +64,7 @@ One logical step inside a Task, recorded when it closes.
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. That of an orchestrator session also lists the parts of its work.
+The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. That of an orchestrator session has a name of its own instead of a branch's, and lists the parts of its work; the state of a part is read from the part's own record.
 _Avoid_: brief, notes, journal
 
 **Handoff**:
@@ -122,7 +122,7 @@ A `/clear` at a logical point of a Task, after which the session goes on from th
 _Avoid_: compaction (a `/compact` is not a Reset), restart, handoff
 
 **Line of work**:
-The Task, and its repository, that a session of a session host worked on last, kept per host session so it outlives `/clear`; a continue word loads its Handoff wherever the session's folder is, and in a session without one it lists the lines of all sessions for the Operator to choose from.
+The Task, and its repository, that a session of a session host worked on last, kept per host session so it outlives `/clear`; that of an orchestrator session stays on its own Task. A continue word loads its Handoff wherever the session's folder is, and in a session without one it lists the lines of all sessions for the Operator to choose from.
 _Avoid_: pointer, last task, context
 
 ### Agents
@@ -148,7 +148,7 @@ The one session of an Agent that is the Operator's way in to it, and only that: 
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
-A session (role `orchestrator`) that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. It belongs to the Agent where the work began, and its record is a Task Record there that lists the parts: the Tasks of its workers and its request threads. The main session starts it with the goal and the finish line; it starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none, and a request that spans several repositories stays with its request session.
+A session (role `orchestrator`) that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. It belongs to the Agent where the work began, and its record is a Task Record there that lists the parts: the Tasks of its workers and its request threads. The main session, or one with no role, starts it with the goal and the finish line (`kalfa orchestrator`), in the main checkout; it finds its Task by its line of work, starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none, and a request that spans several repositories stays with its request session.
 _Avoid_: coordinator, lead session, main session (the Operator's way in), request session (one side of one thread)
 
 **Request session**:
@@ -168,7 +168,7 @@ The one-line prompt that names a request thread, typed through the session host 
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Waiting result**:
-What a worker's closed Task, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. The session host is told of it in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
+What the closed Task of a worker or an orchestrator, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. The session host is told of it in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
 _Avoid_: notification (the host's notice only tells of it), message, wake (a handler's own request for the next event)
 
 **Hop**:

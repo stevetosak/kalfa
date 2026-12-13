@@ -257,6 +257,15 @@ under it would start at the second hop. A new kind of record in the Memory home
 would fit and, with ADR 0004, reach the other machine, but the Handoff, the
 Reset, the Recap, the Cleanup and booster's views would all have to learn it.
 
+A Task is otherwise found by the checked-out branch, and an orchestrator runs in
+the main checkout, where the branch is not its own and another orchestrator may
+run beside it. So its Task has a name and no branch, and the session finds it by
+its line of work, which kalfa keeps by the session host's id of the session and
+which outlives a `/clear` (built 2026-12-13). The line stays on that Task also
+when the orchestrator writes to the Task of one of its workers. A worktree and a
+branch for each orchestrator would have kept the one rule, but it was rejected:
+nothing would ever be committed there, and it would look like work to merge.
+
 An orchestrator is a role of its own (`orchestrator`), with its own text at the
 session start and the close rule of a worker, and only for work the Operator
 starts. A session with no role can start workers and send requests too, but it
@@ -332,5 +341,8 @@ repository](../plan-agent-per-repository.md). Since 2026-12-13 booster starts a
 main session when the Operator opens its Agent and keeps only those live, a
 result waits for the Operator's next prompt while booster tells them of it, no
 other session types into a main session, and the practices of the apps are in
-the Personal layer. The rest is decided and not built yet: until it is, the
-registry holds the first three Agents, and there is no orchestrator.
+the Personal layer. The orchestrator is built in kalfa since the same day
+(`kalfa orchestrator`), but booster does not know its role yet, so none can start
+and it has not been proven with live sessions: the command says so and keeps the
+Task for a later start. The rest is decided and not built yet: until it is, the
+registry holds the first three Agents.

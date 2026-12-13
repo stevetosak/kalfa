@@ -16,7 +16,8 @@
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { type HostName, sameSession } from '../../src/core/host-session.ts';
-import { leaveFor, liveSession, oneLine, receiverOf, takesPrompts } from './results.ts';
+import { oneLine } from '../../src/core/one-line.ts';
+import { leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
 import { type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
 /** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */

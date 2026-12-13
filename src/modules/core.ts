@@ -8,7 +8,9 @@
 // word in a host session with no line of its own lists the lines of all
 // sessions, and the agent asks: it never guesses. A session that gives its work
 // away (core/delegation.ts) goes on by starting a worker. After /compact or a fork
-// the session goes on with the branch's Task, so the Handoff loads at once.
+// the session goes on with the branch's Task, so the Handoff loads at once. An
+// orchestrator session has no branch: its own Task stands in for the branch's in
+// all of this (core/own-task.ts).
 // Before a compaction (the Operator's /compact, or the harness's own near the
 // limit or after idle time) the summary is told what the branch's Task needs;
 // after it, the summary is kept as the Task's Checkpoint.
@@ -28,7 +30,6 @@ import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { delegatesWork } from '../core/delegation.ts';
-import { currentBranch } from '../core/git.ts';
 import { type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../core/memory/session-layers.ts';
 import { sessionAgentLine } from '../core/agents.ts';
@@ -44,9 +45,11 @@ import { isContinueWord } from '../core/continue-word.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../core/events.ts';
 import type { ModuleManifest } from '../core/module-source.ts';
 import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition } from '../core/modules.ts';
+import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
-import { briefView, compactFocus, handoffView, listRecords, nextLine, nextStep, readRecord, type TaskRecord, taskIdOf } from '../core/task-record.ts';
+import { briefView, compactFocus, listRecords, nextLine, nextStep, readRecord, type TaskRecord } from '../core/task-record.ts';
+import { handoffOf } from './parts.ts';
 
 /** One part of the session report: what the agent reads, and a short summary the Operator sees. */
 interface ReportPart {
@@ -84,7 +87,7 @@ const OTHER_TASKS_SHOWN = 3;
 /** After these the session goes on with the work it had, so the Handoff loads at once. */
 const RELOAD_SOURCES: ReadonlySet<SessionStartSource> = new Set(['compact', 'fork']);
 
-const handoffContext = (record: TaskRecord) => `Continue the Task from its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`;
+const handoffContext = (record: TaskRecord, repo: string, env: NodeJS.ProcessEnv) => `Continue the Task from its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffOf(record, repo, env)}`;
 
 /** The lines of work that a continue word in a session with no line of its own lists. */
 const LINES_SHOWN = 5;
@@ -120,19 +123,24 @@ function sessionLine(env: NodeJS.ProcessEnv): Continuation | undefined {
 function continuation(project: Project, env: NodeJS.ProcessEnv): Continuation | undefined {
 	const line = sessionLine(env);
 	if (line) return line;
-	const own = branchTask(project.root);
+	const own = ownOpenTask(project.root, env);
 	return own && { record: own, repo: project.root, from: 'branch' };
 }
 
 /** After /clear: the brief for the Operator, a pointer for the agent, and a wake for the first prompt. */
-function clearReport({ record, repo, from }: Continuation, root: string): ReportPart {
+function clearReport({ record, repo, from }: Continuation, root: string, env: NodeJS.ProcessEnv): ReportPart {
 	const elsewhere = repo === root ? '' : ` in ${repo}`;
 	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
+	const handoff = `kalfa task show --handoff --task ${record.id}${elsewhere}`;
+	// An orchestrator session has no work but its Task, and a result of one of its parts can be the first prompt.
+	const other = isOrchestrator(env)
+		? `Any other first prompt is about this Task too (a result or an answer of a part, or the Operator's word): read the Handoff first (${handoff}).`
+		: `Any other first prompt is a new task: read the Handoff (${handoff}) only when the prompt is about Task ${record.id}.`;
 	return {
 		wake: { event: 'prompt.submit', data: { task: record.id, repo } },
 		context: [
 			`Task ${record.id} is ${what}; the Operator sees its brief.`,
-			`If the first prompt is a continue word, the Task's Handoff comes with it. Any other first prompt is a new task: read the Handoff (kalfa task show --handoff --task ${record.id}${elsewhere}) only when the prompt is about Task ${record.id}.`,
+			`If the first prompt is a continue word, the Task's Handoff comes with it. ${other}`,
 		].join(' '),
 		notice: `kalfa: ${briefView(record)}${elsewhere ? `\n  Repository: ${repo}` : ''}\nType "continue" to load its Handoff, or give a new task.`,
 	};
@@ -147,15 +155,15 @@ function lineWake(env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerRe
 
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
 	const next = event.source === 'clear' ? continuation(project, env) : undefined;
-	if (next) return clearReport(next, project.root);
+	if (next) return clearReport(next, project.root, env);
 	const open = listRecords(project.root).filter((r) => r.header.status === 'open');
 	if (!open.length) return {};
 
-	const branch = currentBranch(project.root);
-	const own = branch ? open.find((r) => r.id === taskIdOf(branch)) : undefined;
-	if (own && RELOAD_SOURCES.has(event.source)) return { context: handoffContext(own), summary: `Handoff of Task ${own.id} loaded again` };
+	const id = ownTaskId(project.root, env);
+	const own = open.find((r) => r.id === id);
+	if (own && RELOAD_SOURCES.has(event.source)) return { context: handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again` };
 
-	// The branch's Task in full; of the others only the most recently written, in one line each.
+	// The session's own Task in full; of the others only the most recently written, in one line each.
 	const others = open.filter((r) => r !== own).sort((a, b) => statSync(b.path).mtimeMs - statSync(a.path).mtimeMs);
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
 	const lines = [
@@ -164,7 +172,7 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 		...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : []),
 	];
 	const hint = 'Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.';
-	const summary = [own ? `Task ${own.id} open on this branch (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
+	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
 	return { context: [`Open Tasks in this repository (kalfa task show --task <id>):`, ...lines, hint].join('\n'), summary };
@@ -286,14 +294,14 @@ const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes,
 const GO_ON_BY_WORKER = 'Go on with the work its Next names, but do no implementation here: give each repository change to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
 
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
-function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean): string {
+function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): string {
 	const elsewhere = repo === root ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
 	const open = record.header.status === 'open';
-	if (open && !delegates) return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record)}`;
+	if (open && !delegates) return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record, repo, env)}`;
 	return [
 		open ? `The Operator continues Task ${record.id}.${elsewhere}` : `The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
 		`${delegates ? GO_ON_BY_WORKER : 'Go on with the work its Next names; when that is new work, start its Task (kalfa task start).'} ${ASK_WHAT_WAITS}`,
-		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffView(record)}`,
+		`Its record (kalfa task show --handoff --task ${record.id}):\n\n${handoffOf(record, repo, env)}`,
 	].join(' ');
 }
 
@@ -326,27 +334,20 @@ const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
 	const delegates = delegatesWork({ project, settings, env });
 	if (!record) return { context: linesContext(env, delegates) };
-	return { context: continueContext(record, repo, project.root, delegates), notice: `kalfa: Handoff of Task ${record.id} loaded` };
+	return { context: continueContext(record, repo, project.root, delegates, env), notice: `kalfa: Handoff of Task ${record.id} loaded` };
 };
 
-/** The open Task of the branch checked out at `root`. */
-function branchTask(root: string): TaskRecord | undefined {
-	const branch = currentBranch(root);
-	const record = branch ? readRecord(root, taskIdOf(branch)) : undefined;
-	return record?.header.status === 'open' ? record : undefined;
-}
-
-/** What the summary must keep for the branch's Task. A subagent's compaction is its own. */
-const compactBefore: Handler = (event, { project }) => {
+/** What the summary must keep for the session's own Task. A subagent's compaction is its own. */
+const compactBefore: Handler = (event, { project, env }) => {
 	if (event.name !== 'compact.before' || event.subagent || !project) return undefined;
-	const own = branchTask(project.root);
+	const own = ownOpenTask(project.root, env);
 	return own ? { context: compactFocus(own) } : undefined;
 };
 
 /** The summary becomes the Task's newest Checkpoint. */
-const compactAfter: Handler = (event, { project }) => {
+const compactAfter: Handler = (event, { project, env }) => {
 	if (event.name !== 'compact.after' || event.subagent || !project || !event.summary.trim()) return undefined;
-	const own = branchTask(project.root);
+	const own = ownOpenTask(project.root, env);
 	if (!own) return undefined;
 	const path = writeCheckpoint(project.root, { task: own.id, trigger: event.trigger, at: new Date().toISOString(), session: event.sessionId, summary: event.summary });
 	return { notice: `kalfa: checkpoint of Task ${own.id} saved (${event.trigger} compaction): ${path}` };
