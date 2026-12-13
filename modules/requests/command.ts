@@ -28,15 +28,19 @@ import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
 import { closeSessions, type DeliveryDeps, deliverAll, leaveEnds, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
-import { applyVerb, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
+import { applyVerb, checkWritable, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
 import { type StartDeps, startThreadWorker, startWorker, type WorkerOrder, type WorkerStart } from './worker.ts';
 
 interface Context {
 	place: Place;
+	/** Whether it runs in a repository. */
+	inProject: boolean;
 	agents: Agent[];
 	/** The Agent this session acts as. */
 	agent?: string;
+	/** The home of that Agent, so the one of its threads. */
+	agentHome?: string;
 	/** The session's role, as its session host named it. */
 	role?: Role;
 	session?: SessionRef;
@@ -56,8 +60,10 @@ function contextOf(io: Io, hostOf: HostOf): Context {
 	const theHost = () => (host === null ? (host = hostOf(io.env)) : host);
 	return {
 		place,
+		inProject: !!project,
 		agents,
 		agent: agent?.agent.name,
+		agentHome: agent?.agent.home,
 		role: agent?.role,
 		session: hostSessionOf(io.env),
 		withOperator: () => isOperatorSession({ project, env: io.env }, theHost),
@@ -72,8 +78,9 @@ const noAgent = 'this session has no Agent: run it in a repository an Agent owns
 
 /** The side this session acts on in `thread`; the Operator where it is neither Agent and `operatorMay`. */
 function sideOf(thread: Thread, ctx: Context, operatorMay: boolean): Side {
-	if (ctx.agent === thread.to) return 'receiver';
-	if (ctx.agent === thread.from.agent) return 'asker';
+	const own = ctx.agentHome === thread.home ? ctx.agent : undefined;
+	if (own === thread.to) return 'receiver';
+	if (own === thread.from.agent) return 'asker';
 	if (operatorMay && !ctx.agent) return 'operator';
 	throw new KalfaError(ctx.agent ? `this session is Agent ${ctx.agent}'s; '${thread.id}' is between ${thread.from.agent} and ${thread.to}` : noAgent);
 }
@@ -89,9 +96,20 @@ function parentOf(ctx: Context, agent: string, named: string | undefined, thread
 		if (parent.to !== agent || !isLive(parent)) throw new KalfaError(`--for names a live thread to Agent ${agent}; '${named}' is ${parent.status}, to ${parent.to}`);
 		return parent;
 	}
-	const held = heldBy(threads, agent, ctx.session);
+	const held = heldBy(threads.filter((t) => t.home === ctx.agentHome), agent, ctx.session);
 	if (held.length > 1) throw new UsageError(`this session works on ${held.length} threads (${held.map((t) => t.id).join(', ')}); name the one this request serves with --for <id>`);
 	return held[0];
+}
+
+/** Refuses a request to an Agent that does not exist, and one whose text would cross the boundary between the two homes (ADR 0004). */
+function refuseCrossing({ agents, agent, agentHome, place }: Context, to: string): void {
+	if (!agentNamed(agents, to)) throw new KalfaError(`no Agent ${to} in the registry (kalfa agent list)`);
+	if (!agentNamed(agents, to, agentHome)) {
+		throw new KalfaError(`a request thread lies in the home of both its Agents, and one of ${agent} and ${to} has a Shared project, the other a Local one: no request goes between them (ADR 0004); tell the Operator, who carries it by hand`);
+	}
+	if (agentHome !== place.home) {
+		throw new KalfaError(`Agent ${agent} has a Shared project, and this folder counts as a Local one, so no request of that Agent is written from here (ADR 0004): run it in the Agent's repository`);
+	}
 }
 
 async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
@@ -99,7 +117,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	if (!values.to || !values.summary) throw new UsageError('give --to <agent> and --summary "<one line>", and the request on stdin');
 	const ctx = contextOf(io, hostOf);
 	if (!ctx.agent) throw new KalfaError(noAgent);
-	if (!agentNamed(ctx.agents, values.to)) throw new KalfaError(`no Agent ${values.to} in the registry (kalfa agent list)`);
+	refuseCrossing(ctx, values.to);
 	const text = await textOf(io);
 	if (!text) throw new UsageError('give the request on stdin: what, why, which commit, and the proof you need');
 	const own = partsList(io.env);
@@ -202,7 +220,8 @@ async function threadWorker(args: string[], io: Io, hostOf: HostOf): Promise<num
 	const ctx = contextOf(io, hostOf);
 	const thread = readThread(ctx.place.reads, id);
 	if (sideOf(thread, ctx, false) !== 'receiver') throw new KalfaError(`only the receiving Agent, ${thread.to}, gives '${id}' to a worker`);
-	const agent = agentNamed(ctx.agents, thread.to)!;
+	checkWritable(thread);
+	const agent = agentNamed(ctx.agents, thread.to, thread.home)!;
 	const deps = workerDeps(ctx, io);
 	checkOldRepo(values.repo, agent, io);
 	const { started, note } = startThreadWorker(thread, agent, order, deps);
@@ -228,7 +247,7 @@ async function ownWorker(args: string[], io: Io, hostOf: HostOf): Promise<number
 	if (ctx.role === 'request') throw new KalfaError("a request session gives its thread's work to a worker: kalfa request worker <id>");
 	const deps = workerDeps(ctx, io);
 	if (!ctx.session) throw new KalfaError(`run it in a session of ${deps.host.name}: the result of the worker's Task is for the session that starts it`);
-	const agent = agentNamed(ctx.agents, ctx.agent)!;
+	const agent = agentNamed(ctx.agents, ctx.agent, ctx.agentHome)!;
 	checkOldRepo(values.repo, agent, io);
 	const own = partsList(io.env);
 	const started = startWorker({ starter: ctx.session }, agent, order, deps);
@@ -250,7 +269,7 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 	if (ctx.role && ctx.role !== 'main') throw new KalfaError(`${FOR_THE_OPERATOR}; the role of this one is ${ctx.role}`);
 	const deps = startDeps(ctx, io, 'orchestrator');
 	if (!ctx.session || !ctx.withOperator()) throw new KalfaError(`${FOR_THE_OPERATOR}, that ${deps.host.name} runs`);
-	const agent = agentNamed(ctx.agents, ctx.agent)!;
+	const agent = agentNamed(ctx.agents, ctx.agent, ctx.agentHome)!;
 	const started = startOrchestrator(ctx.session, agent, { name: values.name, goal, doneWhen, plan: values.plan }, deps);
 	io.out(started.note);
 	io.out(`Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
@@ -258,11 +277,15 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 	return 0;
 }
 
-/** Sends again the nudge of each thread whose receiver has not taken it for a while. */
+/**
+ * Sends again the nudge of each thread whose receiver has not taken it for a
+ * while: of every home when it runs outside a repository, as the session host
+ * does, else of the home this project's threads are in.
+ */
 async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	parseCommandArgs(args, {});
 	const ctx = contextOf(io, hostOf);
-	const due = scanThreads(ctx.place.reads).threads.filter((t) => renudgeDue(t, Date.now()));
+	const due = scanThreads(ctx.inProject ? [ctx.place.home] : ctx.place.reads).threads.filter((t) => renudgeDue(t, Date.now()));
 	if (!due.length) return 0;
 	const host = ctx.host();
 	if (!host) {

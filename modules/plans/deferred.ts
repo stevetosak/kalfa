@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../../src/core/errors.ts';
-import { commitHome, deferredDir, type Layer } from '../../src/core/memory/home.ts';
+import { commitHome, deferredDir, homeToWrite, type Layer } from '../../src/core/memory/home.ts';
 import { recordId } from '../../src/core/memory/record.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
 
@@ -98,7 +98,7 @@ export function scanDeferred(layer: Layer): DeferredScan {
 /** Writes one item and commits it in the layer's Memory home with `message`. */
 export function writeItem(layer: Layer, item: DeferredItem, message: string): string {
 	const path = itemPath(layer, item.id);
-	commitHome(layer.home, { write: [{ path, text: renderItem({ header: checkItemHeader(item.header), body: item.body }) }] }, message);
+	commitHome(homeToWrite([layer]), { write: [{ path, text: renderItem({ header: checkItemHeader(item.header), body: item.body }) }] }, message);
 	return path;
 }
 

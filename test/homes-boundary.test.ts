@@ -1,0 +1,346 @@
+// The boundary between the two homes (ADR 0004), over every command of kalfa:
+// nothing from a Local project changes the Shared home, and a session in a
+// Shared project gets nothing from the Local one. The commands come from the
+// usage texts, so a new one fails here until it is in one of the tables.
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { commands } from '../src/cli/main.ts';
+import { as, COMMON, filled, git, LOCAL, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
+
+type World = Awaited<ReturnType<typeof filled>>;
+
+interface Step {
+	args: string[];
+	stdin?: string;
+	/** Where it runs: the Local project, when not given. */
+	in?: 'local' | 'local2' | 'outside';
+	session?: NodeJS.ProcessEnv;
+}
+
+const own = (layer: string, what: string) => `${LOCAL}-${layer}-${what}`;
+const add = (layer: string, id: string): Step => ({ args: ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', id, '--summary', `A new ${layer} fact`], stdin: 'Its body.' });
+
+function hook(event: 'session.start' | 'prompt.submit', payload: Record<string, unknown>): Step {
+	const name = { 'session.start': 'SessionStart', 'prompt.submit': 'UserPromptSubmit' }[event];
+	return { args: ['hook', 'claude', event], stdin: JSON.stringify({ session_id: 's1', hook_event_name: name, ...payload }), session: as(LOCAL, 'main') };
+}
+
+const thread = threadOf(LOCAL);
+const receiver = { in: 'local2', session: as(`${LOCAL}-two`, 'request') } as const;
+const asker = { session: as(LOCAL, 'request') } as const;
+const taken: Step = { args: ['request', 'take', thread], ...receiver };
+const answered: Step[] = [taken, { args: ['request', 'answer', thread], stdin: 'Done, with its proof.', ...receiver }];
+const asked: Step[] = [taken, { args: ['request', 'ask', thread], stdin: 'Which one?', ...receiver }];
+const PARTS = '**Done:** The work.\n**Remember:** - A finding.\n**Next:** Nothing.\n';
+
+const PER_LAYER = ['personal', 'project'];
+
+/** Every command that writes to a Memory home: steps from a Local project, the last of which is the command itself. Each writes to the Local home. */
+const WRITES: Record<string, Step[][]> = {
+	'memory add': [[add('personal', 'new-personal')], [add('project', 'new-project')], [add('agent', 'new-agent')]],
+	'memory supersede': PER_LAYER.map((layer) => [{ args: ['memory', 'supersede', own(layer, 'fact'), '--summary', 'It changed'], stdin: 'New.' }]),
+	'memory confirm': PER_LAYER.map((layer) => [{ args: ['memory', 'confirm', own(layer, 'fact'), 'checked'] }]),
+	'memory close': PER_LAYER.map((layer) => [{ args: ['memory', 'close', own(layer, 'fact'), 'done'] }]),
+	'rule add': [['personal'], ['project'], ['agent'], ['personal', '--path', 'src/**'], ['personal', '--skill', 'Use when moving']].map(([layer, ...form]) => [
+		{ args: ['rule', 'add', '--layer', layer!, '--summary', 'A new rule', ...form], stdin: 'Its reasons.' },
+	]),
+	'rule change': PER_LAYER.map((layer) => [{ args: ['rule', 'change', own(layer, 'rule'), '--summary', 'It changed'] }]),
+	'rule remove': PER_LAYER.map((layer) => [{ args: ['rule', 'remove', own(layer, 'rule'), 'it no longer holds'] }]),
+	'defer add': [...PER_LAYER, 'agent'].map((layer) => [{ args: ['defer', 'add', '--layer', layer, '--summary', 'Later'], stdin: 'Why.' }]),
+	'defer take': PER_LAYER.map((layer) => [{ args: ['defer', 'take', own(layer, 'item')] }]),
+	'defer drop': PER_LAYER.map((layer) => [{ args: ['defer', 'drop', own(layer, 'item'), 'not needed'] }]),
+	'task close': [[{ args: ['task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }]],
+	'request new': [[{ args: ['request', 'new', '--to', `${LOCAL}-two`, '--summary', 'One more'], stdin: 'Please.', ...asker }]],
+	'request take': [[taken]],
+	'request ask': [asked],
+	'request note': [[taken, { args: ['request', 'note', thread], stdin: 'A step.', ...receiver }]],
+	'request answer': [answered],
+	'request reply': [[...asked, { args: ['request', 'reply', thread], stdin: 'That one.', ...asker }]],
+	'request done': [[...answered, { args: ['request', 'done', thread], ...asker }]],
+	'request drop': [[{ args: ['request', 'drop', thread, 'not needed'], ...asker }], [{ args: ['request', 'drop', thread, 'not needed'], in: 'outside' }]],
+	'request worker': [[taken, { args: ['request', 'worker', thread, '--branch', 'feat/x', '--base', 'main', 'The work', '--done-when', 'it is done'], ...receiver }]],
+};
+
+/** Commands that write a home only in some states of the machine, or that only could: they must leave the Shared home alone. */
+const WRITES_SOMETIMES: Record<string, Step[]> = {
+	'memory activate': [{ args: ['memory', 'activate'] }],
+	'memory migrate': [{ args: ['memory', 'migrate'] }],
+	'rule migrate': [{ args: ['rule', 'migrate'] }],
+	'request release': [{ args: ['request', 'release', thread] }],
+	'request nudge': [{ args: ['request', 'nudge'] }],
+	hook: [...['startup', 'clear', 'compact'].map((source) => hook('session.start', { source })), hook('prompt.submit', { prompt: `what of the ${COMMON} notes` })],
+	'section close': [{ args: ['section', 'close', 'One', '--task', `${LOCAL}-task`], stdin: PARTS }],
+	install: [{ args: ['install'] }],
+	build: [{ args: ['build'] }],
+	worker: [{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }],
+	orchestrator: [{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }],
+};
+
+/** What a read shows in the Local project: the texts of both sides, or of its own alone. `nothing`: no text of either side is certain. */
+type Shows = 'both' | 'own' | 'nothing';
+
+/** Every command that reads a home and prints what it finds. SIDE is the word of the side it runs on; `refused` is one that the Local project of these tests gets no answer to but a refusal. */
+const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
+	hook: [
+		{ step: hook('session.start', { source: 'startup' }), shows: 'both' },
+		{ step: hook('session.start', { source: 'compact' }), shows: 'both' },
+		{ step: hook('prompt.submit', { prompt: `what of the ${COMMON} notes` }), shows: 'both' },
+	],
+	'memory list': [
+		{ step: { args: ['memory', 'list', '--status', 'all'] }, shows: 'both' },
+		{ step: { args: ['memory', 'list', '--layer', 'personal'] }, shows: 'both' },
+	],
+	'memory show': [{ step: { args: ['memory', 'show', 'SIDE-personal-fact', '--depth', '2'] }, shows: 'own' }],
+	'memory search': [{ step: { args: ['memory', 'search', COMMON, '--limit', '50'] }, shows: 'both' }],
+	'memory lint': [{ step: { args: ['memory', 'lint'] }, shows: 'nothing' }],
+	'rule list': [
+		{ step: { args: ['rule', 'list'] }, shows: 'both' },
+		{ step: { args: ['rule', 'list', '--layer', 'personal'] }, shows: 'both' },
+	],
+	'defer list': [
+		{ step: { args: ['defer', 'list', '--all'] }, shows: 'both' },
+		{ step: { args: ['defer', 'list', '--layer', 'personal', '--json'] }, shows: 'both' },
+	],
+	'defer show': [{ step: { args: ['defer', 'show', 'SIDE-personal-item'] }, shows: 'own' }],
+	'agent list': [
+		{ step: { args: ['agent', 'list'] }, shows: 'both' },
+		{ step: { args: ['agent', 'list', '--json'] }, shows: 'both' },
+	],
+	'request list': [
+		{ step: { args: ['request', 'list', '--all'] }, shows: 'both' },
+		{ step: { args: ['request', 'list', '--json'] }, shows: 'both' },
+	],
+	'request show': [{ step: { args: ['request', 'show', threadOf('SIDE')] }, shows: 'own' }],
+	'task show': [{ step: { args: ['task', 'show', '--handoff', '--task', 'SIDE-task'] }, shows: 'own' }],
+	doctor: [{ step: { args: ['doctor'] }, shows: 'both' }],
+	// Its live thread with another Local project keeps it there.
+	'sync add': [{ step: { args: ['sync', 'add'] }, shows: 'own', refused: true }],
+	build: [{ step: { args: ['build', '--dry-run'] }, shows: 'nothing' }],
+	install: [{ step: { args: ['install', '--dry-run'] }, shows: 'nothing' }],
+};
+
+/** Commands that neither read nor write a home, with what they work on. */
+const NO_HOME: Record<string, string> = {
+	init: 'writes kalfa.yaml',
+	'module list': 'the Module folders',
+	uninstall: 'removes what install wrote in the user folder',
+	link: 'links kalfa into the PATH',
+	unlink: 'takes the links away',
+	'task start': "the repository's Task Records",
+	'task reconciled': "the repository's Task Records",
+	'task list': "the repository's Task Records",
+	'plan list': "the repository's Plans",
+	'plan show': "the repository's Plans",
+	'plan check': "the repository's Plans",
+	recap: "the repository's Task Records, Plans and commits",
+	'docs draft': "the repository's Task Records",
+	'docs check': "the repository's branch",
+	'guardrails pre-push': 'the refs of a push',
+	'herdr continue': 'the Task and the Herdr panes',
+	board: "Herdr's panes and the Task Records of their repositories",
+	'space new': 'a form for space open',
+	'space popup': "Herdr's popup",
+	'space open': 'a Herdr workspace',
+	'meter usage': "the harness's transcripts",
+	'meter auto': "the session's own state",
+	'meter reset': "the session's own state",
+};
+
+/** Every `<command>` or `<command> <subcommand>` of the usage texts. */
+function everyCommand(): string[] {
+	const names = Object.entries(commands).flatMap(([name, { usage }]) =>
+		usage.split('\n').flatMap((line) => {
+			const match = /^\s*kalfa ([a-z][a-z-]*)(?: ([a-z][a-z-]*(?:\|[a-z][a-z-]*)*))?(?=\s|$)/.exec(line);
+			if (!match || match[1] !== name) return [];
+			return match[2] ? match[2].split('|').map((sub) => `${name} ${sub}`) : [name];
+		}),
+	);
+	return [...new Set(names)].sort();
+}
+
+test('every command of kalfa is in a table of this file, so none is without a check of the boundary', () => {
+	const known = new Set([WRITES, WRITES_SOMETIMES, READS, NO_HOME].flatMap(Object.keys));
+	const all = everyCommand();
+	for (const name of Object.keys(commands)) assert.ok(all.some((c) => c === name || c.startsWith(`${name} `)), `the usage of kalfa ${name} names it`);
+	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS or NO_HOME');
+	assert.deepEqual([...known].filter((name) => !all.includes(name)), [], 'a command that is gone');
+});
+
+test('the Modules whose commands read no home import nothing that gives one', () => {
+	const modules = fileURLToPath(new URL('../modules/', import.meta.url));
+	const reading = ['docs', 'guardrails', 'herdr', 'meter'].flatMap((module) =>
+		readdirSync(join(modules, module), { recursive: true, encoding: 'utf8' })
+			.filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+			.filter((name) => /from '[^']*core\/memory\/(?:homes|session-layers|share)\.ts'/.test(readFileSync(join(modules, module, name), 'utf8')))
+			.map((name) => `${module}/${name}`),
+	);
+	assert.deepEqual(reading, [], 'a command of it belongs in READS or WRITES now');
+});
+
+/** A hook payload names the folder of its session. */
+const withCwd = (stdin: string | undefined, cwd: string) => (stdin?.startsWith('{') ? JSON.stringify({ ...JSON.parse(stdin), cwd }) : stdin);
+
+const run = (world: World, { args, stdin, in: where = 'local', session }: Step) => world.kalfa(world[where], args, { stdin: withCwd(stdin, world[where]), session });
+
+const shown = ({ args, in: where = 'local' }: Step) => `kalfa ${args.join(' ')} (${where})`;
+
+for (const [name, cases] of Object.entries(WRITES)) {
+	test(`kalfa ${name} from a Local project writes to the Local home and leaves the Shared one as it is`, async () => {
+		for (const steps of cases) {
+			const world = await filled();
+			const shared = stateOf(world.sharedHome);
+			let before = '';
+			for (const step of steps) {
+				before = stateOf(world.localHome);
+				const { code, all } = await run(world, step);
+				assert.equal(code, 0, `${shown(step)}: ${all}`);
+			}
+			const what = shown(steps.at(-1)!);
+			assert.notEqual(stateOf(world.localHome), before, `${what} writes to the Local home`);
+			assert.equal(git(world.localHome, 'status', '--porcelain'), '', `${what} commits what it writes`);
+			assert.equal(stateOf(world.sharedHome), shared, what);
+		}
+	});
+}
+
+test('every other command that can write a home leaves the Shared one as it is from a Local project', async () => {
+	const world = await filled();
+	const shared = stateOf(world.sharedHome);
+	for (const step of Object.values(WRITES_SOMETIMES).flat()) {
+		const { all } = await run(world, step);
+		assert.equal(stateOf(world.sharedHome), shared, `${shown(step)}: ${all}`);
+	}
+});
+
+/** Writes to what the Shared home holds. */
+const REFUSED: Step[] = [
+	{ args: ['memory', 'supersede', `${SHARED}-personal-fact`, '--summary', 'It changed'] },
+	{ args: ['memory', 'confirm', `${SHARED}-personal-fact`, 'checked'] },
+	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done'] },
+	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done', '--layer', 'personal'] },
+	{ args: ['rule', 'change', `${SHARED}-personal-rule`, '--summary', 'It changed'] },
+	{ args: ['rule', 'remove', `${SHARED}-personal-rule`, 'it no longer holds'] },
+	{ args: ['defer', 'take', `${SHARED}-personal-item`] },
+	{ args: ['defer', 'drop', `${SHARED}-personal-item`, 'not needed'] },
+];
+
+/** The writes of the Agent of a Shared project that the session host names in a folder outside every repository. */
+const HOSTED: Step[] = [
+	add('agent', 'hosted-fact'),
+	{ args: ['rule', 'add', '--layer', 'agent', '--summary', 'A hosted rule'] },
+	{ args: ['defer', 'add', '--layer', 'agent', '--summary', 'A hosted item'] },
+	{ args: ['memory', 'close', `${SHARED}-project-fact`, 'done'] },
+	{ args: ['request', 'new', '--to', `${SHARED}-two`, '--summary', 'A hosted request'], stdin: 'Please.' },
+	{ args: ['request', 'drop', threadOf(SHARED), 'not needed'] },
+].map((step) => ({ ...step, in: 'outside', session: as(SHARED, 'main') }));
+
+test('a write to what the Shared home holds is refused from a Local project and from outside every repository, with the way out', async () => {
+	const world = await filled();
+	const before = [world.sharedHome, world.localHome].map(stateOf);
+	for (const step of [...REFUSED, ...REFUSED.map((s): Step => ({ ...s, in: 'outside' })), ...HOSTED]) {
+		const { code, err } = await run(world, step);
+		assert.equal(code, 1, shown(step));
+		assert.match(err, /\(ADR 0004\): run (?:this|it) in (?:a Shared project|that repository|the repository of Agent|the Agent's repository)/, shown(step));
+	}
+	assert.deepEqual([world.sharedHome, world.localHome].map(stateOf), before);
+});
+
+/** `step` as the session of one side runs it: its own names for SIDE, its own Agent. */
+const onSide = (step: Step, word: string): Step => ({ ...step, args: step.args.map((arg) => arg.replace('SIDE', word)), session: as(word, 'main') });
+
+for (const [name, reads] of Object.entries(READS)) {
+	test(`kalfa ${name} in a Shared project shows nothing of the Local home, and in a Local one what it may see`, async () => {
+		const world = await filled();
+		for (const { step, shows, refused } of reads) {
+			const there = onSide(step, SHARED);
+			const shared = await world.kalfa(world.shared, there.args, { stdin: withCwd(there.stdin, world.shared), session: there.session });
+			assert.equal(shared.code, 0, `${shown(there)}: ${shared.all}`);
+			assert.ok(!shared.all.toLowerCase().includes(LOCAL) && !shared.all.includes(`${world.localHome}/`), `${shown(there)}: ${shared.all}`);
+			const here = onSide(step, LOCAL);
+			const local = await run(world, here);
+			assert.equal(local.code, refused ? 1 : 0, `${shown(here)}: ${local.all}`);
+			if (shows === 'nothing') continue;
+			assert.match(shared.all, new RegExp(SHARED), `${shown(there)}: ${shared.all}`);
+			assert.match(local.all, new RegExp(LOCAL), `${shown(here)}: ${local.all}`);
+			if (shows === 'both') assert.match(local.all, new RegExp(SHARED), `${shown(here)}: ${local.all}`);
+		}
+	});
+}
+
+test('a session in a Shared project cannot name what the Local home holds: each id is one that does not exist', async () => {
+	const world = await filled();
+	for (const args of [
+		['memory', 'show', own('personal', 'fact')],
+		['memory', 'close', own('personal', 'fact'), 'done'],
+		['rule', 'remove', own('personal', 'rule'), 'done'],
+		['defer', 'show', own('project', 'item')],
+		['request', 'show', thread],
+		['request', 'new', '--to', LOCAL, '--summary', 'Across'],
+	]) {
+		const { code, err } = await world.kalfa(world.shared, args, { stdin: 'x', session: as(SHARED, 'main') });
+		assert.equal(code, 1, args.join(' '));
+		assert.match(err, /\bno (?:Memory record|rule|deferred item|request thread|Agent) /, args.join(' '));
+	}
+});
+
+/** The text of every file below a folder. */
+const textsBelow = (dir: string): string =>
+	readdirSync(dir, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+		.join('\n');
+
+test("the user's Instruction files hold the shared Personal rules alone, whoever writes them; the local ones come with the session report of a Local project", async () => {
+	const world = await filled();
+	const { ok, home, local, shared } = world;
+	await ok(local, ['rule', 'add', '--layer', 'personal', '--id', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule by path`, '--path', 'src/**']);
+	await ok(local, ['rule', 'add', '--layer', 'personal', '--id', `${LOCAL}-skill`, '--summary', `The ${LOCAL} procedure`, '--skill', `Use for the ${LOCAL} work.`], { stdin: 'Steps.' });
+	const start = async (repo: string, word: string): Promise<string> => {
+		const { out } = await ok(repo, ['hook', 'claude', 'session.start'], { stdin: withCwd(hook('session.start', { source: 'startup' }).stdin, repo), session: as(word, 'main') });
+		return JSON.parse(out).hookSpecificOutput.additionalContext;
+	};
+	const writes = [() => ok(local, ['install']), () => start(local, LOCAL), () => ok(local, ['rule', 'change', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule changed`])];
+	for (const write of writes) {
+		await write();
+		const files = textsBelow(join(home, '.claude'));
+		assert.match(files, new RegExp(`The ${SHARED} ${COMMON} personal rule`));
+		assert.doesNotMatch(files, new RegExp(LOCAL));
+	}
+	const report = await start(local, LOCAL);
+	assert.match(report, new RegExp(`The ${LOCAL} ${COMMON} personal rule`));
+	assert.match(report, new RegExp(`The ${LOCAL} rule changed\\s+\\(It applies to the files that match src/\\*\\*`));
+	assert.match(report, new RegExp(`When the work is this: Use for the ${LOCAL} work\\. Read the procedure in .*${LOCAL}-skill/SKILL\\.md first`));
+	assert.doesNotMatch(report, new RegExp(`The ${SHARED} ${COMMON} personal rule`), 'the shared one is in the files');
+	assert.doesNotMatch(await start(shared, SHARED), new RegExp(LOCAL));
+});
+
+/** Makes the one thread of a home six minutes old, with nobody on it, and returns that time. */
+function ageThread(home: string): string {
+	const dir = join(home, 'requests');
+	const path = join(dir, readdirSync(dir)[0]!);
+	const old = new Date(Date.now() - 6 * 60_000).toISOString();
+	writeFileSync(path, readFileSync(path, 'utf8').replace(/^(nudged|created): .*$/gm, `$1: ${old}`));
+	git(home, 'commit', '-qam', 'six minutes ago');
+	return old;
+}
+
+test('booster, which runs outside every repository, sees the Agents, the threads and the personal items of both homes, and its nudge marks a thread in either', async () => {
+	const world = await filled();
+	const read = async (...args: string[]) => JSON.parse((await world.ok(world.outside, [...args, '--json'])).out);
+	assert.deepEqual((await read('agent', 'list')).agents.map((a: { name: string }) => a.name), [SHARED, `${SHARED}-two`, LOCAL, `${LOCAL}-two`]);
+	assert.deepEqual((await read('request', 'list', '--all')).requests.map((r: { id: string }) => r.id).sort(), [threadOf(SHARED), thread].sort());
+	assert.deepEqual(
+		(await read('defer', 'list', '--layer', 'personal')).items.map((i: { id: string; layer: string }) => [i.id, i.layer]),
+		[SHARED, LOCAL].map((word) => [`${word}-personal-item`, 'personal']),
+	);
+	const nudged = (home: string) => /^nudged: "?([^"\n]*)"?$/m.exec(textsBelow(join(home, 'requests')))?.[1];
+	const [sharedAge, localAge] = [world.sharedHome, world.localHome].map(ageThread);
+	await world.ok(world.local, ['request', 'nudge']);
+	assert.equal(nudged(world.sharedHome), sharedAge, 'a Local project nudges its own threads alone');
+	assert.notEqual(nudged(world.localHome), localAge);
+	await world.ok(world.outside, ['request', 'nudge']);
+	assert.notEqual(nudged(world.sharedHome), sharedAge);
+});

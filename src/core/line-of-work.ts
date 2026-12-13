@@ -59,8 +59,8 @@ export function writeLine(env: NodeJS.ProcessEnv, session: HostSession, line: Om
 
 export const readLine = (env: NodeJS.ProcessEnv, session: HostSession): LineOfWork | undefined => parseLine(join(linesDir(env), `${hostTag(session)}.json`));
 
-/** The lines of all host sessions on this machine, the newest first. */
-export function recentLines(env: NodeJS.ProcessEnv, limit: number): SessionLine[] {
+/** The lines of the host sessions on this machine that `keep` takes, the newest first. */
+export function recentLines(env: NodeJS.ProcessEnv, limit: number, keep: (line: SessionLine) => boolean = () => true): SessionLine[] {
 	const dir = linesDir(env);
 	let names: string[];
 	try {
@@ -73,6 +73,7 @@ export function recentLines(env: NodeJS.ProcessEnv, limit: number): SessionLine[
 			const line = parseLine(join(dir, name));
 			return line ? [{ ...line, session: name.slice(0, -'.json'.length) }] : [];
 		})
+		.filter(keep)
 		.sort((a, b) => b.at - a.at)
 		.slice(0, limit);
 }

@@ -31,7 +31,9 @@ import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { delegatesWork } from '../core/delegation.ts';
 import { homeProblems, type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
+import { placeOfProject, readsProjectAt } from '../core/memory/homes.ts';
 import { sessionContext } from '../core/memory/session-layers.ts';
+import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../core/memory/share.ts';
 import { sessionAgentLine } from '../core/agents.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
@@ -113,17 +115,23 @@ function lineRecord(line: Pick<LineOfWork, 'task' | 'repo'>): TaskRecord | undef
 	}
 }
 
-/** The line of work of the host session this runs in, while its Task Record is there. */
-function sessionLine(env: NodeJS.ProcessEnv): Continuation | undefined {
+/** Whether a session in `project` may go on with the work of the repository a line names: one in a Shared project does not read a Local one's (ADR 0004). */
+const mayContinue = (project: Project | undefined, env: NodeJS.ProcessEnv) => {
+	const place = placeOfProject(env, project);
+	return (line: Pick<LineOfWork, 'repo'>): boolean => readsProjectAt(env, place, line.repo);
+};
+
+/** The line of work of the host session this runs in, while its Task Record is there and a session in `project` may read it. */
+function sessionLine(project: Project | undefined, env: NodeJS.ProcessEnv): Continuation | undefined {
 	const host = hostSessionOf(env);
 	const line = host && readLine(env, host);
-	const record = line && lineRecord(line);
+	const record = line && mayContinue(project, env)(line) ? lineRecord(line) : undefined;
 	return line && record ? { record, repo: line.repo, from: 'line' } : undefined;
 }
 
 /** After /clear: the session's line of work, else the open Task of the branch. */
 function continuation(project: Project, env: NodeJS.ProcessEnv): Continuation | undefined {
-	const line = sessionLine(env);
+	const line = sessionLine(project, env);
 	if (line) return line;
 	const own = ownOpenTask(project.root, env);
 	return own && { record: own, repo: project.root, from: 'branch' };
@@ -149,9 +157,9 @@ function clearReport({ record, repo, from }: Continuation, root: string, env: No
 }
 
 /** A host session's first prompt when no brief gave a wake: a continue word goes on with its line of work, or lists the lines of all sessions. */
-function lineWake(env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerResult['wake'] {
+function lineWake(project: Project, env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerResult['wake'] {
 	if ((source !== 'startup' && source !== 'clear') || !hostSessionOf(env)) return undefined;
-	const line = sessionLine(env);
+	const line = sessionLine(project, env);
 	return { event: 'prompt.submit', data: line ? { task: line.record.id, repo: line.repo } : LIST_LINES };
 }
 
@@ -272,6 +280,28 @@ function agentReport(project: Project | undefined, env: NodeJS.ProcessEnv): Repo
 	return { context: `This session: ${sessionAgentLine(agent)}.`, summary: `Agent ${agent.agent.name}${agent.role ? ` (${agent.role})` : ''}`, notice };
 }
 
+/**
+ * On a machine with a sync list, what a session has to know of its project's
+ * place: that a Local project's memory stays here and how to share it, or that
+ * a Shared one's has not moved yet. A Shared project in its place needs no line.
+ */
+function placeReport(project: Project | undefined, env: NodeJS.ProcessEnv): ReportPart {
+	const { place, key } = sessionContext(env, project);
+	if (!place.kind) return {};
+	const notice = isPersonalLeftBehind(env) ? `kalfa: ${PERSONAL_LEFT_BEHIND}` : undefined;
+	if (!key) return { notice };
+	if (place.kind === 'local') {
+		return {
+			notice,
+			context: 'This is a Local project: its memory, its Agent and its requests stay on this machine, and nothing of them goes into the Shared home. Only the Operator decides to share it (kalfa sync add).',
+			summary: 'Local project: its memory stays on this machine (kalfa sync add shares it)',
+		};
+	}
+	if (!isLeftBehind(env, key)) return { notice };
+	const left = 'This project is on the sync list, but its memory is still in the Local home, so this session has none of it';
+	return { context: `${left}. Tell the Operator; kalfa sync add shows what moves, and moves it with --yes after the Operator's yes.`, notice: [notice, `kalfa: ${left}: kalfa sync add moves it`].filter(Boolean).join('\n') };
+}
+
 /** The rules the harness cannot load from files, for the report. */
 function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities']): ReportPart {
 	const part = sessionRules(project, env, harness, layouts, capabilities);
@@ -287,17 +317,18 @@ const sessionReport: Handler = (event, { project, settings, env, capabilities, c
 	// Every session start is an Active day, whatever started it (a /clear on a new day too).
 	if (project) markActiveDay(project.root);
 	const agent = agentReport(project, env);
+	const placed = placeReport(project, env);
 	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities);
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event) : undefined;
 	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
-	const used = [agent, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
+	const used = [agent, placed, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
-	const parts = recap ? [recap, agent, rules, memory, rest[1]!] : [agent, rules, memory, ...rest];
+	const parts = recap ? [recap, agent, placed, rules, memory, rest[1]!] : [agent, placed, rules, memory, ...rest];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const summary = parts.map((p) => p.summary).filter(Boolean).join(' · ');
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');
-	const wake = parts.find((p) => p.wake)?.wake ?? (project && lineWake(env, event.source));
+	const wake = parts.find((p) => p.wake)?.wake ?? (project && lineWake(project, env, event.source));
 	if (!context && !notice && !wake) return undefined;
 	return { context: context || undefined, notice: notice || undefined, ...(wake && { wake }) };
 };
@@ -321,8 +352,8 @@ function continueContext(record: TaskRecord, repo: string, root: string, delegat
 }
 
 /** A continue word with no line of work to go on with: the lines of all sessions, for the Operator to choose. */
-function linesContext(env: NodeJS.ProcessEnv, delegates: boolean, now = new Date()): string {
-	const shown = recentLines(env, LINES_SHOWN).flatMap((line) => {
+function linesContext(project: Project, env: NodeJS.ProcessEnv, delegates: boolean, now = new Date()): string {
+	const shown = recentLines(env, LINES_SHOWN, mayContinue(project, env)).flatMap((line) => {
 		const record = lineRecord(line);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${nextLine(record) ?? 'not recorded'}`] : [];
 	});
@@ -351,7 +382,7 @@ const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	const repo = wake.repo ?? project.root;
 	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
 	const delegates = delegatesWork({ project, settings, env });
-	if (!record) return { context: linesContext(env, delegates) };
+	if (!record) return { context: linesContext(project, env, delegates) };
 	return { context: continueContext(record, repo, project.root, delegates, env), notice: `kalfa: Handoff of Task ${record.id} loaded` };
 };
 

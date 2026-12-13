@@ -20,6 +20,7 @@ import { deferCommand } from '../../modules/plans/command.ts';
 import { plansModule } from '../../modules/plans/handlers.ts';
 import { orchestratorCommand, requestCommand, workerCommand } from '../../modules/requests/command.ts';
 import { requestsModule } from '../../modules/requests/handlers.ts';
+import { threadsToShare } from '../../modules/requests/share.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
@@ -39,6 +40,9 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 	worker: () => workerCommand(),
 	orchestrator: () => orchestratorCommand(),
 };
+
+/** What the requests Module moves along when a project is shared (`kalfa sync add`). */
+export { threadsToShare };
 
 /** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */
 export const machineSteps: ReadonlyMap<string, MachineStep> = new Map([

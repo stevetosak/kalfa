@@ -1,7 +1,7 @@
 // `kalfa agent`: the Agents of the registry (ADR 0005), for the Operator and
 // for programs such as booster. The registry is written by hand; this command
 // reads and checks it.
-import { type Agent, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
+import { type Agent, placementProblems, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { sessionContext } from '../../core/memory/session-layers.ts';
 import { loadProject } from '../../core/project.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
@@ -20,7 +20,7 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		const { values } = parseCommandArgs(args, jsonOption);
 		const { place, agent, notes } = sessionContext(io.env, loadProject(io.cwd));
 		const agents = readRegistries(place.reads);
-		const problems = registryProblems(agents);
+		const problems = [...registryProblems(agents), ...placementProblems(io.env, place, agents)];
 		if (values.json) {
 			printJson(io, { registry: registryPath(place.home), agents: agents.map(agentJson), problems });
 			return 0;
