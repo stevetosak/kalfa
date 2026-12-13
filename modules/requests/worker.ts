@@ -1,5 +1,5 @@
 // A worker session (ADR 0005): a session of an Agent that does one Task in its
-// own worktree, in a repository the Agent owns. Two starts give it its work:
+// own worktree of the Agent's repository. Two starts give it its work:
 // `kalfa request worker` gives the work of a taken request thread, and
 // `kalfa worker` gives work the Operator asked of the session that runs it
 // (the Agent's main session, mostly). Both make the worktree, start the Task
@@ -106,8 +106,8 @@ export function reportingCheckout(repo: string, who: Role, { host, settings }: P
 
 /** Starts a worker of `agent` for `source`, after the checks that keep its close able to report. */
 export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: StartDeps): WorkerStart {
-	if (!agent.repositories.includes(order.repo)) {
-		throw new KalfaError(`Agent ${agent.name} does not own ${order.repo} (it owns ${agent.repositories.join(', ') || 'none'}); work in another Agent's repository is a request to that Agent`);
+	if (agent.store !== order.repo) {
+		throw new KalfaError(`Agent ${agent.name} does not own ${order.repo} (it owns ${agent.store ?? 'no repository'}); work in another Agent's repository is a request to that Agent`);
 	}
 	const main = reportingCheckout(order.repo, 'worker', deps);
 	const task = taskIdOf(order.branch);

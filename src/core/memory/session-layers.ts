@@ -1,8 +1,8 @@
 // The layers a session sees (ADR 0003, ADR 0005): the Personal layer, the layer
 // of the session's Agent (the Project layer of its Store), and the Project
-// layer of the repository the session runs in. Only the current repository's
-// layer loads, never every repository the Agent owns; a session in the Store
-// sees that layer once, as its Project layer.
+// layer of the repository the session runs in. A session in the Store sees that
+// layer once, as its Project layer; only one in a folder that no Agent owns has
+// the two apart.
 import { sessionAgent, type SessionAgentResult } from '../agents.ts';
 import type { Project } from '../project.ts';
 import { type Layer, memoryHome, personalLayer, projectKey, projectLayerOfKey } from './home.ts';

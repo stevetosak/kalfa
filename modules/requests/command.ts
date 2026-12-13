@@ -36,7 +36,7 @@ interface Context {
 	agents: Agent[];
 	/** The Agent this session acts as. */
 	agent?: string;
-	/** The project key of the Agent's repository this session works in: the one it runs in, or the Agent's store in a folder no Agent owns. */
+	/** The project key of the Agent's repository, its store, also for a session in a folder no Agent owns. */
 	repo?: string;
 	/** The session's role, as its session host named it. */
 	role?: Role;
@@ -53,14 +53,14 @@ function contextOf(io: Io, hostOf: HostOf): Context {
 	requireModule(project, 'requests', io.env);
 	const home = memoryHome(io.env);
 	let host: AgentHost | undefined | null = null;
-	const { agent, key } = sessionContext(io.env, project);
+	const { agent } = sessionContext(io.env, project);
 	const agents = readRegistry(home);
 	const theHost = () => (host === null ? (host = hostOf(io.env)) : host);
 	return {
 		home,
 		agents,
 		agent: agent?.agent.name,
-		repo: agent?.by === 'owner' ? key : agent?.agent.store,
+		repo: agent?.agent.store,
 		role: agent?.role,
 		session: hostSessionOf(io.env),
 		withOperator: () => isOperatorSession({ project, env: io.env }, theHost),
@@ -182,7 +182,7 @@ function printStart(io: Io, agent: Agent, started: WorkerStart, noted: string, r
 	io.out(`${report}: do not wait in this turn.`);
 }
 
-/** Gives the work of a taken thread to a worker session in a repository the Agent owns. */
+/** Gives the work of a taken thread to a worker session in the Agent's repository. */
 async function threadWorker(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
 	const [id, ...words] = positionals;
@@ -324,7 +324,7 @@ export function requestCommand(hostOf: HostOf = agentHostOf): Command {
 /** `kalfa worker`: a worker session for work the Operator asked of this session. */
 export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree, in a repository this session's Agent owns; its result waits for this session and comes with a later prompt",
+		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree of the repository of this session's Agent; its result waits for this session and comes with a later prompt",
 		usage: 'kalfa worker --repo <key> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (from origin\'s default branch; a worker whose Done when holds closes its session)',
 		run: (args, io) => ownWorker(args, io, hostOf),
 	};

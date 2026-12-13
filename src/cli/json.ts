@@ -3,6 +3,14 @@
 // code depends on it: a new field keeps the number; a field that goes away or
 // changes its meaning raises it. An absent value has no key. Text output is
 // for people and may change at any time.
+//
+// The number is one for all documents:
+// - 2 (2026-12-13): `repositories` left the Agents of `kalfa agent list`; the
+//   Store is the one repository of an Agent. No other document changed. A
+//   reader of 1 that checks the number, as booster does, refuses every document
+//   until it knows 2. With 1 kept, it would read each Agent as the owner of no
+//   repository and say nothing.
+// - 1: the first shape.
 import { statSync } from 'node:fs';
 import type { Agent } from '../core/agents.ts';
 import type { ModuleEntry } from '../core/module-catalog.ts';
@@ -12,7 +20,7 @@ import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
 import type { PartState } from '../modules/parts.ts';
 import type { Io } from './io.ts';
 
-export const JSON_SCHEMA = 1;
+export const JSON_SCHEMA = 2;
 
 export const jsonOption = { json: { type: 'boolean' } } as const;
 
@@ -155,15 +163,13 @@ export interface DeferredDetailJson extends DeferredJson {
 /** `kalfa agent list --json`: `{ schema, registry, agents: AgentJson[], problems: string[] }`; `registry` is the file's absolute path. */
 export interface AgentJson {
 	name: string;
-	/** The project key of its Store; absent until the Agent has one. */
+	/** The project key of its Store, the one repository it owns; absent until the Agent has one. */
 	store?: string;
-	/** Every repository it owns by project key, the Store first. */
-	repositories: string[];
 	/** The live systems it owns. */
 	systems: string[];
 }
 
-export const agentJson = ({ name, store, repositories, systems }: Agent): AgentJson => ({ name, store, repositories, systems });
+export const agentJson = ({ name, store, systems }: Agent): AgentJson => ({ name, store, systems });
 
 /** A session in its host, as a request thread or a Task Record names it. */
 export interface HostSessionJson {

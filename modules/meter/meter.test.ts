@@ -206,7 +206,7 @@ test("the Operator's typed prompt passes a cold session they talk to, with the f
 		return first?.stop ?? 'passed';
 	};
 	assert.equal(await turn(session('main')), 'passed', 'a main session');
-	assert.equal(await turn(session()), 'passed', 'no role, in a repository its Agent owns');
+	assert.equal(await turn(session()), 'passed', "no role, in its Agent's repository");
 	assert.equal(await turn(session(), 'look at this\n\nkalfa worker result: Task feat-own closed.'), 'passed', "a result behind the Operator's draft is theirs");
 
 	assert.match(await turn(session('worker')), /^Not sent/);

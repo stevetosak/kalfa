@@ -1,7 +1,7 @@
 // The Agent registry (ADR 0005): one private file in the Memory home, never in
 // a repository, since every project repository is public. It names each Agent,
-// the Store that holds its context, the other repositories it owns (by project
-// key) and the live systems it owns. A repository has exactly one owner; a
+// its Store (by project key), which is the one repository it owns and holds its
+// context, and the live systems it owns. A repository has exactly one owner; a
 // folder that no Agent owns is free to any Agent. The Agent of a session is the
 // owner of the repository it runs in, else the Agent its session host names in
 // KALFA_AGENT; the host names the session's role in KALFA_AGENT_ROLE.
@@ -29,14 +29,24 @@ const projectKeySchema = z.string().refine(isProjectKey, 'a repository is named 
 /** The shape of an Agent's name. */
 export const AGENT_NAME = /^[a-z][a-z0-9-]*$/;
 
-const agentSchema = z.strictObject({
-	/** The project key of the repository that holds the Agent's context; none until the Agent has one. */
-	store: projectKeySchema.optional(),
-	/** The other repositories it owns; the Store is owned without being listed. */
-	repositories: z.array(projectKeySchema).default([]),
-	/** The live systems it owns, by name (the cluster, DNS). */
-	systems: z.array(z.string().min(1)).default([]),
-});
+/** The key that gave an Agent more repositories than its Store, until 2026-12-13. The file's number stays 1, since a registry without the key reads as before. */
+const RETIRED_KEY = 'repositories';
+
+/** What to do with a registry that still has the retired key; any other fault keeps Zod's message. */
+const retiredKeyMessage: z.core.$ZodErrorMap = (issue) =>
+	issue.code === 'unrecognized_keys' && issue.keys.includes(RETIRED_KEY)
+		? `Agent ${String(issue.path?.at(-1))} has the key '${RETIRED_KEY}', but an Agent has one repository, its store: take the key out, and give each other repository it names an Agent of its own with that repository as its store`
+		: undefined;
+
+const agentSchema = z.strictObject(
+	{
+		/** The project key of the Agent's repository, which holds its context; none until the Agent has one. */
+		store: projectKeySchema.optional(),
+		/** The live systems it owns, by name (the cluster, DNS). */
+		systems: z.array(z.string().min(1)).default([]),
+	},
+	{ error: retiredKeyMessage },
+);
 
 const registrySchema = z.strictObject({
 	schema: z.literal(1),
@@ -55,9 +65,8 @@ const registryFormat: VersionedFormat<z.infer<typeof registrySchema>> = { name: 
 
 export interface Agent {
 	name: string;
+	/** The project key of the one repository it owns; an Agent with none owns no repository. */
 	store?: string;
-	/** Every repository it owns by project key: the Store first, then the others in the file's order, each once. */
-	repositories: string[];
 	systems: string[];
 }
 
@@ -66,23 +75,18 @@ export const registryPath = (home: string) => join(home, REGISTRY_FILE);
 /** The Agents in the registry, in the file's order; none when there is no registry. */
 export function readRegistry(home: string): Agent[] {
 	const file = readVersioned(registryPath(home), registryFormat);
-	return Object.entries(file?.agents ?? {}).map(([name, { store, repositories, systems }]) => ({
-		name,
-		store,
-		repositories: [...new Set([...(store ? [store] : []), ...repositories])],
-		systems,
-	}));
+	return Object.entries(file?.agents ?? {}).map(([name, { store, systems }]) => ({ name, store, systems }));
 }
 
 /** The Agent named `name`, if the registry has one. */
 export const agentNamed = (agents: readonly Agent[], name: string): Agent | undefined => agents.find((agent) => agent.name === name);
 
 /** The Agents that own the repository `key`. */
-export const ownersOf = (agents: readonly Agent[], key: string): Agent[] => agents.filter((agent) => agent.repositories.includes(key));
+export const ownersOf = (agents: readonly Agent[], key: string): Agent[] => agents.filter((agent) => agent.store === key);
 
 /** One message per repository that more than one Agent owns. */
 export function registryProblems(agents: readonly Agent[]): string[] {
-	const keys = [...new Set(agents.flatMap((agent) => agent.repositories))];
+	const keys = [...new Set(agents.flatMap(({ store }) => store ?? []))];
 	return keys.flatMap((key) => {
 		const owners = ownersOf(agents, key);
 		return owners.length > 1 ? [`${key} has ${owners.length} owners (${owners.map((a) => a.name).join(', ')}); a repository has one`] : [];

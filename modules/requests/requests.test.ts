@@ -110,7 +110,7 @@ test('a nudge finds the session on the thread, else starts a request session in 
 			{ id: 'im', dir: infra, agent: 'infra', role: 'main' },
 			{ id: 'wm', dir: '/stores/work', agent: 'work', role: 'main' },
 		],
-		{ 'github.com/o/infra': infra, 'github.com/o/work': '/stores/work' },
+		{ 'github.com/o/infra': infra, 'github.com/o/app': '/stores/work' },
 	);
 	const thread = () => readThread(memoryHome(base), 'start-me');
 
@@ -230,7 +230,7 @@ test('list and show, as text and as JSON', async () => {
 	assert.equal((await request(app, base, ['list'], '', host)).out, '- listed (open, work → infra): Listed');
 	assert.match((await request(app, base, ['list', '--all'], '', host)).out, /- gone \(dropped, work → infra\): Gone/);
 	const list = JSON.parse((await request(infra, base, ['list', '--json'], '', host)).out);
-	assert.equal(list.schema, 1);
+	assert.equal(list.schema, 2);
 	assert.deepEqual(list.problems, []);
 	assert.deepEqual(Object.keys(list.requests[0]).sort(), ['created', 'from', 'hops', 'id', 'last', 'status', 'summary', 'to']);
 	assert.deepEqual(list.requests[0].last.verb, 'request');
@@ -518,6 +518,8 @@ test('kalfa worker is refused where the work or its report has no place', async 
 		[main, ['--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give --repo <key> --branch <name>/],
 	];
 	for (const [env, args, h, says] of cases) assert.match((await worker(infra, env, args, h)).error ?? '', says, says.source);
+	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
+	assert.match((await worker(free, { ...main, KALFA_AGENT: 'new' }, ownArgs(), host)).error ?? '', /Agent new does not own github\.com\/o\/infra \(it owns no repository\)/, 'an Agent with no store');
 
 	writeRecord(repo.main, { id: 'feat-mine', header: { schema: 1, goal: 'My own Task', status: 'open', started: '2026-12-12' }, sections: [] });
 	assert.match((await worker(infra, main, ownArgs('feat/mine'), host)).error ?? '', /Task 'feat-mine' exists \(open\); name another branch/, "a worker takes over no other session's Task");

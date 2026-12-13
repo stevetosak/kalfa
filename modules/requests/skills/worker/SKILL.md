@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in a repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
+description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in the repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
 ---
 
 # Worker sessions
@@ -36,7 +36,7 @@ kalfa worker --repo <project key> --branch <type>/<name> "<goal>" \
   --done-when "<what is true when the Task is done, and its proof>"
 ```
 
-`--repo` is a repository this Agent owns (`kalfa agent list`). The command
+`--repo` is this Agent's repository, its store (`kalfa agent list`). The command
 makes a worktree next to it on the new branch (from origin's default branch;
 `--base <ref>` for another start), starts the Task there with this session as
 its starter, and starts the worker through booster with the Task as its first

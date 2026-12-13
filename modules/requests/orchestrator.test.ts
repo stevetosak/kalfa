@@ -219,7 +219,7 @@ test('a part whose record cannot be read is named as such, and the rest still sh
 	assert.deepEqual(parts.map((p: { id: string; status?: string; problem?: string }) => [p.id, p.status, !!p.problem]), [['feat-own', undefined, true], ['gone', undefined, true], ['broken', undefined, true], ['fine', 'open', false]]);
 });
 
-test('a worker in another repository of the Agent is a part that names the checkout of its record', async () => {
+test("a worker whose record is in another checkout than the orchestrator's Task is a part that names it", async () => {
 	const setup = await started();
 	const other = ownMachine();
 	const host = { ...setup.host, folderOf: (key: string) => (key === 'github.com/o/app' ? other.repo.main : setup.host.folderOf(key)) };

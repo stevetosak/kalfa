@@ -77,7 +77,7 @@ test('task list --json: every Task; the close\'s Next before the last Section\'s
 	const { root, closed, open, going } = taskRepo();
 	const updated = '2026-11-22T10:00:00.000Z';
 	assert.deepEqual(await json(root, 'task', 'list'), {
-		schema: 1,
+		schema: 2,
 		tasks: [
 			closedTask(closed),
 			{ id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated, sectionTitles: [], sectionTimes: [] },
@@ -87,7 +87,7 @@ test('task list --json: every Task; the close\'s Next before the last Section\'s
 });
 
 test('task list --json without Task Records is an empty list', async () => {
-	assert.deepEqual(await json(gitRepo(), 'task', 'list'), { schema: 1, tasks: [] });
+	assert.deepEqual(await json(gitRepo(), 'task', 'list'), { schema: 2, tasks: [] });
 });
 
 test('task list --json in a worktree reads the main checkout\'s Tasks', async () => {
@@ -103,7 +103,7 @@ test('task list --json in a worktree reads the main checkout\'s Tasks', async ()
 test('task show --json: the Sections\' and the close\'s parts in their written order', async () => {
 	const { root, closed, open } = taskRepo();
 	assert.deepEqual(await json(root, 'task', 'show', '--task', 'a/closed'), {
-		schema: 1,
+		schema: 2,
 		task: {
 			...closedTask(closed),
 			sections: [
@@ -114,7 +114,7 @@ test('task show --json: the Sections\' and the close\'s parts in their written o
 		},
 	});
 	assert.deepEqual(await json(root, 'task', 'show', '--task', 'b-open'), {
-		schema: 1,
+		schema: 2,
 		task: { id: 'b-open', goal: 'Start it', status: 'open', started: '2026-11-22', record: open, updated: '2026-11-22T10:00:00.000Z', sectionTitles: [], sectionTimes: [], sections: [] },
 	});
 });
@@ -143,7 +143,7 @@ const livePlan = {
 
 test('plan list --json: the open Plans with their parts; --all every Plan', async () => {
 	const root = tempRepo(PLANS);
-	assert.deepEqual(await json(root, 'plan', 'list'), { schema: 1, plans: [livePlan], problems: [] });
+	assert.deepEqual(await json(root, 'plan', 'list'), { schema: 2, plans: [livePlan], problems: [] });
 	const all = (await json(root, 'plan', 'list', '--all')) as { plans: { path: string }[] };
 	assert.deepEqual(all.plans.map((p) => p.path), ['docs/done.md', 'docs/live.md']);
 	assert.deepEqual(all.plans[0], { path: 'docs/done.md', title: 'Old', status: 'done', progress: progress(1, 0, 0), parts: [{ line: 6, progress: progress(1, 0, 0) }] });
@@ -153,7 +153,7 @@ test('plan list --json: the next step names its first open sub-item', async () =
 	const root = tempRepo({ 'kalfa.yaml': "schema: 1\nplans: ['p.md']\n", 'p.md': plan('P', 'proposed', '- [ ] **Monitor** it.\n  - [ ] dashboards\n') });
 	const next = { label: 'Monitor', line: 6, subItem: { label: 'dashboards', line: 7 } };
 	assert.deepEqual(await json(root, 'plan', 'list'), {
-		schema: 1,
+		schema: 2,
 		plans: [{ path: 'p.md', title: 'P', status: 'proposed', progress: progress(0, 1, 0), next, parts: [{ line: 6, progress: progress(0, 1, 0), next }] }],
 		problems: [],
 	});
@@ -166,13 +166,13 @@ test('plan list --json: a broken page is a problem in the document, and a reposi
 	assert.equal(problems.length, 2);
 	assert.match(problems[0]!, /plans glob 'none\/\*\.md' matches no file/);
 	assert.match(problems[1]!, /^p\.md: the Plan frontmatter is not valid/);
-	for (const root of [tempRepo({ 'kalfa.yaml': 'schema: 1\n' }), tempRepo()]) assert.deepEqual(await json(root, 'plan', 'list'), { schema: 1, plans: [], problems: [] });
+	for (const root of [tempRepo({ 'kalfa.yaml': 'schema: 1\n' }), tempRepo()]) assert.deepEqual(await json(root, 'plan', 'list'), { schema: 2, plans: [], problems: [] });
 });
 
 test('plan show --json: every step of every part, with its sub-items', async () => {
 	const [above, build] = livePlan.parts;
 	assert.deepEqual(await json(tempRepo(PLANS), 'plan', 'show', 'docs/live.md'), {
-		schema: 1,
+		schema: 2,
 		plan: {
 			...livePlan,
 			parts: [

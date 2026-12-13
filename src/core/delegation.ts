@@ -24,7 +24,7 @@ import { repoRootOf } from './project.ts';
 /** The Module that starts worker sessions. */
 const WORKER_MODULE = 'requests';
 
-/** The rule: the Operator talks to an Agent's main session, and to one with no role in a repository its Agent owns. */
+/** The rule: the Operator talks to an Agent's main session, and to one with no role in its Agent's repository. */
 const isWithOperator = (agent: SessionAgent | undefined): boolean => agent?.role === 'main' || (!!agent && !agent.role && agent.by === 'owner');
 
 /** Whether the Operator talks to the session this runs in: only in the host of Agents (booster). */
