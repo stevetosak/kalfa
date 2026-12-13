@@ -9,6 +9,9 @@
 // names (ADR 0005) always load from the report, since no build writes them there.
 // So do the rules of the Local home's own Personal layer (ADR 0004): the user's
 // Instruction files load in every project, and these must not reach a Shared one.
+// A rule that names another machine loads here in no form. One that names this
+// machine is in the Personal layer's files, which each machine writes for itself,
+// and comes with the report when it is a project's, whose files name no machine.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
@@ -17,9 +20,10 @@ import { readInstallState, writeInstallState } from '../install.ts';
 import { type Layer, layerTitle } from '../memory/home.ts';
 import { commonPersonalLayer, personalLayers } from '../memory/homes.ts';
 import { sessionContext } from '../memory/session-layers.ts';
+import { holdsHere } from '../memory/on-machine.ts';
 import type { Project } from '../project.ts';
-import { loadedRules, planRuleFiles, rulesReport, staleFiles } from './files.ts';
-import { type PackRule, scanPack, SKILL_FILE } from './pack.ts';
+import { loadedRules, planProjectFiles, rulesReport, staleFiles } from './files.ts';
+import { type PackRule, type PackScan, scanPack, SKILL_FILE } from './pack.ts';
 import { applyUserRules, planUserRules } from './user-files.ts';
 
 /** The rule layouts of the harness that raised the event. */
@@ -33,7 +37,20 @@ export interface RulesPart {
 	notice?: string;
 	/** How many rules the report holds, for the Operator's summary line. */
 	inReport: number;
+	/** Whether a rule was left out because it holds on another machine. */
+	elsewhere: boolean;
 }
+
+/** The rules of the layer's pack that hold on this machine. */
+function packHere(env: NodeJS.ProcessEnv, layer: Layer): PackScan & { elsewhere: boolean } {
+	const { rules, problems } = scanPack(layer);
+	const here = rules.filter(holdsHere(env));
+	return { rules: here, problems, elsewhere: here.length < rules.length };
+}
+
+/** The rules in the form they load in where no file holds them: a skill-form rule is the line that says when to read it. */
+const inNoFile = (layer: Layer, pack: readonly PackRule[], capabilities: ReadonlySet<Capability>) =>
+	loadedRules(layer, pack, new Set([...capabilities].filter((capability) => capability !== 'skills')));
 
 /**
  * Writes the Personal layer's Instruction files again when `kalfa install`
@@ -55,7 +72,7 @@ export function refreshUserRules(env: NodeJS.ProcessEnv, harness: string, layout
 
 function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
 	const layer = commonPersonalLayer(env);
-	const { rules: pack, problems } = scanPack(layer);
+	const { rules: pack, problems, elsewhere } = packHere(env, layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
 	let current = false;
 	try {
@@ -63,48 +80,57 @@ function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayou
 	} catch (error) {
 		notices.push(`kalfa: rules: the Personal layer's files were not written: ${(error as Error).message}`);
 	}
-	if (current || !pack.length) return { notice: notices.join('\n') || undefined, inReport: 0 };
+	if (current || !pack.length) return { notice: notices.join('\n') || undefined, inReport: 0, elsewhere };
 	const rules = loadedRules(layer, pack, capabilities);
 	notices.push("kalfa: the Personal layer's rules are in the session report; kalfa install writes them as files");
-	return { context: rulesReport(rules, 'kalfa install writes them as files') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length };
+	return { context: rulesReport(rules, 'kalfa install writes them as files') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length, elsewhere };
 }
 
 /** Whether the files of the project layer's pack are in the repository as `kalfa build` writes them. */
 function filesCurrent(root: string, layer: Layer, pack: readonly PackRule[], layout: RuleLayout, capabilities: ReadonlySet<Capability>): boolean {
-	const planned = planRuleFiles(layer, pack, layout, capabilities);
+	const planned = planProjectFiles(layer, pack, layout, capabilities);
 	const stale = staleFiles(root, planned.files);
 	return !stale.missing.length && !stale.changed.length && planned.skills.every((skill) => existsSync(join(root, skill.target, SKILL_FILE)));
 }
 
-/** The rules of the project's layer, which `kalfa build` writes into the repository. */
-function projectPart(layer: Layer, project: Project, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
-	const { rules: pack, problems } = scanPack(layer);
+/** The rules of the project's layer: `kalfa build` writes them into the repository, but for the ones that hold on this machine only, whose normal way is the report. */
+function projectPart(env: NodeJS.ProcessEnv, layer: Layer, project: Project, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
+	const { rules: pack, problems, elsewhere } = packHere(env, layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
-	if (!pack.length || (layout && filesCurrent(project.root, layer, pack, layout, capabilities))) return { notice: notices.join('\n') || undefined, inReport: 0 };
-	const rules = loadedRules(layer, pack, capabilities);
-	notices.push(`kalfa: the rules of ${layerTitle(layer)} are in the session report; kalfa build writes them as files here`);
-	return { context: rulesReport(rules, 'kalfa build writes them as files in this repository') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length };
+	const everywhere = pack.filter((rule) => rule.machine === undefined);
+	const thisMachine = inNoFile(layer, pack.filter((rule) => rule.machine !== undefined), capabilities);
+	const reports = [rulesReport(thisMachine, 'they hold on this machine only, so no build writes them')];
+	let inReport = thisMachine.always.length + thisMachine.scoped.length;
+	if (everywhere.length && !(layout && filesCurrent(project.root, layer, pack, layout, capabilities))) {
+		const rules = loadedRules(layer, everywhere, capabilities);
+		notices.push(`kalfa: the rules of ${layerTitle(layer)} are in the session report; kalfa build writes them as files here`);
+		reports.unshift(rulesReport(rules, 'kalfa build writes them as files in this repository'));
+		inReport += rules.always.length + rules.scoped.length;
+	}
+	return { context: reports.filter(Boolean).join('\n\n') || undefined, notice: notices.join('\n') || undefined, inReport, elsewhere };
 }
 
 /** The rules of an Agent that the session host named for a folder it does not own: the report is their normal way there, and no fault. */
-function hostedPart(layer: Layer, capabilities: ReadonlySet<Capability>): RulesPart {
-	const { rules: pack, problems } = scanPack(layer);
+function hostedPart(env: NodeJS.ProcessEnv, layer: Layer, capabilities: ReadonlySet<Capability>): RulesPart {
+	const { rules: pack, problems, elsewhere } = packHere(env, layer);
 	const rules = loadedRules(layer, pack, capabilities);
 	return {
 		context: rulesReport(rules, 'no Agent of this folder, so no build writes them here') || undefined,
 		notice: problems.map((p) => `kalfa: rules: left out: ${p}`).join('\n') || undefined,
 		inReport: rules.always.length + rules.scoped.length,
+		elsewhere,
 	};
 }
 
-/** The rules of the Local home's own Personal layer: all in the report, a skill-form rule as the line that says when to read it. */
-function localPersonalPart(layer: Layer, capabilities: ReadonlySet<Capability>): RulesPart {
-	const { rules: pack, problems } = scanPack(layer);
-	const rules = loadedRules(layer, pack, new Set([...capabilities].filter((capability) => capability !== 'skills')));
+/** The rules of the Local home's own Personal layer: all in the report. */
+function localPersonalPart(env: NodeJS.ProcessEnv, layer: Layer, capabilities: ReadonlySet<Capability>): RulesPart {
+	const { rules: pack, problems, elsewhere } = packHere(env, layer);
+	const rules = inNoFile(layer, pack, capabilities);
 	return {
 		context: rulesReport(rules, 'they hold in the Local projects of this machine and are in no file') || undefined,
 		notice: problems.map((p) => `kalfa: rules: left out: ${p}`).join('\n') || undefined,
 		inReport: rules.always.length + rules.scoped.length,
+		elsewhere,
 	};
 }
 
@@ -114,11 +140,11 @@ export function sessionRules(project: Project | undefined, env: NodeJS.ProcessEn
 	const localPersonal = personalLayers(place).find((layer) => layer.local);
 	const parts = [
 		personalPart(env, harness, layouts.user, capabilities),
-		...(localPersonal ? [localPersonalPart(localPersonal, capabilities)] : []),
-		...(hostedLayer ? [hostedPart(hostedLayer, capabilities)] : []),
-		...(project && projectLayer ? [projectPart(projectLayer, project, layouts.project, capabilities)] : []),
+		...(localPersonal ? [localPersonalPart(env, localPersonal, capabilities)] : []),
+		...(hostedLayer ? [hostedPart(env, hostedLayer, capabilities)] : []),
+		...(project && projectLayer ? [projectPart(env, projectLayer, project, layouts.project, capabilities)] : []),
 	];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const notice = parts.map((p) => p.notice).filter(Boolean).join('\n');
-	return { context: context || undefined, notice: notice || undefined, inReport: parts.reduce((n, p) => n + p.inReport, 0) };
+	return { context: context || undefined, notice: notice || undefined, inReport: parts.reduce((n, p) => n + p.inReport, 0), elsewhere: parts.some((p) => p.elsewhere) };
 }

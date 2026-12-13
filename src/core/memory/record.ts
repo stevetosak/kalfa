@@ -4,6 +4,7 @@
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
+import { machineField } from '../settings.ts';
 import { parseVersioned, type VersionedFormat } from '../versioned-file.ts';
 
 /**
@@ -52,6 +53,8 @@ const headerSchema = z
 		'superseded-by': recordId.optional(),
 		/** Where the proof is, e.g. a Lesson's page. */
 		source: z.string().min(1).optional(),
+		/** The one machine it holds on (on-machine.ts); left out, it holds on every one. */
+		machine: machineField.optional(),
 	})
 	.refine((h) => (h.status === 'superseded') === (h['superseded-by'] !== undefined), {
 		message: 'a superseded record names its successor in superseded-by, and only a superseded one does',
@@ -90,7 +93,7 @@ export function checkHeader(header: RecordHeader): RecordHeader {
  * The header of a new record: active from the day it is written, since the
  * agent writes what it finds and no one reviews it first (ADR 0003).
  */
-export function newRecordHeader(input: { type: NewRecordType; summary: string; source?: string }, date: string): RecordHeader {
+export function newRecordHeader(input: { type: NewRecordType; summary: string; source?: string; machine?: string }, date: string): RecordHeader {
 	return checkHeader({
 		schema: 1,
 		type: input.type,
@@ -99,6 +102,7 @@ export function newRecordHeader(input: { type: NewRecordType; summary: string; s
 		created: date,
 		confirmed: date,
 		...(input.source ? { source: input.source } : {}),
+		...(input.machine ? { machine: input.machine } : {}),
 	});
 }
 

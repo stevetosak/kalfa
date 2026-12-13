@@ -75,6 +75,7 @@ test('the lint reports the link findings with the others', () => {
 		budgets: DEFAULT_MEMORY_BUDGETS,
 		ageLimits: memorySettings.parse({})['age-limits'],
 		today: '2026-11-22',
+		here: () => true,
 	});
 	assert.deepEqual(lines(findings), ['personal/git-habits: broken link [[nope]]: no record in this layer has that id. Correct the link with a supersede, or write the record it names']);
 });

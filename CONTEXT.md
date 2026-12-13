@@ -238,13 +238,13 @@ The unfinished code of one checkout of a Shared project (ADR 0004), its commits 
 _Avoid_: snapshot (a Checkpoint is not code), WIP branch, stash
 
 **Memory record**:
-One piece of Long-term memory in one file, of one type: a fact (how something is), a decision (what was chosen and why), an open item (left open on purpose) or a Hub. It links to related records, has a status and the date it was last confirmed; a newer record can supersede it, and a closed one stays searchable. Its layer is its scope.
+One piece of Long-term memory in one file, of one type: a fact (how something is), a decision (what was chosen and why), an open item (left open on purpose) or a Hub. It links to related records, has a status and the date it was last confirmed; a newer record can supersede it, and a closed one stays searchable. Its layer is its scope. One that holds on one machine only names it (`machine:`, ADR 0004): no session on another machine recalls it, and search there shows it last.
 _Avoid_: memory entry, note, memory file
 
 ### Instructions
 
 **Rule pack**:
-A set of rules in harness-neutral files, each loaded at every session start, only when the agent touches a matching file, or as a skill when the work fits it. A Module's Rule pack is generic and public; a Memory layer's Rule pack is private and lives in the Memory home, where `kalfa rule` writes it.
+A set of rules in harness-neutral files, each loaded at every session start, only when the agent touches a matching file, or as a skill when the work fits it. A Module's Rule pack is generic and public; a Memory layer's Rule pack is private and lives in the Memory home, where `kalfa rule` writes it. A rule of a Memory layer can name the one machine it loads on.
 _Avoid_: domain memory, guidelines, rule records
 
 **Instruction file**:

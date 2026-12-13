@@ -66,6 +66,20 @@ export function planRuleFiles(layer: Layer, pack: readonly PackRule[], layout: R
 	return { files, skills: skills.map((rule) => ({ name: rule.id, source: packSkillDir(layer, rule.id), target: layout.skillDir(rule.id) })), rules };
 }
 
+/**
+ * The files `kalfa build` writes of a project's pack: the rules that hold on
+ * every machine. They lie in the repository, and two machines would change the
+ * file in turn, so a rule that names a machine is in none: it loads from the
+ * session report of its machine (session.ts).
+ */
+export const planProjectFiles = (layer: Layer, pack: readonly PackRule[], layout: RuleLayout, capabilities: ReadonlySet<Capability>): PlannedRules =>
+	planRuleFiles(
+		layer,
+		pack.filter((rule) => rule.machine === undefined),
+		layout,
+		capabilities,
+	);
+
 /** The rules for the session report, when the harness cannot load them from files; empty when the layer has none. */
 export function rulesReport(rules: LayerRules, why: string): string {
 	const items = [...rules.always, ...rules.scoped.map((rule) => ({ ...rule, text: `${rule.text}\n(It applies to the files that match ${rule.paths!.join(', ')}.)` }))];

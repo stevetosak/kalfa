@@ -2,7 +2,8 @@
 // the rules of the project layer from its Rule pack, for every harness whose
 // Adapter has a project layout. It writes no other layer's rules: those of an
 // Agent the session host names for a folder it does not own (ADR 0005) load from
-// that session's report. What an earlier build wrote and this one does not plan
+// that session's report, and so do the rules that name a machine (ADR 0004).
+// What an earlier build wrote and this one does not plan
 // is removed, so with no Modules and no rules left nothing stays.
 import type { Adapter } from '../../adapters/adapter.ts';
 import { applyHarness, type BuildOptions, type BuildState, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
@@ -13,7 +14,7 @@ import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadModuleSource, type ModuleSource } from '../../core/module-source.ts';
 import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
 import { type Project, PROJECT_FILE } from '../../core/project.ts';
-import { planRuleFiles } from '../../core/rules/files.ts';
+import { planProjectFiles } from '../../core/rules/files.ts';
 import { readPack } from '../../core/rules/pack.ts';
 import { cacheRoot, composeThirdParty } from '../../core/third-party.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
@@ -78,7 +79,7 @@ export function buildProject(
 	for (const adapter of adapters.values()) {
 		if (!adapter.project) continue;
 		const layout = adapter.project.rules;
-		const rules = layout && { owner: layerTitle(layer), planned: planRuleFiles(layer, pack, layout, adapter.capabilities) };
+		const rules = layout && { owner: layerTitle(layer), planned: planProjectFiles(layer, pack, layout, adapter.capabilities) };
 		const planned = planHarness(sources, adapter.project, (source) => skills.get(source.name) ?? [], rules);
 		const result = applyHarness(project.root, adapter.project, planned, previous.harnesses[adapter.name], options);
 		const lines = result.report.filter((line) => !line.endsWith('unchanged'));

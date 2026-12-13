@@ -27,6 +27,7 @@ import { isShared, type Place, placeOfProject, readsProjectAt, twoHomes } from '
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../../core/memory/share.ts';
 import { machineName } from '../../core/machine-name.ts';
 import { homeFormat } from '../../core/memory/home-format.ts';
+import { holdsHere, machinesNamed, recordsHere } from '../../core/memory/on-machine.ts';
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
@@ -35,7 +36,7 @@ import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
 import { onPath } from '../../core/path-lookup.ts';
 import { mainCheckout, statePath } from '../../core/private-dir.ts';
-import { planRuleFiles, staleFiles } from '../../core/rules/files.ts';
+import { planProjectFiles, staleFiles } from '../../core/rules/files.ts';
 import { type PackRule, SKILL_FILE, scanPack } from '../../core/rules/pack.ts';
 import { applyUserRules, planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings, memoryBudgets, settingsPath } from '../../core/settings.ts';
@@ -170,7 +171,7 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 	const layout = adapter.project?.rules;
 	// No build writes the rules of an Agent the session host named for this folder.
 	if (!layout || !project || layer.agent) return [`${adapter.name}: no rule files; the rules load from the session report`];
-	const planned = planRuleFiles(layer, pack, layout, adapter.capabilities);
+	const planned = planProjectFiles(layer, pack, layout, adapter.capabilities);
 	const { missing, changed } = staleFiles(project.root, planned.files);
 	missing.push(...planned.skills.filter((skill) => !existsSync(join(project.root, skill.target, SKILL_FILE))).map((skill) => skill.target));
 	if (!missing.length && !changed.length) return [`${adapter.name}: files current`];
@@ -184,13 +185,18 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 /** Per layer this directory sees: its Rule pack, the rule records not moved yet, the count limit, and each harness's files. */
 function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv): string[] {
 	const budgets = memoryBudgets(loadSettings(env));
+	const here = holdsHere(env);
 	const lines: string[] = [];
 	for (const layer of sessionLayers(env, project)) {
-		const { rules, problems } = scanPack(layer);
+		const { rules: pack, problems } = scanPack(layer);
+		const rules = pack.filter(here);
+		const elsewhere = pack.length - rules.length;
 		const forms = (form: PackRule['form']) => rules.filter((r) => r.form === form).length;
-		lines.push(`${layer.label}: ${rules.length ? `${rules.length} rule(s): ${forms('always')} always, ${forms('path')} by path, ${forms('skill')} skill(s)` : 'no rules'}`);
+		lines.push(`${layer.label}: ${rules.length ? `${rules.length} rule(s): ${forms('always')} always, ${forms('path')} by path, ${forms('skill')} skill(s)` : 'no rules'}${elsewhere ? `; ${elsewhere} more of another machine` : ''}`);
 		for (const problem of problems) lines.push(`  problem: ${problem}`);
-		const records = scanLayer(layer).records.filter((r) => r.header.type === 'rule' && r.header.status === 'active').length;
+		const own = layer.name === 'project' ? rules.filter((r) => r.machine !== undefined).length : 0;
+		if (own) lines.push(`  ${own} of them on this machine only: in no file of the repository, they load from the session report`);
+		const records = recordsHere(scanLayer(layer).records, here).filter((r) => r.header.type === 'rule' && r.header.status === 'active').length;
 		if (records) lines.push(`  ${records} active rule record(s) still in memory; kalfa rule migrate moves them into the Rule pack`);
 		const limit = budgets[layer.name].rules;
 		if (forms('always') > limit) lines.push(`  warning: ${forms('always')} rules load always (limit ${limit}); give a rule its paths or the skill form, or merge rules`);
@@ -207,11 +213,17 @@ function machineLine(env: NodeJS.ProcessEnv): string {
 	return from === 'settings' ? `this machine: ${name} (machine: in the machine settings; ${change})` : `this machine: ${name} (from the hostname; ${change}, so machine: ${name} in the machine settings keeps it)`;
 }
 
+/** How many records and rules here hold on one machine only, by its name, so a wrong name is seen; no line when none does. */
+function oneMachineLines(env: NodeJS.ProcessEnv, project: Project | undefined): string[] {
+	const named = [...machinesNamed(sessionLayers(env, project))];
+	return named.length ? [`records and rules here that hold on one machine only: ${named.map(([machine, count]) => `${machine} ${count}`).join(', ')}`] : [];
+}
+
 /** This machine's name and, with a sync list, the known projects by the home their memory is in. A Shared project's doctor names no Local one. */
 function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
-	const machine = machineLine(env);
+	const machine = [machineLine(env), ...oneMachineLines(env, project)];
 	const homes = twoHomes(env);
-	if (!homes) return ['', machine, 'no sync list, so one Memory home and nothing is shared'];
+	if (!homes) return ['', ...machine, 'no sync list, so one Memory home and nothing is shared'];
 	const { place, key } = sessionContext(env, project);
 	const known = [...projectKeys(homes.shared), ...projectKeys(homes.local), ...readRegistries([homes.shared, homes.local]).flatMap((a) => a.store ?? []), ...(projects() ?? []).map((p) => projectKey(p.dir)), ...(key ? [key] : [])];
 	const keys = [...new Set(known)].sort();
@@ -220,7 +232,7 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 	const left = shared.filter((k) => (place.kind === 'local' || k === key) && isLeftBehind(env, k));
 	return [
 		'',
-		machine,
+		...machine,
 		line('sync list', homes.list),
 		line('Shared projects', shared),
 		...(place.kind === 'local' ? [line('Local projects', keys.filter((k) => !shared.includes(k)))] : []),

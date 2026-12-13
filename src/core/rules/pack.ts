@@ -3,8 +3,9 @@
 // history. `rules/<id>.md` is a rule that loads always, or only by path with
 // `paths:` (the file format of a Module's Rule pack); `skills/<id>/SKILL.md`
 // is a rule that is a procedure, a skill. A rule's text starts with the rule
-// in one line; the lines after it give its reasons. `kalfa rule` writes the
-// pack, and kalfa writes it as the harness's Instruction files (files.ts).
+// in one line; the lines after it give its reasons. A rule that holds on one
+// machine only names it with `machine:` in its frontmatter. `kalfa rule` writes
+// the pack, and kalfa writes it as the harness's Instruction files (files.ts).
 import { existsSync, readdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import picomatch from 'picomatch';
@@ -14,13 +15,15 @@ import { KalfaError } from '../errors.ts';
 import { commitHome, type HomeChange, homeToWrite, type Layer } from '../memory/home.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { recordId } from '../memory/record.ts';
-import { parseRule } from '../module-source.ts';
+import type { OnMachine } from '../memory/on-machine.ts';
+import { readRuleFile, ruleHeader } from '../module-source.ts';
+import { machineField } from '../settings.ts';
 
 /** How a rule loads: in every session, when the agent works on a file its paths match, or as a skill when the work fits it. */
 export const RULE_FORMS = ['always', 'path', 'skill'] as const;
 export type RuleForm = (typeof RULE_FORMS)[number];
 
-export interface PackRule {
+export interface PackRule extends OnMachine {
 	id: string;
 	form: RuleForm;
 	/** The rule in its first line, its reasons after it; a skill's procedure. */
@@ -56,12 +59,17 @@ const frontmatter = (data: Record<string, unknown>) => `---\n${stringify(data).t
 /** The text of a rule's file in the pack. */
 export function packText(rule: PackRule): string {
 	const body = `${rule.text.trim()}\n`;
-	if (rule.form === 'path') return `${frontmatter({ paths: rule.paths })}${body}`;
-	if (rule.form === 'skill') return `${frontmatter({ name: rule.id, description: rule.description })}${body}`;
-	return body;
+	const on = onMachine(rule.machine);
+	if (rule.form === 'path') return `${frontmatter({ paths: rule.paths, ...on })}${body}`;
+	if (rule.form === 'skill') return `${frontmatter({ name: rule.id, description: rule.description, ...on })}${body}`;
+	return rule.machine === undefined ? body : `${frontmatter(on)}${body}`;
 }
 
-export const skillHeader = z.looseObject({ name: z.string().min(1), description: z.string().trim().min(1) });
+/** The field of a rule that names a machine, and nothing for one that holds on every machine. */
+const onMachine = (machine: string | undefined): OnMachine => (machine === undefined ? {} : { machine });
+
+export const packRuleHeader = ruleHeader.extend({ machine: machineField.optional() });
+export const skillHeader = z.looseObject({ name: z.string().min(1), description: z.string().trim().min(1), machine: machineField.optional() });
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
 
 function readSkill(dir: string, id: string): PackRule {
@@ -75,9 +83,17 @@ export function parseSkill(raw: string, path: string, id: string): PackRule {
 	const text = raw.replace(/\r\n/g, '\n');
 	const match = FRONTMATTER.exec(text);
 	const header = skillHeader.safeParse(match ? (parse(match[1]!) ?? {}) : {});
-	if (!header.success) throw new KalfaError(`${path}: a skill starts with a --- header --- that has name and description`);
+	if (!header.success) throw new KalfaError(`${path}: a skill starts with a --- header --- that has name and description:\n${z.prettifyError(header.error)}`);
 	if (header.data.name !== id) throw new KalfaError(`${path}: the skill's name is '${header.data.name}', its folder '${id}'; they must be the same`);
-	return { id, form: 'skill', text: text.slice(match![0].length).trim(), description: header.data.description };
+	return { id, form: 'skill', text: text.slice(match![0].length).trim(), description: header.data.description, ...onMachine(header.data.machine) };
+}
+
+/** The rule `id` that loads always or by path, from the text of its file. */
+export function parsePackRule(raw: string, path: string, id: string): PackRule {
+	const { header, body } = readRuleFile(raw, path, packRuleHeader);
+	const on = onMachine(header?.machine);
+	const text = body.trim();
+	return header?.paths ? { id, form: 'path', text, paths: header.paths, ...on } : { id, form: 'always', text, ...on };
 }
 
 const entries = (dir: string) => (existsSync(dir) ? readdirSync(dir).sort() : []);
@@ -104,11 +120,7 @@ export function scanPack(layer: Layer): PackScan {
 	};
 	for (const name of entries(packRulesDir(layer)).filter((n) => n.endsWith('.md'))) {
 		const path = join(packRulesDir(layer), name);
-		add(() => {
-			const rule = parseRule(readFileSync(path, 'utf8'), name.slice(0, -3), path);
-			const text = rule.body.trim();
-			return rule.paths ? { id: rule.name, form: 'path', text, paths: rule.paths } : { id: rule.name, form: 'always', text };
-		});
+		add(() => parsePackRule(readFileSync(path, 'utf8'), path, name.slice(0, -3)));
 	}
 	for (const name of entries(packSkillsDir(layer)).filter((n) => statSync(join(packSkillsDir(layer), n)).isDirectory())) {
 		add(() => readSkill(packSkillDir(layer, name), name));
@@ -141,24 +153,25 @@ export function checkPackRule(rule: PackRule, limits: RuleLimits): PackRule {
 	if (!recordId.safeParse(rule.id).success) throw new KalfaError(`'${rule.id}' is not a rule id: lower-case letters, digits and dashes, at most 80`);
 	const text = rule.text.trim();
 	if (!text) throw new KalfaError('a rule needs its text');
+	const on = onMachine(rule.machine);
 	if (rule.form === 'skill') {
 		if (rule.id.length > SKILL_NAME_MAX) throw new KalfaError(`a skill's id is at most ${SKILL_NAME_MAX} characters; '${rule.id}' has ${rule.id.length}`);
 		const description = rule.description?.trim() ?? '';
 		if (!description || description.includes('\n')) throw new KalfaError('a skill needs a description in one line: the work it applies to');
 		if (description.length > DESCRIPTION_MAX) throw new KalfaError(`a skill's description is at most ${DESCRIPTION_MAX} characters; this one has ${description.length}`);
-		return { id: rule.id, form: 'skill', text, description };
+		return { id: rule.id, form: 'skill', text, description, ...on };
 	}
 	if (text.length > limits.ruleChars) {
 		throw new KalfaError(`a rule is short and exact: this one is ${text.length} characters (limit ${limits.ruleChars}); move the reasons into a Memory record, or make the rule a skill if it is a procedure`);
 	}
-	if (rule.form === 'always') return { id: rule.id, form: 'always', text };
+	if (rule.form === 'always') return { id: rule.id, form: 'always', text, ...on };
 	const paths = rule.paths ?? [];
 	if (!paths.length) throw new KalfaError('a path-scoped rule needs at least one path pattern');
 	for (const glob of paths) {
 		const why = badPattern(glob);
 		if (why) throw new KalfaError(`the path pattern '${glob}' is not valid: ${why}`);
 	}
-	return { id: rule.id, form: 'path', text, paths };
+	return { id: rule.id, form: 'path', text, paths, ...on };
 }
 
 /** The pack's files of a rule, inside its folder, for a removal. */

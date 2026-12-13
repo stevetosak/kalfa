@@ -4,7 +4,10 @@
 // that write them, the upkeep of a layer over its budget, and the command that
 // marks the record reconciled. A closed record that missed its Cleanup is
 // taken in at the next Task close, a few at each close, the oldest first.
+import { thisMachine } from '../../src/core/machine-name.ts';
 import { scanLayer } from '../../src/core/memory/home.ts';
+import { twoHomes } from '../../src/core/memory/homes.ts';
+import { holdsHere, machinesNamed, recordsHere } from '../../src/core/memory/on-machine.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { budgetProblem } from '../../src/core/memory/standing.ts';
 import type { Project } from '../../src/core/project.ts';
@@ -61,10 +64,12 @@ export interface Upkeep {
 export function upkeepHere(project: Project | undefined, coreSettings: Settings, env: NodeJS.ProcessEnv): Upkeep[] {
 	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	const duplicates = duplicateFindings({ scans });
+	const here = holdsHere(env);
 	return scans.filter(({ layer }) => !layer.readOnly).flatMap(({ layer, scan }) => {
-		const problem = budgetProblem(layer, scan.records, memoryBudgets(coreSettings));
+		const records = recordsHere(scan.records, here);
+		const problem = budgetProblem(layer, records, memoryBudgets(coreSettings));
 		if (!problem) return [];
-		const open = scan.records.filter((r) => r.header.status === 'active' && r.header.type === 'open').map((r) => ({ id: r.id, summary: r.header.summary }));
+		const open = records.filter((r) => r.header.status === 'active' && r.header.type === 'open').map((r) => ({ id: r.id, summary: r.header.summary }));
 		return [{ layer: layer.label, problem, duplicates: duplicates.filter((f) => f.layer === layer.label), open }];
 	});
 }
@@ -102,9 +107,15 @@ export interface CleanupTask {
 	id: string;
 	key: string;
 	agent?: string;
+	/** This machine's name, where the memory tells machines apart (machineToName). */
+	machine?: string;
 }
 
-function findingSteps(source: string, { key, agent }: CleanupTask, findings: readonly RememberFinding[], missed: readonly MissedCleanup[]): string[] {
+/** The name a finding gets that holds on this machine only: none while the memory is of one machine, which has no sync list and no record or rule that names one. */
+export const machineToName = (project: Project | undefined, env: NodeJS.ProcessEnv): string | undefined =>
+	twoHomes(env) || machinesNamed(sessionLayers(env, project)).size ? thisMachine(env) : undefined;
+
+function findingSteps(source: string, { key, agent, machine }: CleanupTask, findings: readonly RememberFinding[], missed: readonly MissedCleanup[]): string[] {
 	const layers = agent ? 'personal|agent|project' : 'personal|project';
 	const steps = [
 		...(findings.length ? ['Findings in its Remember parts:', ...findingLines(findings)] : ['Its Sections have no finding in a Remember part.']),
@@ -118,7 +129,7 @@ function findingSteps(source: string, { key, agent }: CleanupTask, findings: rea
 		'2. Search for its subject with `kalfa memory search "<words>"` and read each hit on it with `kalfa memory show <id>`.',
 		`3. Write it, the body on stdin (or </dev/null): a record that says it and still holds → \`kalfa memory confirm <id> "<how this Task showed it>"\`; a record it changes → \`kalfa memory supersede <id> --summary "<one line>"\`; no record → \`kalfa memory add --type fact|decision|open --layer ${layers} --summary "<one line>" --source "Task ${source} (${key})"\`; a rule → \`kalfa rule add --layer ${layers} --summary "<the rule>"\`.${
 			agent ? ` The layer: personal when it holds in every project, agent when it is about the repository of Agent ${agent} (its Store's layer), project when it is about this repository alone.` : ''
-		}`,
+		}${machine ? ` One that holds on this machine only (its hardware, its programs, its paths) gets \`--machine ${machine}\`.` : ''}`,
 		'4. Link it: name the related records as [[id]] in its body ([[personal:id]] from a project record; a personal record never links into a project), and add a link to it in the Hub of its subject (supersede the Hub), or in the Root Hub when no Hub fits.',
 	];
 }
