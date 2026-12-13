@@ -26,8 +26,12 @@ export interface Git {
 	 * valid text, so each byte is one character here; `shownPath` makes it text.
 	 */
 	paths(args: readonly string[], options?: GitOptions): string[];
+	/** The same as bytes, for the content of files. */
+	bytes(args: readonly string[], options?: GitOptions): Buffer;
 	/** Whether the command succeeds. */
 	ok(args: readonly string[]): boolean;
+	/** Whether it succeeds, with git's own words when it does not: for a command whose failure can be an answer. */
+	attempt(args: readonly string[]): { ok: boolean; said: string };
 	/** The same git with more of its environment set. */
 	with(env: Record<string, string>): Git;
 }
@@ -78,6 +82,12 @@ const ENV = {
 	LC_ALL: 'C',
 };
 
+/** The environment of every git here, with `env` over it. */
+export const gitEnv = (env: Record<string, string> = {}): NodeJS.ProcessEnv => ({ ...inherited(process.env), ...ENV, ...env });
+
+/** The arguments of every git here. */
+export const gitArgs = (args: readonly string[]): string[] => [...OPTIONS, ...args];
+
 /** What a git that started kalfa (a hook, an alias) says about its own repository does not hold for this one. */
 const inherited = (env: NodeJS.ProcessEnv) => Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('GIT_') || /^GIT_(?:CONFIG_(?:GLOBAL|SYSTEM|NOSYSTEM)|EXEC_PATH)$/.test(name)));
 
@@ -86,7 +96,7 @@ const MAX_OUTPUT = 256 * 1024 * 1024;
 /** git in the folder `cwd`, with `env` over its environment. */
 export function gitIn(cwd: string, env: Record<string, string> = {}): Git {
 	const spawn = (args: readonly string[], encoding: 'utf8' | 'latin1', { input, max = MAX_OUTPUT }: GitOptions = {}) => {
-		const out = spawnSync('git', [...OPTIONS, ...args], { cwd, env: { ...inherited(process.env), ...ENV, ...env }, encoding, maxBuffer: max, input: input === undefined ? undefined : Buffer.from(input, encoding) });
+		const out = spawnSync('git', gitArgs(args), { cwd, env: gitEnv(env), encoding, maxBuffer: max, input: input === undefined ? undefined : Buffer.from(input, encoding) });
 		if ((out.error as NodeJS.ErrnoException | undefined)?.code === 'ENOBUFS') throw new TooMuchOutput(`git ${args[0]} in ${cwd} gives more than ${max} bytes`);
 		return out;
 	};
@@ -98,7 +108,12 @@ export function gitIn(cwd: string, env: Record<string, string> = {}): Git {
 	return {
 		run: (args, options) => text(args, 'utf8', options),
 		paths: (args, options) => text(args, 'latin1', options).split('\0').filter(Boolean),
+		bytes: (args, options) => Buffer.from(text(args, 'latin1', options), 'latin1'),
 		ok: (args) => spawn(args, 'utf8').status === 0,
+		attempt: (args) => {
+			const { status, stderr } = spawn(args, 'utf8');
+			return { ok: status === 0, said: stderr.trim() };
+		},
 		with: (more) => gitIn(cwd, { ...env, ...more }),
 	};
 }

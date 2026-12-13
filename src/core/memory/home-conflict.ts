@@ -26,9 +26,12 @@ export const stoppedIn = (gitDir: string): string | undefined => STOPPED.find(([
 /** git's letters for a file it could not merge. */
 const UNMERGED = /^(?:DD|AA|.U|U.)$/;
 /** A line git puts around two texts; its middle line alone is a Markdown heading's underline. */
-const MARKER = /^(?:<{7}|>{7})(?:\s|$)/m;
+const MARKER = /^(?:<{7}|>{7})(?:\s|$)/gm;
 
-const hasMarker = (path: string): boolean => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isFile()) && MARKER.test(readFileSync(path, 'utf8'));
+/** How many such lines a text has. */
+export const markersIn = (text: string): number => text.match(MARKER)?.length ?? 0;
+
+const hasMarker = (path: string): boolean => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isFile()) && markersIn(readFileSync(path, 'utf8')) > 0;
 const names = (files: readonly ChangedFile[]) => files.map((f) => f.path).join(', ');
 
 /**

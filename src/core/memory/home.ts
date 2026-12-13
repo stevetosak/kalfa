@@ -11,7 +11,7 @@ import { KalfaError } from '../errors.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
-import { withHomeLock } from './home-lock.ts';
+import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
 export type LayerName = 'personal' | 'project';
@@ -93,7 +93,7 @@ export function projectLayerOfKey(home: string, key: string): Layer {
 }
 
 /** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
-const LAYER_FOLDERS = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills']);
+export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills']);
 
 /** Every layer of the Memory home: the Personal layer, then each project's layer in key order. */
 export function allLayers(home: string): Layer[] {
@@ -228,8 +228,8 @@ export function homeProblems(home: string): string[] {
 	return [conflict && `nothing can be written: ${conflict}`, format].filter((problem) => problem !== undefined);
 }
 
-/** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
-function replaceFile(home: string, path: string, make: (whole: string) => void): void {
+/** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. The caller holds the home's lock. */
+export function replaceFile(home: string, path: string, make: (whole: string) => void): void {
 	const whole = join(home, '.git', 'kalfa-write');
 	rmSync(whole, { force: true });
 	make(whole);
@@ -260,22 +260,36 @@ export function commitHome(home: string, change: HomeChange, message: string): v
 	withHomeLock(home, () => commitLocked(home, change, message));
 }
 
+/** What was changed by hand since the last write; refused when a person has to end something there first. */
+function handEdits(home: string): ChangedFile[] {
+	freeIndex(home);
+	const changed = changedFiles(home);
+	const conflict = conflictIn(home, changed);
+	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	return changed;
+}
+
+function commitEdits(home: string, changed: readonly ChangedFile[]): void {
+	if (!changed.length) return;
+	git(home, ['add', '-A']);
+	git(home, ['commit', '-q', '-m', 'hand edits']);
+}
+
+/** Commits what was changed by hand in a home since its last write, as each write does first. Refused as a write is, after `waitMs` at the latest. */
+export function commitHandEdits(home: string, waitMs = LOCK_WAIT_MS): void {
+	changeWithin(home, waitMs, () => commitEdits(home, handEdits(home)));
+}
+
 function commitLocked(home: string, change: HomeChange, message: string): void {
 	ensureHome(home);
-	freeIndex(home);
 	const inside = (path: string) => {
 		const rel = relative(home, path);
 		if (!rel || rel.startsWith('..')) throw new KalfaError(`Memory home: ${path} is outside ${home}`);
 		return rel;
 	};
-	const changed = changedFiles(home);
-	const conflict = conflictIn(home, changed);
-	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	const changed = handEdits(home);
 	const format = formatWrites(home);
-	if (changed.length) {
-		git(home, ['add', '-A']);
-		git(home, ['commit', '-q', '-m', 'hand edits']);
-	}
+	commitEdits(home, changed);
 	const made = [
 		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),
 		...(change.copy ?? []).map(({ path, from }) => ({ path, make: (whole: string) => copyFileSync(from, whole) })),

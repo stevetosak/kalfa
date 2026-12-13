@@ -1,0 +1,161 @@
+// The merge of two commits of a Shared home (ADR 0004). It is made in a
+// worktree beside the home, never in the live files, and only a result whose
+// every file can be read leaves it. What git cannot join, and what it joins to
+// something that kalfa cannot read, waits there for a person: the agent joins
+// the texts with the Operator, and the next `kalfa sync` checks the result like
+// any other. No rule joins two texts here.
+import { mkdirSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { KalfaError } from '../../src/core/errors.ts';
+import { markersIn } from '../../src/core/memory/home-conflict.ts';
+import { faultOf } from './home-files.ts';
+import { type Change, changesBetween, commitOf, contains, homeGit, readBlobs } from './home-git.ts';
+import type { Git } from './git-run.ts';
+import { mergeDir, readStop, type Stop, type StoppedFile, writeStop } from './sync-folder.ts';
+
+/** A file that cannot be used, and why. */
+export interface Fault {
+	path: string;
+	why: string;
+}
+
+/** The files among `changes` that cannot be used, whatever their content says they are. */
+export function faultsIn(git: Git, changes: readonly Change[]): Fault[] {
+	const content = readBlobs(git, changes.flatMap(({ mode, blob }) => (blob && isPlain(mode) ? blob : [])));
+	return changes.flatMap(({ path, mode, blob }) => {
+		if (!blob) return [];
+		if (!isPlain(mode)) return [{ path, why: 'it is a link or a repository, and a Memory home holds plain files only' }];
+		if (path.includes('�')) return [{ path, why: 'its name is no text' }];
+		const why = faultOf(path, content.get(blob)!);
+		return why ? [{ path, why }] : [];
+	});
+}
+
+const isPlain = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
+
+export type Merged =
+	/** A commit that has both sides, checked. */
+	| { commit: string }
+	/** It waits for a person, in the worktree. */
+	| { stop: Stop }
+	/** Files of this machine, as they are in the live home, that the other side must not get. */
+	| { own: Fault[] };
+
+/** Takes the worktree of a merge away, with what is in it. */
+export function clearMerge(home: string): void {
+	const git = homeGit(home);
+	rmSync(mergeDir(home), { recursive: true, force: true });
+	git.run(['worktree', 'prune']);
+}
+
+/** Merges the commit `theirs` into `ours`; the live files of `home` stay as they are. */
+export function mergeCommits(home: string, ours: string, theirs: string, message: string, now: Date): Merged {
+	const git = homeGit(home);
+	const ahead = contains(git, theirs, ours);
+	if (ahead && !faultsIn(git, changesBetween(git, ours, theirs)).length) return { commit: theirs };
+	const dir = mergeDir(home);
+	clearMerge(home);
+	mkdirSync(dirname(dir), { recursive: true });
+	git.run(['worktree', 'add', '--quiet', '--detach', dir, ours]);
+	const there = homeGit(dir);
+	const { ok, said } = there.attempt(['merge', '--quiet', '--no-ff', '--no-commit', '-m', message, theirs]);
+	const unmerged = unmergedIn(there);
+	if (!ok && !unmerged.length) {
+		clearMerge(home);
+		throw new KalfaError(/unrelated histories/.test(said) ? 'the two sides have no beginning in common: another machine started a Shared home of its own, and nothing joins the two (see kalfa sync init)' : `git could not merge: ${said}`);
+	}
+	const at = { at: now.toISOString(), ours, theirs };
+	if (unmerged.length) return stopWith(home, { ...at, files: unmerged.map((path) => conflict(path, there)) });
+	const result = check(there, ours, theirs);
+	if (result.faults.length) return stopWith(home, { ...at, files: result.faults.map(asStopped) });
+	if (result.own.length) {
+		clearMerge(home);
+		return { own: result.own };
+	}
+	return { commit: commitMerge(home, there) };
+}
+
+const asStopped = ({ path, why }: Fault): StoppedFile => ({ path, kind: 'fault', why });
+
+function stopWith(home: string, stop: Stop): Merged {
+	writeStop(home, stop);
+	return { stop };
+}
+
+function commitMerge(home: string, there: Git): string {
+	there.run(['commit', '--quiet', '--no-verify', '--allow-empty', '--no-edit']);
+	const commit = commitOf(there, 'HEAD')!;
+	clearMerge(home);
+	return commit;
+}
+
+/** The files that git could not join and that nobody has added since. */
+const unmergedIn = (there: Git): string[] => there.run(['diff', '--name-only', '-z', '--diff-filter=U']).split('\0').filter(Boolean);
+
+/** The blobs of a file in a conflict: 2 is this machine's, 3 the other one's. */
+export const sideOf = (there: Git, path: string, side: 2 | 3): string | undefined => (there.ok(['cat-file', '-e', `:${side}:${path}`]) ? there.run(['cat-file', 'blob', `:${side}:${path}`]) : undefined);
+
+function conflict(path: string, there: Git): StoppedFile {
+	const [ours, theirs] = [sideOf(there, path, 2), sideOf(there, path, 3)];
+	const why = ours === undefined ? 'it was removed on this machine and changed on the other one' : theirs === undefined ? 'it was changed on this machine and removed on the other one' : 'both machines changed it';
+	return { path, kind: 'conflict', why };
+}
+
+/** Checks what is staged in the worktree against both sides: each file that one of them has not in this form. A fault that is in our own file already is to be repaired there. */
+function check(there: Git, ours: string, theirs: string): { faults: Fault[]; own: Fault[] } {
+	const result = there.run(['write-tree']).trim();
+	const incoming = changesBetween(there, ours, result);
+	const changed = new Set(incoming.map(({ path }) => path));
+	const outgoing = changesBetween(there, theirs, result).filter(({ path }) => !changed.has(path));
+	return { faults: faultsIn(there, incoming), own: faultsIn(there, outgoing) };
+}
+
+/** The files of the staged result with more lines of a conflict than either side has: a text that was added before it was joined. */
+function leftMarkers(there: Git, ours: string, theirs: string): Fault[] {
+	const textAt = (tree: string, path: string) => (there.ok(['cat-file', '-e', `${tree}:${path}`]) ? there.run(['cat-file', 'blob', `${tree}:${path}`]) : '');
+	const result = there.run(['write-tree']).trim();
+	return changesBetween(there, ours, result)
+		.filter(({ path, blob }) => blob && markersIn(textAt(result, path)) > Math.max(...[ours, theirs].map((side) => markersIn(textAt(side, path)))))
+		.map(({ path }) => ({ path, why: 'it still has the lines that git puts around two texts' }));
+}
+
+export type Finished =
+	/** The repaired commit, checked as any other. */
+	| { commit: string }
+	| { stop: Stop }
+	/** The merge was ended by hand in the worktree, so it starts again. */
+	| 'gone';
+
+/**
+ * Looks at a merge that waited for a person. Each file that git could not join
+ * has to be added in the worktree, as with any merge of git: a file that one side
+ * removed has no markers that could tell it was looked at. Then the result has to
+ * pass the check that a merge without a conflict passes.
+ */
+export function finishMerge(home: string, stop: Stop): Finished {
+	const there = homeGit(mergeDir(home));
+	const unmerged = unmergedIn(there);
+	if (unmerged.length) return { stop: keepStop(home, stop, unmerged.map((path) => conflict(path, there))) };
+	const head = commitOf(there, 'HEAD')!;
+	const merging = there.ok(['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']);
+	if (!merging && !contains(there, head, stop.theirs)) {
+		clearMerge(home);
+		return 'gone';
+	}
+	there.run(['add', '--all']);
+	const { faults, own } = check(there, stop.ours, stop.theirs);
+	const left = leftMarkers(there, stop.ours, stop.theirs);
+	const marked = new Set(left.map(({ path }) => path));
+	const all = [...left, ...[...faults, ...own].filter(({ path }) => !marked.has(path))];
+	if (all.length) return { stop: keepStop(home, stop, all.map(asStopped)) };
+	return { commit: commitMerge(home, there) };
+}
+
+function keepStop(home: string, stop: Stop, files: StoppedFile[]): Stop {
+	const next = { ...stop, files };
+	writeStop(home, next);
+	return next;
+}
+
+/** Whether a merge waits for a person in `home`. */
+export const waitsForRepair = (home: string): boolean => readStop(home) !== undefined;
