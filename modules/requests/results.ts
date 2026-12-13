@@ -11,8 +11,10 @@
 // A worker's result does not wait for the Operator: once it is left, it is also
 // sent to the live session as a prompt of its own (TYPED says which kinds are).
 // The host types that prompt only when the session is free, so a prompt of the
-// Operator's can come first and bring the result; the late one is then blocked
-// and starts no second turn. What stays to wait, because its kind is not typed,
+// Operator's can come first and bring the result; the late one is then stopped
+// and starts no second turn. It is not blocked: Claude Code puts the text of a
+// blocked prompt back into the input, where it is unsent text to booster, which
+// then types no other prompt that waits (seen live on 2026-12-13). What stays to wait, because its kind is not typed,
 // no session lives or the host did not take the prompt, the host is told of, so
 // the Operator learns of it with no window open; booster works out who gets it
 // by the same rule.
@@ -91,7 +93,7 @@ const ownPrompt = ({ kind, line, show }: Left, id: string): string =>
 	promptOfResult(
 		kind,
 		id,
-		`${line}. Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
+		`${line}${/[.!?…]$/.test(line) ? '' : '.'} Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
 	);
 
 /** Sends the result `id` to the live session it is for; returns whether the host took it, or why not. None when it is not typed there. */
@@ -198,13 +200,13 @@ function giveWith(own: WaitingResult, others: readonly WaitingResult[], room: nu
  * A prompt in a session that results wait for brings them, after all other
  * context. One that the host typed for a result brings that one by itself,
  * whomever it was left for; when the result is gone, a prompt before it brought
- * it, and the late one is blocked.
+ * it, and the late one is stopped.
  */
 export const promptHandler = (hostOf: HostOf) => (event: CoreEvent, { env }: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'prompt.submit' || event.subagent || isNotification(event.prompt)) return undefined;
 	const named = resultOfPrompt(event.prompt);
 	const own = named && waitingResults(env).find(({ id }) => id === named.id);
-	if (named && !own) return { block: `kalfa: ${named.what}: a prompt before this one brought the result already, so this one starts no second turn.`, quiet: true };
+	if (named && !own) return { stop: `kalfa: ${named.what}: a prompt before this one brought the result already, so this one starts no second turn.` };
 	const results = resultsHere(env, hostOf).filter(({ path }) => path !== own?.path);
 	if (own) return { background: (room) => giveWith(own, results, room) };
 	return results.length ? { background: (room) => giveResults(results, room) } : undefined;

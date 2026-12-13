@@ -37,15 +37,16 @@ test('a block on an event that cannot block is dropped', async () => {
 	assert.deepEqual(result.block, []);
 });
 
-test('a block is quiet only when every block asks for it; a stop counts only after a tool', async () => {
+test('a block is quiet only when every block asks for it; a stop counts after a tool and on a prompt', async () => {
 	const prompt: CoreEvent = { harness: 'fake', cwd: '/repo', name: 'prompt.submit', prompt: '/meter' };
 	const quiet = { name: 'quiet', handlers: { 'prompt.submit': () => ({ block: 'answered', quiet: true }), 'tool.after': () => ({ stop: 'paused' }) } };
 	const loud = { name: 'loud', handlers: { 'prompt.submit': () => ({ block: 'held' }) } };
 	assert.equal((await dispatch(prompt, registry(quiet), handlerContext(['quiet']))).quiet, true);
 	assert.equal((await dispatch(prompt, registry(quiet, loud), handlerContext(['quiet', 'loud']))).quiet, false);
 	assert.deepEqual((await dispatch(toolAfter, registry(quiet), handlerContext(['quiet']))).stop, ['paused']);
-	const stopOnCommand = { name: 'q', handlers: { 'command.before': () => ({ stop: 'x' }) } };
-	assert.deepEqual((await dispatch(command, registry(stopOnCommand), handlerContext(['q']))).stop, []);
+	const stopping = { name: 'q', handlers: { 'command.before': () => ({ stop: 'x' }), 'prompt.submit': () => ({ stop: 'late' }) } };
+	assert.deepEqual((await dispatch(command, registry(stopping), handlerContext(['q']))).stop, []);
+	assert.deepEqual((await dispatch(prompt, registry(stopping), handlerContext(['q']))).stop, ['late']);
 });
 
 test('an unknown Module gives a notice and the others still run', async () => {
@@ -69,7 +70,7 @@ test('a failing fail-closed handler stops the action', async () => {
 	assert.match(result.block[0] ?? '', /boom \(the action is stopped/);
 });
 
-test("background context comes last, into the room the others leave of the harness's cap, and not with a blocked event", async () => {
+test("background context comes last, into the room the others leave of the harness's cap, and not with a blocked or stopped event", async () => {
 	const prompt: CoreEvent = { harness: 'fake', cwd: '/repo', name: 'prompt.submit', prompt: 'hi' };
 	const rooms: number[] = [];
 	const given: string[] = [];
@@ -86,9 +87,10 @@ test("background context comes last, into the room the others leave of the harne
 	for (const run of result.given) run();
 	assert.deepEqual(given, ['plans', 'memory']);
 
-	const hold = { name: 'docs', handlers: { 'prompt.submit': () => ({ block: 'held' }) } };
-	const held = await dispatch(prompt, registry(late('plans', 'first'), hold), context);
-	assert.deepEqual([held.context, held.given, rooms.length], [[], [], 2], 'not asked for');
+	for (const ends of [{ block: 'held' }, { stop: 'late' }]) {
+		const ended = await dispatch(prompt, registry(late('plans', 'first'), { name: 'docs', handlers: { 'prompt.submit': () => ends } }), context);
+		assert.deepEqual([ended.context, ended.given, rooms.length], [[], [], 2], 'not asked for');
+	}
 
 	const failing = { name: 'plans', handlers: { 'prompt.submit': () => ({ background: () => { throw new Error('boom'); } }) } };
 	const failed = await dispatch(prompt, registry(failing, full), { ...context, contextCap: undefined });

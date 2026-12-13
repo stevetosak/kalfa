@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { Capability } from '../../core/capabilities.ts';
 import { KalfaError } from '../../core/errors.ts';
-import { contextText, type CoreEvent, type CoreEventName, type DispatchResult } from '../../core/events.ts';
+import { contextText, type CoreEvent, type CoreEventName, type DispatchResult, STOPPING_EVENTS } from '../../core/events.ts';
 import type { Adapter, HookOutput, SessionStart } from '../adapter.ts';
 import { CLAUDE_HOOKS } from './hooks.ts';
 import { claudeProject } from './project.ts';
@@ -104,7 +104,7 @@ function render(event: CoreEvent, result: DispatchResult): HookOutput {
 		};
 		if (Object.keys(specific).length) output.hookSpecificOutput = { hookEventName, ...specific };
 	}
-	if (event.name === 'tool.after' && result.stop.length) Object.assign(output, { continue: false, stopReason: result.stop.join('\n\n') });
+	if (STOPPING_EVENTS.has(event.name) && result.stop.length) Object.assign(output, { continue: false, stopReason: result.stop.join('\n\n') });
 	return { stdout: Object.keys(output).length ? JSON.stringify(output) : undefined, exitCode: 0 };
 }
 

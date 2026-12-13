@@ -179,7 +179,7 @@ const RELEASE = /\brequest\s+release\b/;
 
 export const requestsModule = {
 	name: 'requests',
-	// A prompt that brings a result starts Node also when the result is gone, to be blocked then. Any other prompt
+	// A prompt that brings a result starts Node also when the result is gone, to be stopped then. Any other prompt
 	// does while a result waits for the session, which the shim sees by itself (src/core/waiting-results.ts).
 	filters: { 'command.before': 'request[[:space:]]+release', 'prompt.submit': RESULT_PROMPT_FILTER },
 	failClosed: ['command.before'],

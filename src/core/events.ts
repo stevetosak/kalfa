@@ -56,7 +56,11 @@ export interface HandlerResult {
 	block?: string;
 	/** With `block` on `prompt.submit`: the prompt is answered by the hook and is not kept in the session. */
 	quiet?: boolean;
-	/** Ends the agent's turn, with the reason the Operator reads. Honoured on `tool.after`. */
+	/**
+	 * Ends the agent's turn, with the reason the Operator reads. Honoured on `tool.after`, and on `prompt.submit`, where
+	 * no turn starts and the prompt stays in the session with the reason. A `block` there gives the text back as
+	 * unsent in some harnesses (Claude Code), which holds the prompts the session host has waiting.
+	 */
 	stop?: string;
 	/** Text for the Operator only. */
 	notice?: string;
@@ -64,7 +68,7 @@ export interface HandlerResult {
 	wake?: { event: CoreEventName; data?: Readonly<Record<string, string>> };
 	/**
 	 * Context that can come with a later event as well. The Dispatcher asks for it after every handler has run,
-	 * and not when one of them blocks the event; `room` is what the others leave of the harness's cap, in characters.
+	 * and not when one of them blocks or stops the event; `room` is what the others leave of the harness's cap, in characters.
 	 */
 	background?: (room: number) => Background | undefined;
 }
@@ -93,4 +97,4 @@ export interface DispatchResult {
 export const contextText = (context: readonly string[]): string => context.join('\n\n');
 
 export const BLOCKING_EVENTS: ReadonlySet<CoreEventName> = new Set(['prompt.submit', 'command.before']);
-export const STOPPING_EVENTS: ReadonlySet<CoreEventName> = new Set(['tool.after']);
+export const STOPPING_EVENTS: ReadonlySet<CoreEventName> = new Set(['tool.after', 'prompt.submit']);

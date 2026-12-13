@@ -35,7 +35,7 @@ async function promptIn(cwd: string, env: NodeJS.ProcessEnv, host: AgentHost | u
 	const event = { harness: 'fake', cwd, name: 'prompt.submit', prompt, sessionId: session, subagent } as CoreEvent;
 	const result = await dispatch(event, modules, { ...handlerContext(cwd, env), contextCap: cap });
 	if (delivered) for (const given of result.given) given();
-	return { context: result.context.join('\n\n'), notice: result.notice.join('\n'), block: result.block };
+	return { context: result.context.join('\n\n'), notice: result.notice.join('\n'), block: result.block, stop: result.stop };
 }
 
 const startIn = async (cwd: string, env: NodeJS.ProcessEnv, host: AgentHost, source = 'startup') =>
@@ -50,7 +50,7 @@ const leave = (env: NodeJS.ProcessEnv, id: string, text: string, at?: number) =>
 /** The prompts typed into the live session `id`, in order. */
 const typedInto = (calls: readonly string[][], id: string) => calls.filter((c) => c[0] === 'prompt' && c[1] === id).map((c) => c[2]!);
 
-const NOTHING = { context: '', notice: '', block: [] };
+const NOTHING = { context: '', notice: '', block: [], stop: [] };
 
 test("a worker's result is typed into the free session that started it, after it is kept, and that prompt brings it once", async () => {
 	for (const [doneWhen, verdict] of [['holds — merged as abc123', 'holds'], ['not met — the tests fail', 'not met']] as const) {
@@ -112,8 +112,8 @@ test("an Operator's prompt that comes before the queued one brings the result as
 	);
 	assert.equal(first.notice, 'kalfa: requests: 1 result given with this prompt');
 	assert.match(RESULTS_LEAD, /Act on the prompt first\. Then check the proof of each with read-only commands .* and tell the Operator/);
-	const late = { context: '', notice: '', block: ['kalfa: Task feat-own closed: a prompt before this one brought the result already, so this one starts no second turn.'] };
-	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host, { prompt: typed }), late);
+	const late = { ...NOTHING, stop: ['kalfa: Task feat-own closed: a prompt before this one brought the result already, so this one starts no second turn.'] };
+	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host, { prompt: typed }), late, 'stopped, not blocked: a blocked text comes back into the input and holds the prompts that wait');
 	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host), NOTHING, 'the session goes on as usual');
 	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host, { prompt: 'kalfa worker result: Task x closed (Done when holds): y.' }), NOTHING, 'one that names no result, as an orchestrator gets it and an older kalfa typed it, is never late');
 });
@@ -123,7 +123,7 @@ test('a late prompt leaves the other results, and a held one leaves its own', as
 	const { host } = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }]);
 	const main = mainOf(base, 'i1');
 	const id = leave(base, 'i1', 'Task feat-own closed');
-	assert.equal((await promptIn(infra, main, host, { prompt: promptOfResult('worker', 'deadbeef', 'Task feat-late closed, and so on') })).block.length, 1);
+	assert.equal((await promptIn(infra, main, host, { prompt: promptOfResult('worker', 'deadbeef', 'Task feat-late closed, and so on') })).stop.length, 1);
 	const typed = promptOfResult('worker', id, 'Task feat-own closed, and so on');
 	assert.deepEqual((await promptIn(infra, main, host, { prompt: typed, core: { block: 'held' } })).block, ['held']);
 	assert.deepEqual(waitingResults(base).map((r) => r.id), [id]);
@@ -203,13 +203,13 @@ test('two workers that close at the same moment leave two results, and the first
 	await Promise.all(closes.map((close) => close()));
 	// The first of the two queued prompts brings the other result too, so the second one starts no turn.
 	const [one, two] = typedInto(setup.calls, 'i1').sort();
-	const { context, block } = await promptIn(setup.infra, setup.main, setup.host, { prompt: one });
+	const { context, stop } = await promptIn(setup.infra, setup.main, setup.host, { prompt: one });
 	const [its, other] = one!.includes('feat-one') ? ['feat-one', 'feat-two'] : ['feat-two', 'feat-one'];
-	assert.deepEqual(block, []);
+	assert.deepEqual(stop, []);
 	assert.match(context, new RegExp(`^- Task ${other} closed`, 'm'));
 	assert.doesNotMatch(context, new RegExp(`Task ${its} `), 'the prompt itself says it');
 	assert.deepEqual(waitingResults(setup.base), []);
-	assert.match((await promptIn(setup.infra, setup.main, setup.host, { prompt: two })).block.join(), new RegExp(`^kalfa: Task ${other} closed: a prompt before this one brought the result already`));
+	assert.match((await promptIn(setup.infra, setup.main, setup.host, { prompt: two })).stop.join(), new RegExp(`^kalfa: Task ${other} closed: a prompt before this one brought the result already`));
 
 	for (const close of closes) await close();
 	const both = await promptIn(setup.infra, setup.main, setup.host);

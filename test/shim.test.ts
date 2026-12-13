@@ -156,7 +156,7 @@ test('a prompt starts Node while a result waits for its booster session, or for 
 	assert.equal(shimRuns(root, 'prompt.submit', session('a/b c')), true, 'the same change as hostTag');
 });
 
-test('a prompt that names a result starts Node also when the result is gone, so the late one can be blocked; no other prompt does', () => {
+test('a prompt that names a result starts Node also when the result is gone, so the late one can be stopped; no other prompt does', () => {
 	const dirs = machineSettings();
 	writeMachineEventTable(dirs, [requestsModule]);
 	const root = tempRepo();

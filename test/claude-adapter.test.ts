@@ -112,6 +112,10 @@ test('a stop after a tool ends the turn, with the reasons for the Operator', () 
 	});
 });
 
+test('a stop on a prompt starts no turn, with no block decision, which would put the text back into the input', () => {
+	assert.deepEqual(json(expected['prompt.submit']!, { stop: ['too late'] }), { continue: false, stopReason: 'too late' });
+});
+
 test('the compact focus goes out as plain text, cut to what Claude Code reads; a notice goes to stderr', () => {
 	const event = expected['compact.before']!;
 	assert.deepEqual(claudeAdapter.render(event, result({ context: ['keep A', 'keep B'], notice: ['n'] })), { stdout: 'keep A\n\nkeep B', stderr: 'n', exitCode: 0 });
