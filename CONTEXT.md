@@ -210,8 +210,32 @@ The private layer of one repository: its decisions, environment facts and rules.
 _Avoid_: local memory, repo notes
 
 **Memory home**:
-The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository.
+The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository. ADR 0004 (proposed) gives a machine that syncs two of them, a Shared home and a Local home.
 _Avoid_: memory store, memory dir
+
+**Shared home**:
+The Memory home that the Operator's machines have in common (ADR 0004, proposed): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. It syncs through a private remote.
+_Avoid_: remote memory, synced memory, cloud memory
+
+**Local home**:
+The Memory home whose content never leaves its machine (ADR 0004, proposed): every layer that is not in the Shared home, with a Personal layer and an Agent registry of its own.
+_Avoid_: private home, offline memory
+
+**Shared project**:
+A project that the Operator's sync list matches (ADR 0004, proposed); its Project layer is in the Shared home.
+_Avoid_: synced project, listed project, remote project
+
+**Local project**:
+A project that the sync list does not match (ADR 0004, proposed); its Project layer is in the Local home of each machine that works on it. A session outside any repository counts as one.
+_Avoid_: private project, unlisted project, excluded project
+
+**Machine in use**:
+The machine where the Operator typed last (ADR 0004, proposed); a prompt the session host types for kalfa does not count. Only there does the session host start request sessions. It is a mark and not a lock: work on every other machine goes on.
+_Avoid_: active machine, primary machine, owner, lock
+
+**Code bundle**:
+The unfinished code of one checkout of a Shared project (ADR 0004, proposed), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work.
+_Avoid_: snapshot (a Checkpoint is not code), WIP branch, stash
 
 **Memory record**:
 One piece of Long-term memory in one file, of one type: a fact (how something is), a decision (what was chosen and why), an open item (left open on purpose) or a Hub. It links to related records, has a status and the date it was last confirmed; a newer record can supersede it, and a closed one stays searchable. Its layer is its scope.
