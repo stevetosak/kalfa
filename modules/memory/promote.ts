@@ -12,7 +12,7 @@ import { isCopied, type Layer, type LayerChoice, layerTitle, personalLayer, read
 import { commonPersonalLayer, placeOfProject, type TwoHomes, twoHomes, withHomesLock } from '../../src/core/memory/homes.ts';
 import { type MemoryRecord, RULE_IS_NOT_MEMORY, renderMemoryRecord } from '../../src/core/memory/record.ts';
 import { rootRecord } from '../../src/core/memory/root-hub.ts';
-import { moveRecord, promotedPath, refuseBlockedHomes } from '../../src/core/memory/share.ts';
+import { isPersonalLeftBehind, moveRecord, PERSONAL_LEFT_BEHIND, promotedPath, refuseBlockedHomes } from '../../src/core/memory/share.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { settingsPath } from '../../src/core/settings.ts';
 import { LinkGraph, type LinkNode, linkText, linkToPersonal, parseLinks } from './links.ts';
@@ -42,6 +42,8 @@ function homesHere(io: Io): TwoHomes {
 	if (placeOfProject(io.env, loadProject(io.cwd)).kind === 'shared') {
 		throw new KalfaError('this is a Shared project, and a session here reads nothing of the Local home (ADR 0004): run this in the Local project that has the record, or outside every repository for one of the local Personal layer');
 	}
+	// Its first record would look like the whole layer, which is still in the Local home.
+	if (isPersonalLeftBehind(io.env)) throw new KalfaError(`${PERSONAL_LEFT_BEHIND}; that layer goes there first, as a whole`);
 	return homes;
 }
 

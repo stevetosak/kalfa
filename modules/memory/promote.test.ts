@@ -2,7 +2,7 @@
 // Shared one: what it shows, what it moves, and each case it refuses. That no
 // other command has such a way is test/homes-boundary.test.ts.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { commitHome, personalLayer, projectLayerOfKey, recordPath } from '../../src/core/memory/home.ts';
@@ -150,6 +150,14 @@ test('refused on a machine without a sync list, which has one Personal layer', a
 	const before = stateOf(home);
 	for (const yes of [[], ['--yes']]) assert.match((await one.kalfa(one.local, ['memory', 'promote', 'mine', ...yes])).err, /this machine has no sync list, so it has one Personal layer and nothing to promote to/);
 	assert.equal(stateOf(home), before);
+});
+
+test('refused while the Shared home has no Personal layer: the first record would look like the whole layer, which is still in the Local home', async () => {
+	const world = await filled();
+	commitHome(world.sharedHome, { remove: readdirSync(personalLayer(world.sharedHome).dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)) }, 'as before the import');
+	rmSync(personalLayer(world.sharedHome).dir, { recursive: true });
+	await refuses(world, world.local, [FACT.project], /the Shared home has no Personal layer yet, .*; that layer goes there first, as a whole/);
+	assert.ok(!existsSync(personalLayer(world.sharedHome).dir));
 });
 
 test('refused in a Shared project, which reads nothing of the Local home: a local id and one that does not exist get the same answer', async () => {
