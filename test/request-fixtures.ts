@@ -10,6 +10,7 @@ import { adapters } from '../src/adapters/index.ts';
 import type { Command } from '../src/cli/command.ts';
 import type { AgentHost, HostAgentSession, HostOf } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
+import type { HostSession } from '../src/core/host-session.ts';
 import { KalfaError } from '../src/core/errors.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import type { HandlerContext } from '../src/core/modules.ts';
@@ -27,9 +28,13 @@ function repoWithOrigin(name: string): string {
 	return repo;
 }
 
+/** The name of the tests' machine, and the name of a session of its booster. */
+export const HERE = 'one';
+export const named = (id: string, machine = HERE): HostSession => ({ host: 'booster', id, machine });
+
 /** A machine with the requests Module on and the registry; the repositories of three Agents, and a fourth Agent with none yet. */
 export function machine(modules = '[requests]') {
-	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: ${modules}\n` });
+	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmachine: ${HERE}\nmodules: ${modules}\n` });
 	const base: NodeJS.ProcessEnv = { HOME: home };
 	mkdirSync(memoryHome(base), { recursive: true });
 	writeFileSync(registryPath(memoryHome(base)), REGISTRY);

@@ -17,7 +17,7 @@ import { KalfaError } from '../errors.ts';
  * threads, deferred items. test/home-format.test.ts fails on a change without
  * it; a new kind of file in the home joins that test.
  */
-export const HOME_FORMAT = 1;
+export const HOME_FORMAT = 2;
 
 export const formatPath = (home: string): string => join(home, 'format.yaml');
 

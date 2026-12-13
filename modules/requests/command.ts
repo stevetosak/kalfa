@@ -163,7 +163,7 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.delivery());
 		const { thread: written, lines } = recordDeliveries(next, deliveries, verb === 'release', now());
 		for (const line of lines) io.out(line);
-		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host())]) io.out(line);
+		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host(), io.env)]) io.out(line);
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
 		return 0;
 	};

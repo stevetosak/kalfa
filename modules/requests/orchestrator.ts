@@ -14,15 +14,16 @@ import { startTask } from '../../src/cli/commands/task.ts';
 import { UnknownRole } from '../../src/core/agent-host.ts';
 import type { Agent } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type HostSession, sameSession } from '../../src/core/host-session.ts';
+import { type HostSession, sameSession, sessionHere } from '../../src/core/host-session.ts';
 import { readLine, writeLine } from '../../src/core/line-of-work.ts';
+import { projectKey } from '../../src/core/memory/home.ts';
 import { isOrchestrator, nameSession, orchestratorTask, type OrchestratorTask } from '../../src/core/own-task.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import { readRecord, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../src/core/task-record.ts';
 import { gitRun } from '../../src/core/worktree.ts';
-import { reportingCheckout, type StartDeps } from './worker.ts';
+import { refuseElsewhere, reportingCheckout, type StartDeps } from './worker.ts';
 
 /** The work given to an orchestrator. */
 export interface OrchestratorOrder {
@@ -60,9 +61,12 @@ const branchOfTask = (main: string, task: string, git = gitRun): string | undefi
 		.find((branch) => branch && taskIdOf(branch) === task);
 
 /** The open Task an earlier start of this orchestrator made, if any; a name that another Task has is refused. */
-function earlierTask(main: string, task: string, git: StartDeps['git']): TaskRecord | undefined {
+function earlierTask(main: string, task: string, { git, env }: StartDeps): TaskRecord | undefined {
 	const record = readRecord(main, task);
-	if (record?.header.parts && record.header.status === 'open') return record;
+	if (record?.header.parts && record.header.status === 'open') {
+		refuseElsewhere(record.header.session, `Task '${task}'`, env);
+		return record;
+	}
 	if (record) throw new KalfaError(`Task '${task}' exists (${record.header.status}${record.header.parts ? '' : ', and is no orchestrator\'s'}); give another --name`);
 	const branch = branchOfTask(main, task, git);
 	if (branch) throw new KalfaError(`--name ${task}: the branch ${branch} has the Task of that name, so its sessions would write in the orchestrator's; give another --name`);
@@ -75,9 +79,9 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 	const main = reportingCheckout(agent, 'orchestrator', deps);
 	const task = taskIdOf(order.name);
 	if (!task) throw new KalfaError(`--name '${order.name}' names no Task: give letters, digits or dashes`);
-	const earlier = earlierTask(main, task, deps.git);
+	const earlier = earlierTask(main, task, deps);
 	const running = host.sessions().find((s) => {
-		const line = s.role === 'orchestrator' ? readLine(env, { host: host.name, id: s.id }) : undefined;
+		const line = s.role === 'orchestrator' ? readLine(env, sessionHere(host.name, s.id, env)) : undefined;
 		return line?.task === task && samePath(mainCheckout(line.repo), main);
 	});
 	if (running) throw new KalfaError(`orchestrator session ${running.id} already works on Task ${task}; give another --name for other work`);
@@ -90,7 +94,7 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 		if (!(error instanceof UnknownRole)) throw new KalfaError(`${host.name} could not start the orchestrator session: ${(error as Error).message}. ${stays}`);
 		throw new KalfaError(`this ${host.name} cannot start an orchestrator session: it is older than that role (${error.message}). ${stays} once a newer ${host.name} runs. Until then this session starts the parts itself, with kalfa worker and kalfa request new`);
 	}
-	const held: HostSession = { host: host.name, id: session };
+	const held = sessionHere(host.name, session, env);
 	writeLine(env, held, { task, repo: main });
 	nameSession(main, task, held);
 	return { task, dir: main, session, note };
@@ -111,7 +115,10 @@ export function partsList(env: NodeJS.ProcessEnv): OrchestratorTask | undefined 
 	return own;
 }
 
-const isSamePart = (a: WorkPart, b: WorkPart): boolean => ('task' in a ? 'task' in b && a.task === b.task && a.repo === b.repo : 'thread' in b && a.thread === b.thread);
+/** The project a part that is a Task names, if any; a part from before 2026-12-13 names the folder. */
+const projectOf = ({ project, repo }: Extract<WorkPart, { task: string }>): string | undefined => project ?? (repo && projectKey(repo));
+
+const isSamePart = (a: WorkPart, b: WorkPart): boolean => ('task' in a ? 'task' in b && a.task === b.task && projectOf(a) === projectOf(b) : 'thread' in b && a.thread === b.thread);
 
 /** Adds `part` to the list, once; returns the line that says so. The record is read again, since the start of the part took time. */
 export function listPart({ record: { id }, repo }: OrchestratorTask, part: WorkPart): string {
@@ -122,5 +129,5 @@ export function listPart({ record: { id }, repo }: OrchestratorTask, part: WorkP
 	return `Task ${id} lists it as a part.`;
 }
 
-/** The part a worker's Task is, in the main checkout `main` of its repository. */
-export const taskPart = (own: OrchestratorTask, task: string, main: string): WorkPart => (samePath(main, own.repo) ? { task } : { task, repo: main });
+/** The part a worker's Task is, in the main checkout `main` of its repository; it names the project where that is not the checkout of the orchestrator's own record. */
+export const taskPart = (own: OrchestratorTask, task: string, main: string): WorkPart => (samePath(main, own.repo) ? { task } : { task, project: projectKey(main) });

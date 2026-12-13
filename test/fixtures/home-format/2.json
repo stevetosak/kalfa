@@ -1,0 +1,575 @@
+{
+	"fields": {
+		"Memory record": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"type": {
+					"type": "string",
+					"enum": [
+						"fact",
+						"decision",
+						"open",
+						"hub",
+						"rule"
+					]
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"proposed",
+						"active",
+						"superseded",
+						"closed"
+					]
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"created": {
+					"type": "string",
+					"format": "date"
+				},
+				"confirmed": {
+					"type": "string",
+					"format": "date"
+				},
+				"superseded-by": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"source": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": [
+				"schema",
+				"type",
+				"status",
+				"summary",
+				"created",
+				"confirmed"
+			],
+			"additionalProperties": false
+		},
+		"Task Record": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"goal": {
+					"type": "string",
+					"minLength": 1
+				},
+				"branch": {
+					"type": "string"
+				},
+				"plan": {
+					"type": "string"
+				},
+				"done-when": {
+					"type": "string",
+					"minLength": 1
+				},
+				"thread": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"starter": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"session": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"parts": {
+					"type": "array",
+					"items": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"task": {
+										"type": "string",
+										"minLength": 1
+									},
+									"project": {
+										"type": "string"
+									},
+									"repo": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": [
+									"task"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"thread": {
+										"type": "string",
+										"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+									}
+								},
+								"required": [
+									"thread"
+								],
+								"additionalProperties": false
+							}
+						]
+					}
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"closed"
+					]
+				},
+				"started": {
+					"type": "string",
+					"format": "date"
+				},
+				"started-at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"closed": {
+					"type": "string",
+					"format": "date"
+				},
+				"closed-at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"reconciled": {
+					"type": "string",
+					"format": "date"
+				}
+			},
+			"required": [
+				"schema",
+				"goal",
+				"status",
+				"started"
+			],
+			"additionalProperties": false
+		},
+		"agents.yaml": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"agents": {
+					"default": {},
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"store": {
+								"type": "string"
+							},
+							"systems": {
+								"default": [],
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1
+								}
+							}
+						},
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema"
+			],
+			"additionalProperties": false
+		},
+		"request thread": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"from": {
+					"type": "object",
+					"properties": {
+						"agent": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9-]*$"
+						},
+						"session": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						}
+					},
+					"required": [
+						"agent"
+					],
+					"additionalProperties": false
+				},
+				"to": {
+					"type": "string",
+					"pattern": "^[a-z][a-z0-9-]*$"
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"taken",
+						"question",
+						"answered",
+						"done",
+						"dropped"
+					]
+				},
+				"hops": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 9007199254740991
+				},
+				"parent": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"taker": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"sessions": {
+					"type": "object",
+					"properties": {
+						"asker": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						},
+						"receiver": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
+				},
+				"waits": {
+					"type": "string",
+					"const": "operator"
+				},
+				"created": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"nudged": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"messages": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"verb": {
+								"type": "string",
+								"enum": [
+									"request",
+									"take",
+									"ask",
+									"reply",
+									"note",
+									"answer",
+									"done",
+									"drop",
+									"release"
+								]
+							},
+							"by": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]*$"
+									},
+									{
+										"type": "string",
+										"const": "operator"
+									}
+								]
+							},
+							"at": {
+								"type": "string",
+								"format": "date-time"
+							},
+							"text": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"required": [
+							"verb",
+							"by",
+							"at"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema",
+				"summary",
+				"from",
+				"to",
+				"status",
+				"hops",
+				"created",
+				"messages"
+			],
+			"additionalProperties": false
+		},
+		"deferred item": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"taken",
+						"dropped"
+					]
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"created": {
+					"type": "string",
+					"format": "date"
+				},
+				"condition": {
+					"type": "string",
+					"minLength": 1
+				},
+				"closed": {
+					"type": "string",
+					"format": "date"
+				}
+			},
+			"required": [
+				"schema",
+				"status",
+				"summary",
+				"created"
+			],
+			"additionalProperties": false
+		},
+		"Task Record parts": [
+			"Done",
+			"Found",
+			"Decisions",
+			"Remember",
+			"Next",
+			"Done when"
+		],
+		"rule": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"paths": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				}
+			},
+			"additionalProperties": false
+		},
+		"skill rule": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1
+				},
+				"description": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": [
+				"name",
+				"description"
+			],
+			"additionalProperties": {}
+		}
+	},
+	"files": {
+		"agents.yaml": "schema: 1\nagents:\n  work:\n    store: example.org/team/app\n    systems:\n      - cluster\n",
+		"projects/example.org/team/app/old-fact.md": "---\nschema: 1\ntype: fact\nstatus: superseded\nsummary: An old fact.\ncreated: 2026-12-13\nconfirmed: 2026-12-13\nsuperseded-by: new-fact\nsource: Task feat-x\n---\n\nMore on it.\n",
+		"projects/example.org/team/app/tasks/feat-x.md": "---\nschema: 1\ngoal: A goal.\nbranch: feat/x\nplan: docs/plan.md\ndone-when: it works\nthread: a-request\nstarter: &a1\n  host: booster\n  id: s1\n  machine: one\nsession: *a1\nparts:\n  - task: feat-y\n    repo: /repo\n  - task: feat-z\n    project: example.org/team/lib\n  - thread: a-request\nstatus: closed\nstarted: 2026-12-13\nstarted-at: 2026-12-13T10:00:00.000Z\nclosed: 2026-12-13\nclosed-at: 2026-12-13T10:00:00.000Z\nreconciled: 2026-12-13\n---\n\n## Section: One\n\n*Closed 2026-12-13T10:00:00.000Z on one at 0123456789abcdef0123456789abcdef01234567, 2 commits not pushed*\n\n**Done:** The Done part.\n\n**Found:** The Found part.\n\n**Decisions:** The Decisions part.\n\n**Remember:** The Remember part.\n\n**Next:** The Next part.\n\n**docs.pages:** A part of a Module.\n\n## Close\n\n**Done when:** holds — it ran.\n",
+		"projects/example.org/team/app/deferred/later.md": "---\nschema: 1\nstatus: taken\nsummary: Later.\ncreated: 2026-12-13\ncondition: when it is needed\nclosed: 2026-12-13\n---\n\nWhy it waits.\n",
+		"requests/a-request.yaml": "schema: 1\nsummary: A request.\nfrom:\n  agent: work\n  session:\n    host: booster\n    id: s1\n    machine: one\nto: infra\nstatus: taken\nhops: 4\nparent: the-first\ntaker:\n  host: booster\n  id: s1\n  machine: one\nsessions:\n  asker:\n    host: booster\n    id: s1\n    machine: one\n  receiver:\n    host: booster\n    id: s1\n    machine: one\nwaits: operator\ncreated: 2026-12-13T10:00:00.000Z\nnudged: 2026-12-13T10:00:00.000Z\nmessages:\n  - verb: request\n    by: work\n    at: 2026-12-13T10:00:00.000Z\n    text: Please.\n",
+		"projects/example.org/team/app/rules/always.md": "A rule.\nIts reason.\n",
+		"projects/example.org/team/app/rules/by-path.md": "---\npaths:\n  - src/**\n---\n\nA rule for some files.\n",
+		"projects/example.org/team/app/skills/a-skill/SKILL.md": "---\nname: a-skill\ndescription: Use when it fits.\n---\n\nThe procedure.\n",
+		"format.yaml": "# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: 2\n"
+	}
+}

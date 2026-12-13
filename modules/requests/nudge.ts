@@ -9,14 +9,16 @@
 // goes on with its side, and only the end of the thread comes to it, as a prompt
 // of its own once it is free (since 2026-12-13, results.ts). So a request never
 // lands in a session that works on other work, the Agent's main session
-// included. A nudge that reaches no one loses nothing: the session start of the
+// included. A side that a session on another machine holds stays with it (ADR
+// 0004): nothing starts for it here, and the thread, which travels, tells it
+// what happened. A nudge that reaches no one loses nothing: the session start of the
 // Agent lists its threads, and `kalfa request nudge` sends again to a receiver
 // that has not taken its thread. When the thread is done or dropped, its request
 // sessions close once their turn has ended.
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import type { HostName } from '../../src/core/host-session.ts';
+import { type HostSession, isElsewhere, sessionHere, sessionWords } from '../../src/core/host-session.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { isActor, leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
@@ -99,10 +101,13 @@ export interface DeliveryDeps {
 	env: NodeJS.ProcessEnv;
 }
 
-type Reached = { agent: string; side: NudgeSide; how: 'session'; id: string } | { agent: string; side: NudgeSide; how: 'started'; host: HostName; id: string };
+type Reached = { agent: string; side: NudgeSide; how: 'session'; id: string } | { agent: string; side: NudgeSide; how: 'started'; session: HostSession };
 export type Delivery = Reached | { agent: string; side: NudgeSide; how: 'none'; why: string };
 
 const LISTED = 'its session start lists the thread';
+
+/** Why nothing is started or typed here for a side that the session `ref`, of another machine, holds. */
+const heldThere = (ref: SessionRef): string => `${sessionWords(ref)} holds its side of the thread, which goes on there`;
 
 /** Types the nudge into a live session on the thread that the Operator does not talk to, or starts a request session for it in the Agent's store. */
 export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Delivery {
@@ -110,18 +115,20 @@ export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Deli
 	const none = (why: string): Delivery => ({ agent: name, side, how: 'none', why });
 	if (!host) return none(`no session host with Agents (booster) on this machine; ${LISTED}`);
 	const live = host.sessions();
-	const own = nudge.sessions.map((ref) => liveSession(live, host, ref)).find((session) => session && takesPrompts(session, env));
+	const own = nudge.sessions.map((ref) => liveSession(live, host, ref, env)).find((session) => session && takesPrompts(session, env));
 	if (own) {
 		host.prompt(own.id, text);
 		return { agent: name, side, how: 'session', id: own.id };
 	}
+	const away = nudge.sessions.find((ref) => isElsewhere(ref, env));
+	if (away) return none(heldThere(away));
 	if (!nudge.start) return none('no session that takes a nudge is on the thread, so none has work to stop');
 	const agent = agentNamed(agents, name, nudge.home);
 	if (!agent) return none(`no Agent ${name} in the registry`);
 	if (!agent.store) return none(`Agent ${name} has no store to start a request session in; ${LISTED}`);
 	const dir = host.folderOf(agent.store);
 	if (!dir) return none(`its store ${agent.store} is not in ${host.name}'s Project list; ${LISTED}`);
-	return { agent: name, side, how: 'started', host: host.name, id: host.start(dir, name, 'request', text) };
+	return { agent: name, side, how: 'started', session: sessionHere(host.name, host.start(dir, name, 'request', text), env) };
 }
 
 /** Delivers each nudge; a host that fails is a Delivery with its reason, never a failed command, since the thread is already written. */
@@ -140,7 +147,7 @@ function deliveryLine(d: Delivery): string {
 		case 'session':
 			return `nudged Agent ${d.agent} in session ${d.id}, the one on the thread`;
 		case 'started':
-			return `started request session ${d.id} of Agent ${d.agent} for the thread, with the nudge`;
+			return `started request session ${d.session.id} of Agent ${d.agent} for the thread, with the nudge`;
 		case 'none':
 			return `no nudge to Agent ${d.agent}: ${d.why}`;
 	}
@@ -168,7 +175,7 @@ export function recordDeliveries(thread: Thread, deliveries: readonly Delivery[]
 		const written = withHomeLock(thread.home, () => {
 			const current = readThread([thread.home], thread.id);
 			const sessions = { ...current.sessions };
-			for (const d of started) sessions[d.side] = { host: d.host, id: d.id };
+			for (const d of started) sessions[d.side] = d.session;
 			const next: Thread = { ...current, ...(started.length ? { sessions } : {}), ...(reached ? { nudged: at } : {}) };
 			writeThread(next, `request nudged ${thread.id} (${agents.join(', ')})`);
 			return next;
@@ -202,17 +209,18 @@ function endOf(thread: Thread, side: NudgeSide): { text: string; line: string; t
 	};
 }
 
-/** For whom the end of a thread is left on one side; none where a nudge reaches that side, or where its session ended the thread itself. */
+/** Where the end of a thread is for one side, in words; none where a nudge reaches that side, or where its session ended the thread itself. */
 function leaveEnd(thread: Thread, side: NudgeSide, actor: SessionRef | undefined, { host, env }: DeliveryDeps): string | undefined {
 	const [asked, agent] = side === 'asker' ? [thread.from.session, thread.from.agent] : [thread.taker, thread.to];
 	// Asked and ended outside the session host: whoever ends it there knows it.
 	if (!asked && !actor) return undefined;
-	const receiver = receiverOf(asked, agent, host);
+	if (asked && isElsewhere(asked, env)) return `the thread tells ${sessionWords(asked)} that it ended; nothing is sent there from this machine`;
+	const receiver = receiverOf(asked, agent, host, env);
 	const { session } = receiver;
 	// Only the session that took the thread has work to stop; its Agent's main session has none.
 	if (side === 'receiver' && (!session || session.id !== asked?.id)) return undefined;
-	if (isActor(receiver, actor, host) || (session && takesPrompts(session, env))) return undefined;
-	return leaveFor({ kind: 'request', asked, agent, ...endOf(thread, side) }, receiver, host, env);
+	if (isActor(receiver, actor, host, env) || (session && takesPrompts(session, env))) return undefined;
+	return `the end of '${thread.id}' waits for ${leaveFor({ kind: 'request', asked, agent, ...endOf(thread, side) }, receiver, host, env)}`;
 }
 
 /**
@@ -226,7 +234,7 @@ export function leaveEnds(thread: Thread, actor: SessionRef | undefined, deps: D
 	if (!deps.host) return [];
 	const sides: NudgeSide[] = thread.status === 'dropped' ? ['asker', 'receiver'] : ['asker'];
 	try {
-		return sides.flatMap((side) => leaveEnd(thread, side, actor, deps) ?? []).map((whom) => `the end of '${thread.id}' waits for ${whom}`);
+		return sides.flatMap((side) => leaveEnd(thread, side, actor, deps) ?? []);
 	} catch (error) {
 		return [`the end of '${thread.id}' reached no session (${(error as Error).message}); the thread holds it`];
 	}
@@ -235,11 +243,11 @@ export function leaveEnds(thread: Thread, actor: SessionRef | undefined, deps: D
 /**
  * Closes the request sessions kalfa started for a thread that ended (done or
  * dropped), each once its turn has ended, so the session that ends the thread
- * may be one of them. A session the host lists with another role is never
+ * may be one of them. One on another machine stays open. A session the host lists with another role is never
  * closed: the asking session and the main session go on.
  */
-export function closeSessions(thread: Thread, host: AgentHost | undefined): string[] {
-	const refs = [thread.sessions?.asker, thread.sessions?.receiver].filter((ref): ref is SessionRef => ref?.host === host?.name);
+export function closeSessions(thread: Thread, host: AgentHost | undefined, env: NodeJS.ProcessEnv): string[] {
+	const refs = [thread.sessions?.asker, thread.sessions?.receiver].filter((ref): ref is SessionRef => ref?.host === host?.name && !isElsewhere(ref, env));
 	if (!host || !refs.length) return [];
 	try {
 		const live = host.sessions();

@@ -11,7 +11,7 @@ import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { leaveResult, promptOfResult, resultsDir, waitingResults } from '../../src/core/waiting-results.ts';
 import { registry } from '../../test/fakes.ts';
 import { gitRepo } from '../../test/helpers.ts';
-import { end, fakeHost, handlerContext, inSession, machine, orchestrator, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
+import { end, fakeHost, handlerContext, inSession, machine, named, orchestrator, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { giveResults, leaveFor, promptHandler, RESULTS_LEAD } from './results.ts';
 import { readThread } from './threads.ts';
@@ -45,7 +45,7 @@ const startIn = async (cwd: string, env: NodeJS.ProcessEnv, host: AgentHost, sou
 const mainOf = (base: NodeJS.ProcessEnv, id: string): NodeJS.ProcessEnv => ({ ...inSession(base, id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' });
 
 /** Leaves a result for session `id` of Agent infra. */
-const leave = (env: NodeJS.ProcessEnv, id: string, text: string, at?: number) => leaveResult(env, { agent: 'infra', session: { host: 'booster', id }, text }, at);
+const leave = (env: NodeJS.ProcessEnv, id: string, text: string, at?: number) => leaveResult(env, { agent: 'infra', session: named(id), text }, at);
 
 /** The prompts typed into the live session `id`, in order. */
 const typedInto = (calls: readonly string[][], id: string) => calls.filter((c) => c[0] === 'prompt' && c[1] === id).map((c) => c[2]!);
