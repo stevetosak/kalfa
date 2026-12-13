@@ -107,9 +107,9 @@ fast-forward. In the spike a conflict handled this way left the live files
 untouched and kalfa went on reading and writing. `git merge-tree --write-tree`
 was rejected because it needs git 2.38, and Ubuntu 22.04 has 2.34. One machine
 runs many sessions side by side, since each worker, request and orchestrator has
-its own, and the home has no lock today. A lock shared by the writes and the
-fast-forward covers them, and a sync that finds another one running leaves the
-work to it.
+its own. A lock shared by the writes and the fast-forward covers them, and a sync
+that finds another one running leaves the work to it. The lock is built ahead of
+the rest, because those sessions need it without any sync as well.
 
 **A conflict stops the sync, and the agent repairs it with the Operator.** What a
 plain `git merge` joins is joined. Anything else, a result that does not parse
@@ -192,9 +192,10 @@ settings waited on a signing key, and a fetch through an SSH agent fails when th
 agent is not there. On GitHub the key is a deploy key with write access, one per
 machine. It opens one repository only, and a lost machine is cut off by deleting
 its key. It usually has no passphrase, so whoever reads that machine's disk can
-read and write the Shared home until the key is deleted. kalfa refuses a remote
-that it cannot show to be private. The branch is `memory`, so the rule against a
-push to a protected branch holds for kalfa's own pushes too.
+read and write the Shared home until the key is deleted. This ADR stays proposed
+until a push with such a key has been tried. kalfa refuses a remote that it
+cannot show to be private. The branch is `memory`, so the rule against a push to
+a protected branch holds for kalfa's own pushes too.
 
 **Each machine has a ref of its own beside the branch.** It holds the state of
 the machine (when it synced, when the Operator typed there last, and which
@@ -277,72 +278,55 @@ of the repository here. A Task that was taken over closes on this machine, where
 its starter does not live, so its result goes to the Agent's main session here,
 as it does today when a starter has ended.
 
-## Open points
+**The sync is a Module that a machine turns on.** The Core must place every read
+and write in one of two homes, so the homes, the sync list, the lock, the format
+number and the names of machines in the records are its part, with or without a
+sync. The network part is the Module: the remote, the key, the merge, the
+machine's ref and the Code bundles. A machine that does not sync then runs no
+network code in its hooks, and the part can be tested and replaced as a whole,
+the reason ADR 0002 gave for the memory Module. The price is one new place in the
+Core: Modules run after the Core's own handlers, but the sync must come before
+the Core reads the rules. `kalfa sync init` turns the Module on and writes the
+sync list in one step. A sync in the Core, switched on by the sync list alone,
+would need neither the place nor a second switch. It was rejected (the Operator's
+choice, 2026-12-13) because every machine would carry the code and a fault in it
+would reach sessions that never sync.
 
-The Operator decides these. The second and the third are in booster, so their
-work is the Booster Agent's once they are decided.
+**booster's notes travel through the Shared home.** booster keeps the Operator's
+notes in one file of its state folder. It will write each note as a file of its
+own in the layer of its Project, at the place a kalfa command names, and kalfa
+carries it without reading it. So there is one remote, one key and one boundary:
+the notes of a Local project stay local by the same rule, and a note changed on
+both machines stops the sync like any other file. The price is that booster
+depends on kalfa for its notes. A sync of booster's own was rejected because the
+remote, the key, the conflicts and the boundary between projects would all be
+built a second time, and leaving the notes where they were written because an
+idea noted on one machine would be missing on the other.
 
-**Whether the sync is a Module that a machine turns on.** The Core must place
-every read and write in one of two homes, so the homes, the lock, the format
-number and the names of machines in the records are its part in any case. The
-question is where the network part goes: the remote, the key, the merge, the
-machine's ref and the Code bundles.
+booster's Project list does not travel, since the path of a checkout differs per
+machine and the Agent registry, which travels, already names every repository.
+booster shows the Agents whose repository is not in its list and offers to clone
+or add it. Until then a request to such an Agent waits, as it does today for a
+repository the list does not have. booster's saved sessions, recent files and
+waiting results belong to the machine and stay.
 
-- A Module, turned on in the machine settings as the Operator's own Modules are.
-  A machine that does not sync then has no network code in its hooks, and the
-  part can be tested and replaced as a whole, the reason ADR 0002 gave for the
-  memory Module. The price is one new place in the Core: Modules run after the
-  Core's own handlers, but the sync must come before the Core reads the rules.
-- The Core, switched on by the sync list. There is one switch instead of two and
-  no new place, but every machine carries the code, and a fault in it reaches
-  sessions that never sync.
+**booster gets its window on macOS, and the sync does not wait for it.** When
+this was decided, kalfa was tested on Linux only and booster ran only there.
+Without booster a machine has no main sessions, workers, orchestrators or
+nudges, so the way of working with Agents would end at a machine with macOS. The
+Operator wants booster there together with the sync, and kalfa has to run on
+macOS before it, because the sessions booster starts load kalfa's hooks and its
+views read kalfa's records. The price is a second platform to build and check
+for each change of both. The core alone with its page in the browser was
+rejected: the core needs the port all the same, the browser keeps some of the
+keys booster uses, and the page would have to be served safely outside its own
+window. No booster on macOS was rejected for the reason above.
 
-The recommendation is the Module. The new place is small, and kalfa already has
-the switch; `kalfa sync init` can turn it on and write the sync list in one step.
-
-**How booster's own data reaches the other machine.** booster keeps the
-Operator's notes in one file of its state folder and the Project list in one of
-its settings folder, with the path of each checkout. Its saved sessions, recent
-files and waiting results belong to the machine and stay.
-
-- Through the Shared home: booster writes each note as a file of its own in the
-  layer of its Project, and kalfa carries it without reading it. There is one
-  remote, one key and one boundary, and the notes of a Local project stay local
-  by the same rule. booster then depends on kalfa for its notes, and has to find
-  the home through a kalfa command.
-- A sync of booster's own. It stays independent of kalfa, but the remote, the
-  key, the conflicts and the boundary between projects are all built a second
-  time.
-- No sync. The notes stay where they were written, and the Project list is made
-  by hand on each machine. It costs nothing, but an idea noted on one machine is
-  missing on the other.
-
-The recommendation is the Shared home for the notes, and no sync for the Project
-list: its paths differ per machine, and the Agent registry, which travels,
-already names every repository. booster can show the Agents whose repository is
-not in its list and offer to clone or add it. Until then a request to such an
-Agent waits, as it does today for a repository the list does not have.
-
-**booster's window on macOS.** kalfa is tested on Linux only, and booster runs
-only there. Without booster a machine has no main sessions, workers, orchestrators or nudges: kalfa
-then says nothing of them and the session does the work itself, so Tasks and
-memory still go on there. booster does not compile for macOS (tried 2026-12-13):
-its status line command uses a Linux call. It also reads the programs of a shell
-from `/proc` and sends its notices over D-Bus. Wails, which draws its window,
-supports macOS.
-
-- The window on macOS. The whole workflow is then the same on both, at the price
-  of a second platform to build and check for each change of booster.
-- The core on macOS, with its page in the browser. The window needs no port, but
-  the core does, the browser keeps some of the keys booster uses, and the page
-  has to be served safely outside its own window.
-- No booster there. It costs nothing, but the way of working with Agents ends at
-  that machine, and while it is the one in use no request session starts anywhere.
-
-The recommendation is the window, and not as a condition of the sync: the sync
-goes live with no booster on macOS, since Tasks, memory and Code bundles do not
-need it, and the window follows. Until then the last price above is paid: a
-request sent on that machine waits until the Operator types on one with booster.
+Tasks, memory and Code bundles need no booster, so the sync can go live before
+the window is ready. kalfa then says nothing of workers there and the session
+does the work itself. While such a machine is the one in use no request session
+starts anywhere, and a request sent on it waits until the Operator types on one
+with booster.
 
 ## What this changes in ADR 0002, ADR 0003 and ADR 0005
 
@@ -351,11 +335,11 @@ its project is on the sync list. The Task Records and Checkpoints leave `.kalfa/
 for their layer in a home, and the archive is in the same layer. The Memory
 record, the Rule pack file, the Task Record, the request thread and the home get
 a format change (the machine, the format number). At session start the sync comes
-before the rules and the Root Hubs, and a new Core event at the end of each turn
-syncs again. The personal Instruction files are rewritten at session start, after
-the harness has read them, and a layer counts as current once they are; a rule
-that a sync brought would first hold in the next session, so the report of that
-session carries it.
+before the rules and the Root Hubs, the one place where a Module runs ahead of
+the Core, and a new Core event at the end of each turn syncs again. The personal
+Instruction files are rewritten at session start, after the harness has read
+them, and a layer counts as current once they are; a rule that a sync brought
+would first hold in the next session, so the report of that session carries it.
 
 Of ADR 0005, the registry and the threads are in the home of their projects, the
 name of a session holds its machine, request sessions start only on the machine

@@ -2,16 +2,17 @@
 title: "Memory on more than one machine: a Task stops on one machine and goes on on another"
 description: "The Personal layer, the listed Project layers with their Task Records, the Agent registry and the request threads sync through a private git remote, for one machine in use at a time; every other layer stays in a Local home that has no remote."
 type: plan
-status: proposed
+status: active
 topics: [agents, tooling]
 ---
 
 [ADR 0004](adr/0004-memory-on-more-than-one-machine.md) holds the design and its
-reasons; it is a draft. Memory, the open Task Records and the request threads
-exist on one machine only, so work that stops in the middle of a Task cannot go
-on on another machine. After this Plan both machines have the same memory, the
-same open Tasks and the same threads for the projects on the sync list, and
-nothing of any other project leaves the machine it is on.
+reasons; it stays proposed until Part 1 has tried a push with a deploy key.
+Memory, the open Task Records and the request threads exist on one machine only,
+so work that stops in the middle of a Task cannot go on on another machine. After
+this Plan both machines have the same memory, the same open Tasks and the same
+threads for the projects on the sync list, and nothing of any other project
+leaves the machine it is on.
 
 ## What I Understood
 
@@ -20,7 +21,9 @@ machine: work stops on one and goes on on the other with its context. So the ope
 Task Records matter more than the Long-term memory, and the code has to go with
 them, since a Task stopped in the middle has edits that were not committed. The
 Operator works on one machine at a time. What can still go on on the other one is
-a worker, an orchestrator or a request session.
+a worker, an orchestrator or a request session. The Operator also wants to use
+booster on macOS, together with the sync, so the Agents and their workers are
+there on both machines and not only the memory.
 
 **Why this way.** Git was chosen over an export command because a manual step
 gets forgotten, over a server because the Memory home already is a git
@@ -29,22 +32,25 @@ for and all work stops with it. Two homes were chosen over one with an ignore
 list because a push carries history, and the old history stays out of the remote
 for the same reason. A conflict stops the sync and is repaired by the agent with
 the Operator: with one machine in use it should be rare, and a resolver for each
-case would be work, and a risk, for something nobody has seen yet.
+case would be work, and a risk, for something nobody has seen yet. The network
+part is a Module, so a machine that does not sync runs none of it. booster's
+notes use the same remote and the same boundary between projects, because a sync
+of its own would build both a second time.
 
-The Plan waits for the Operator's go. Two other Plans change the same ground and
-come before Part 2 here. The [memory revision](plan-memory-revision.md) still has
-three project layers to move in its Part 5; the Personal, the kalfa and the
-infrastructure layers are done. [An Agent per
-repository](plan-agent-per-repository.md) still takes a layer out of
-`src/core/memory/session-layers.ts` in its Part 9, where Part 2 here places the
-homes.
+The Operator decided the open points of the ADR on 2026-12-13, and the Plan is
+active since then. Two other Plans change the same ground and come before Part 2
+here. The [memory revision](plan-memory-revision.md) still has three project
+layers to move in its Part 5; the Personal, the kalfa and the infrastructure
+layers are done. [An Agent per repository](plan-agent-per-repository.md) still
+takes a layer out of `src/core/memory/session-layers.ts` in its Part 9, where
+Part 2 here places the homes.
 
 ## 1. Settle the design
 
-**Done when:** the open points of ADR 0004 are decided with the Operator and the Booster Agent has the requests that follow from them, a write through a deploy key to a private test repository has worked, and ADR 0004 is accepted or rejected.
+**Done when:** the open points of ADR 0004 are decided with the Operator, the Booster Agent has the request for its window on macOS, a write through a deploy key to a private test repository has worked, and ADR 0004 is accepted or rejected.
 
-- [ ] Decide the open points of ADR 0004: the sync as a Module, booster's own data, booster's window on macOS.
-- [ ] After that: the requests to the Booster Agent for what the last two need. None is sent before.
+- [x] Decide the open points of ADR 0004. Decided on 2026-12-13: the sync is a Module, booster's notes travel through the Shared home and its Project list does not, and booster gets its window on macOS. Two rules were confirmed with them: a request between a Shared and a Local project is refused, and work that a session on the other machine holds starts nothing here until the Operator goes on with it.
+- [x] The request to the Booster Agent for its window on macOS. Sent on 2026-12-13, and the Booster Agent took it. The request for the notes is a step of Part 2, since booster needs the place to write them.
 - [x] ~~Read the second machine's layer counts.~~ Skipped: the design holds whatever its home contains, because that home becomes the Local home.
 - [ ] After the Operator's yes: a private test repository and a deploy key with write access, created by the Operator; push, fetch, a forced push of a machine's ref and a refused push to another repository; then delete both.
 - [ ] Measure a fetch and a push with that key, and set the session start's limit from it.
@@ -52,7 +58,7 @@ homes.
 
 ## 2. Two homes
 
-**Done when:** with a sync list, every read and write of a layer, a registry and a thread goes to the home ADR 0004 names, and without one nothing changes; a test for each command that writes proves that no write from a Local project changes the Shared home, and a test for each reader (session report, recall, search, Instruction files, board, the Agent registry, the threads) proves that a session in a Shared project gets nothing from the Local home; local checks pass.
+**Done when:** with a sync list, every read and write of a layer, a registry and a thread goes to the home ADR 0004 names, and without one nothing changes; a test for each command that writes proves that no write from a Local project changes the Shared home, and a test for each reader (session report, recall, search, Instruction files, board, the Agent registry, the threads) proves that a session in a Shared project gets nothing from the Local home; the Booster Agent has the request for its notes; local checks pass.
 
 - [ ] The sync list (patterns over project keys, with picomatch) and the machine name in the machine settings, checked by `kalfa doctor`; `kalfa sync add` for the current project, and the line at a Local project's session start.
 - [ ] The Core places a layer in its home; the callers of `memoryHome` ask for a layer's home instead.
@@ -61,12 +67,13 @@ homes.
 - [ ] A registry per home. A Local project's session reads both, a Shared project's only the shared one; `kalfa doctor` checks booster's Project list against both and names a Local project only in a Local project.
 - [ ] A thread lies in the home of both its Agents, and `kalfa request new` refuses one that would cross, with the reason.
 - [ ] `kalfa memory promote <id>`: shows the text, then moves a record from the Local home to the shared one.
+- [ ] The place of booster's notes in a Project's layer, one file per note, and the command that names it to booster. kalfa does not read them. Then the request to the Booster Agent: the notes go there, and booster offers to clone or add the repositories the registry names and its Project list does not have.
 
 ## 3. Safe writes and the format number
 
 **Done when:** two processes that write to one home at the same time both succeed and lose nothing; a write in a home with an unfinished merge or with conflict markers is refused with the reason; a home with a newer format number is not fast-forwarded and is still readable; local checks pass.
 
-- [ ] A lock around `commitHome`, which a crashed process cannot hold for ever. Parallel workers need it today already, so this step can come before the rest of the Plan.
+- [ ] A lock around `commitHome`, which a crashed process cannot hold for ever. Parallel workers need it today already, so it comes before the rest of the Plan: it is being built since 2026-12-13, in the branch `feat/memory-home-lock`.
 - [ ] `commitHome` refuses an unfinished merge or rebase and conflict markers, instead of committing them as hand edits.
 - [ ] The format number, and a test that fails when a file format changes without it: records, Rule packs, Task Records, the registry, threads, deferred items.
 
@@ -83,8 +90,9 @@ homes.
 
 ## 5. Sync
 
-**Done when:** on two homes and one remote, tests cover: changes to different files on both sides that merge; a record superseded on both sides, an id made twice, one Task Record with a Section from each side and one thread with a message from each side, which all stop the sync, leave the live files byte for byte as they were and are named at the session start; a repair that keeps both Sections and takes in what was written meanwhile; a clean merge whose result does not parse, which stops the same way; a remote that does not answer, a refused key, a remote that is not private, an interrupted push that the next sync completes, several turn ends at the same moment, and a turn end that changed nothing and pushes nothing; the session start stays within its limit in each case; local checks pass.
+**Done when:** on two homes and one remote, tests cover: changes to different files on both sides that merge; a record superseded on both sides, an id made twice, one Task Record with a Section from each side and one thread with a message from each side, which all stop the sync, leave the live files byte for byte as they were and are named at the session start; a repair that keeps both Sections and takes in what was written meanwhile; a clean merge whose result does not parse, which stops the same way; a remote that does not answer, a refused key, a remote that is not private, an interrupted push that the next sync completes, several turn ends at the same moment, and a turn end that changed nothing and pushes nothing; with the Module off, no event reaches the remote; the session start stays within its limit in each case; local checks pass.
 
+- [ ] The Module, which a machine turns on in its settings, and the place in the Core that runs its sync before the rules are read. `kalfa sync init` turns it on and writes the sync list.
 - [ ] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file.
 - [ ] The stop: what git cannot merge leaves the live files alone, and the worktree stays for the repair. `kalfa sync` shows both texts and finishes a repaired merge. No resolver.
 - [ ] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes; one push for the writes of a turn, and one sync at a time on a machine.
@@ -123,31 +131,41 @@ homes.
 
 ## 9. A second platform: macOS
 
+booster on macOS needs kalfa there: its sessions load kalfa's hooks, and its
+views read kalfa's records. So this Part is ready for the go-live in Part 10. It
+needs nothing of the other Parts and can run beside them from now on; from its
+first step on, CI checks their work on macOS too.
+
 **Done when:** the tests and the clean-state smoke pass on macOS in CI, with the system's own bash; every Module either works there or says why it does not.
 
 - [ ] A macOS job in CI, after a check that it costs nothing.
 - [ ] The hook shim, the context probe and the status tap under bash 3.2, without `jq` where it is missing.
+- [ ] What the Booster Agent names as missing for booster on macOS: it collects the list while it builds its own part.
 - [ ] Where the managed instruction file and the harness settings live on macOS.
-- [ ] The Modules: herdr, meter, guardrails, requests with no booster on the machine, and those in other repositories.
+- [ ] The Modules: herdr, meter, guardrails, requests with booster on the machine and without it, and those in other repositories.
 
 ## 10. Live
 
-**Done when:** the Operator has stopped a Task on the first machine in the middle of a Section and gone on with it on the second, and the other way round, with no copy by hand and with code that was not committed; a worker that was still in work on the machine they left was named on the other one, and its closed Task too; a record written in a Local project is in no commit of the Shared home; a secret scan of the Shared home's whole history finds nothing.
+**Done when:** the Operator has stopped a Task on the first machine in the middle of a Section and gone on with it on the second, and the other way round, with no copy by hand and with code that was not committed; a worker that was still in work on the machine they left was named on the other one, and its closed Task too; booster on the second machine has shown a main session, a worker and a request session there, and a note written on the first; a record written in a Local project is in no commit of the Shared home; a secret scan of the Shared home's whole history finds nothing.
 
 - [ ] Build the Shared home on the first machine on a copy, and run the secret scanner of Part 7 over it.
 - [ ] After the Operator's yes: the private repository and a deploy key per machine, created by the Operator; the import; the first push.
 - [ ] The second machine: upgrade kalfa, keep its home as the Local home, clone the Shared home.
+- [ ] booster on the second machine: a main session, a worker and a request session started there, and a note from the first machine. If the port or the notes are late, the sync goes live without this step, and the step follows when booster is ready.
 - [ ] One week on both machines; then look at each stop of the sync and its repair, and decide whether one of them came often enough for a resolver.
 
 ## Order
 
-Part 1 decides whether the rest is built. Parts 2 and 3 come before anything
-syncs, because they hold what must never go wrong: a Local project in the Shared
-home, and a broken record in a commit. Parts 4 and 8 change file formats, so they
-come before the first push, which fixes those formats for two machines. Part 6
-needs the names of machines from Part 4 and the remote and the turn end of Part
-5, and Part 7 needs the machine's ref of Part 6. Part 9 can run beside Parts 4 to
-8. Part 10 is last and the only one that touches the remote for real. It does not
-wait for booster's part of the open points: without booster's data the notes stay
-on their machine, and without booster on macOS a session there does its work
-itself.
+Part 1 decides whether the rest is built. Two pieces do not wait for it, because
+they are useful without the sync: the lock of Part 3, and Part 9. Parts 2 and 3
+come before anything syncs, because they hold what must never go wrong: a Local
+project in the Shared home, and a broken record in a commit. Parts 4 and 8 change
+file formats, so they come before the first push, which fixes those formats for
+two machines. Part 6 needs the names of machines from Part 4 and the remote and
+the turn end of Part 5, and Part 7 needs the machine's ref of Part 6. Part 10 is
+last and the only one that touches the remote for real.
+
+booster's work is the Booster Agent's and runs beside this Plan. Its window on
+macOS is wanted at the go-live, but the sync does not depend on it: until booster
+is there, a session on that machine does its work itself, and until the notes
+have moved they stay on the machine they were written on.
