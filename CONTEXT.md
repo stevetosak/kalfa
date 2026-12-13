@@ -64,7 +64,7 @@ One logical step inside a Task, recorded when it closes, with the machine it clo
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private, git-ignored file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. That of an orchestrator session has a name of its own instead of a branch's, and lists the parts of its work; the state of a part is read from the part's own record.
+The private file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. It is in its project's layer of the Memory home; in a repository that had Task Records before that, it stays in the git-ignored `.kalfa/` until `kalfa task migrate` moves them all. That of an orchestrator session has a name of its own instead of a branch's, and lists the parts of its work; the state of a part is read from the part's own record.
 _Avoid_: brief, notes, journal
 
 **Handoff**:
@@ -72,7 +72,7 @@ A short view of a Task Record that a fresh session reads to continue the work.
 _Avoid_: summary, context dump
 
 **Checkpoint**:
-The summary a harness wrote when it compacted a session that works on a Task, kept next to the Task Record; the newest one tells where the session stood.
+The summary a harness wrote when it compacted a session that works on a Task, kept beside the Task Records; the newest one tells where the session stood.
 _Avoid_: snapshot, save point
 
 **Recap**:
@@ -178,11 +178,11 @@ _Avoid_: round, bounce, a message that crosses to the other Agent
 ### Memory
 
 **Short-term memory**:
-The detailed memory of a project's recent work: the Task Records and Checkpoints of its open Tasks, and of each closed Task whose Plan is still open, that an open Task names, or that closed only a few Active days ago. The agent cleans it up into Long-term memory; only then can a record leave it, and leaving moves the record and its Checkpoints to the archive in the Memory home, where search still finds it.
+The detailed memory of a project's recent work: the Task Records and Checkpoints of its open Tasks, and of each closed Task whose Plan is still open, that an open Task names, or that closed only a few Active days ago. The agent cleans it up into Long-term memory; only then can a record leave it, and leaving moves the record and its Checkpoints to the archive of the project's layer, where search still finds it.
 _Avoid_: working memory, session memory, journal
 
 **Active day**:
-A day with a commit or a session start in a repository; the age of a closed Task counts in these, so idle days do not age it.
+A day with a commit or a session start in a repository, on any of the Operator's machines; the age of a closed Task counts in these, so idle days do not age it.
 _Avoid_: working day, business day
 
 **Long-term memory**:
@@ -214,7 +214,7 @@ The one private place, with its own history, that holds the Personal layer and e
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). `kalfa sync` carries it through one branch of a private remote. That the sessions sync it by themselves, and that it holds the open Task Records, is not built yet.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). `kalfa sync` carries it through one branch of a private remote. That the sessions sync it by themselves is not built yet.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:

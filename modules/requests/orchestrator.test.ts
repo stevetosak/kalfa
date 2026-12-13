@@ -15,14 +15,16 @@ import type { CoreEvent } from '../../src/core/events.ts';
 import { readLine, writeLine } from '../../src/core/line-of-work.ts';
 import { projectKey } from '../../src/core/memory/home.ts';
 import { memoryHome } from '../../src/core/memory/homes.ts';
-import { readRecord, type WorkPart, writeRecord } from '../../src/core/task-record.ts';
+import type { WorkPart } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { waitingResults } from '../../src/core/waiting-results.ts';
 import { coreModule } from '../../src/modules/core.ts';
 import { partsOf } from '../../src/modules/parts.ts';
 import { fakeAdapter, registry } from '../../test/fakes.ts';
 import { captureIo, gitRepo, otherNames } from '../../test/helpers.ts';
 import { end, handlerContext, inSession, named, orchestrator, ownArgs, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
-import { git } from '../../test/space-fixtures.ts';
+import { cloned, git } from '../../test/space-fixtures.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, orchestratorSessionLine, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { orchestratorPrompt } from './orchestrator.ts';
 import { readThread, threadPath } from './threads.ts';
@@ -73,7 +75,7 @@ test('a main session, and one with no role, starts an orchestrator in the main c
 		const ref = named(starter);
 		assert.deepEqual(calls, [['start', repo.main, 'infra', 'orchestrator', orchestratorPrompt('infra', ref, 'both-tools')]]);
 		assert.ok(promptsOf(calls).every((p) => isAgentPrompt(p) && !p.includes('\n')), 'the host types it, and the idle guard lets it pass');
-		const { header } = readRecord(repo.main, 'both-tools')!;
+		const { header } = readRecord(repo.main, 'both-tools', base)!;
 		assert.deepEqual([header.goal, header['done-when'], header.starter, header.parts, header.branch, header.status], ['Change both tools', 'both are merged and work together', ref, [], undefined, 'open']);
 		assert.deepEqual(header.session, named('new3'));
 		const line = readLine(base, named('new3'));
@@ -115,10 +117,10 @@ test('an orchestrator finds its Task when the Project list has the repository by
 });
 
 test('a Plan page goes in the Task; a main session outside every repository starts it in the store', async () => {
-	const { main, repo, host } = ownMachine();
+	const { base, main, repo, host } = ownMachine();
 	writeFileSync(join(repo.main, 'plan.md'), '---\ntitle: P\ntype: plan\nstatus: active\n---\n\n- [ ] **Step** one.\n');
 	assert.equal((await orchestrator('/', main, args('planned', '--plan', 'plan.md'), host)).error, undefined);
-	assert.equal(readRecord(repo.main, 'planned')?.header.plan, 'plan.md');
+	assert.equal(readRecord(repo.main, 'planned', base)?.header.plan, 'plan.md');
 });
 
 test('a name that another Task or a branch has is refused, and a worker takes over no orchestrator\'s Task', async () => {
@@ -131,15 +133,15 @@ test('a name that another Task or a branch has is refused, and a worker takes ov
 	assert.match((await orchestrator(infra, main, args(), host)).error ?? '', /orchestrator session new3 already works on Task both-tools; give another --name/);
 
 	// Its session was closed by the Operator: the same command starts another one on the same Task.
-	const record = readRecord(root, 'both-tools')!;
-	writeRecord(root, { ...record, header: { ...record.header, parts: [{ thread: 'x' }] } });
+	const record = readRecord(root, 'both-tools', base)!;
+	putRecord(root, { ...record, header: { ...record.header, parts: [{ thread: 'x' }] } }, base);
 	const gone = { ...host, sessions: () => host.sessions().filter((s) => s.role !== 'orchestrator') };
 	assert.match((await orchestrator(infra, main, args(), gone)).out, /^Task both-tools exists from an earlier start: using it/m);
-	assert.deepEqual(readRecord(root, 'both-tools')?.header.parts, [{ thread: 'x' }], 'with the parts it has');
+	assert.deepEqual(readRecord(root, 'both-tools', base)?.header.parts, [{ thread: 'x' }], 'with the parts it has');
 	const second = named(host.sessions().at(-1)!.id);
 	assert.notEqual(second.id, record.header.session?.id);
 	assert.equal(readLine(base, second)?.task, 'both-tools');
-	assert.deepEqual(readRecord(root, 'both-tools')?.header.session, second, 'the Task is the new session\'s now');
+	assert.deepEqual(readRecord(root, 'both-tools', base)?.header.session, second, 'the Task is the new session\'s now');
 });
 
 test('a host older than the role: the command says so, the Task stays, and the same command runs again', async () => {
@@ -156,20 +158,20 @@ test('a host older than the role: the command says so, the Task stays, and the s
 	assert.throws(() => down.start('/r', 'infra', 'worker', 'p'), (error) => error instanceof KalfaError && !(error instanceof UnknownRole) && error.message === 'booster new: no booster core is running');
 	assert.match((await orchestrator(infra, main, args(), { ...host, start: down.start })).error ?? '', /^booster could not start the orchestrator session: booster new: no booster core is running\. Task both-tools stays open, so the same command can run again$/);
 	assert.equal(calls.length, 0);
-	assert.equal(readRecord(repo.main, 'both-tools')?.header.session, undefined, 'no session has it yet');
+	assert.equal(readRecord(repo.main, 'both-tools', base)?.header.session, undefined, 'no session has it yet');
 
 	// Later, with a newer booster, from another session: the result goes to the one that starts it now.
 	const again = await orchestrator(infra, inSession(base, 'i2'), args(), host);
 	assert.equal(again.error, undefined);
 	assert.match(again.out, /^Task both-tools exists from an earlier start: using it, with the goal and the Done when line it has$/m);
-	const { starter, session } = readRecord(repo.main, 'both-tools')!.header;
+	const { starter, session } = readRecord(repo.main, 'both-tools', base)!.header;
 	assert.deepEqual([starter, session], [named('i2'), named('new3')]);
 	assert.deepEqual(calls.map((c) => c.slice(0, 4)), [['start', repo.main, 'infra', 'orchestrator']]);
 });
 
 test('its worker and its request become parts of its Task, once each, with the state read from their own records', async () => {
 	const { base, root, own, host, infra, tools, sessions } = await started();
-	const states = () => partsOf(readRecord(root, own.task)!, root, base);
+	const states = () => partsOf(readRecord(root, own.task, base)!, root, base);
 	const handoff = async () => (await cli(host, root, own.env, ['task', 'show', '--handoff'])).out;
 	assert.match(await handoff(), /^Parts: none started yet$/m);
 
@@ -178,7 +180,7 @@ test('its worker and its request become parts of its Task, once each, with the s
 	assert.match(gave.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.\nTask both-tools lists it as a part\.$/m);
 	const asked = await request(root, own.env, ['new', '--to', 'tools', '--summary', 'Read the new field'], 'What: …', host);
 	assert.match(asked.out, /^Task both-tools lists it as a part\.$/m);
-	assert.deepEqual(readRecord(root, own.task)?.header.parts, [{ task: 'feat-own' }, { thread: 'read-the-new-field' }], 'names only, so no state can go stale');
+	assert.deepEqual(readRecord(root, own.task, base)?.header.parts, [{ task: 'feat-own' }, { thread: 'read-the-new-field' }], 'names only, so no state can go stale');
 	assert.equal(readThread([memoryHome(base)], 'read-the-new-field').hops, 1, 'each request of an orchestrator is the first of its chain');
 	assert.deepEqual(states(), [
 		{ kind: 'task', id: 'feat-own', status: 'open', title: 'Make my change', verdict: undefined, next: undefined },
@@ -186,15 +188,15 @@ test('its worker and its request become parts of its Task, once each, with the s
 	]);
 
 	// Both move on in their own records; nothing writes the orchestrator's.
-	const before = readFileSync(readRecord(root, own.task)!.path, 'utf8');
-	const record = readRecord(root, 'feat-own')!;
-	writeRecord(root, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'not met — the API is missing'], ['Next', 'The API first.']]) });
+	const before = readFileSync(readRecord(root, own.task, base)!.path, 'utf8');
+	const record = readRecord(root, 'feat-own', base)!;
+	putRecord(root, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'not met — the API is missing'], ['Next', 'The API first.']]) }, base);
 	await request(tools, agentEnv(base, 't1', 'request', 'tools'), ['take', 'read-the-new-field'], '', host);
 	assert.match(
 		await handoff(),
 		/\nParts, each with its state from its own record now \([^)]*\):\n- Task feat-own \(closed, Done when not met\): Make my change\n {2}Next: The API first\.\n- Request read-the-new-field to Agent tools \(taken\): Read the new field\n/,
 	);
-	assert.equal(readFileSync(readRecord(root, own.task)!.path, 'utf8'), before);
+	assert.equal(readFileSync(readRecord(root, own.task, base)!.path, 'utf8'), before);
 	const json = JSON.parse((await cli(host, root, own.env, ['task', 'show', '--json'])).out).task;
 	assert.deepEqual(json.parts, [
 		{ kind: 'task', id: 'feat-own', status: 'closed', title: 'Make my change', verdict: 'not met', next: 'The API first.' },
@@ -202,11 +204,11 @@ test('its worker and its request become parts of its Task, once each, with the s
 	]);
 
 	// A worker that stopped is started again on its Task: the same part.
-	const again = readRecord(root, 'feat-own')!;
-	writeRecord(root, { ...again, header: { ...again.header, status: 'open', closed: undefined }, close: undefined });
+	const again = readRecord(root, 'feat-own', base)!;
+	putRecord(root, { ...again, header: { ...again.header, status: 'open', closed: undefined }, close: undefined }, base);
 	end(sessions, sessions.find((s) => s.role === 'worker')!.id);
 	assert.match((await worker(root, own.env, ownArgs(), host)).out, /lists it as a part/);
-	assert.equal(readRecord(root, own.task)?.header.parts?.length, 2);
+	assert.equal(readRecord(root, own.task, base)?.header.parts?.length, 2);
 
 	// A worker of a session that is no orchestrator is no part of anything, and its Task has no parts.
 	const plain = await worker(infra, agentEnv(base, 'i1', 'main'), ownArgs('feat/plain'), host);
@@ -218,7 +220,7 @@ test('a part whose record cannot be read is named as such, and the rest still sh
 	const { base, root, own, host } = await started();
 	await worker(root, own.env, ownArgs(), host);
 	for (const summary of ['Gone', 'Broken', 'Fine']) await request(root, own.env, ['new', '--to', 'tools', '--summary', summary], 'x', host);
-	rmSync(readRecord(root, 'feat-own')!.path);
+	rmSync(readRecord(root, 'feat-own', base)!.path);
 	rmSync(threadPath(memoryHome(base), 'gone'));
 	writeFileSync(threadPath(memoryHome(base), 'broken'), 'schema: 1\nsummary: [\n');
 	const { out, code } = await cli(host, root, own.env, ['task', 'show', '--handoff']);
@@ -234,16 +236,16 @@ test('a part whose record cannot be read is named as such, and the rest still sh
 
 test("a worker whose record is in another checkout than the orchestrator's Task is a part that names it", async () => {
 	const setup = await started();
-	const other = ownMachine();
+	const other = { repo: cloned({}, 'app') };
 	const host = { ...setup.host, folderOf: (key: string) => (['github.com/o/app', projectKey(other.repo.main)].includes(key) ? other.repo.main : setup.host.folderOf(key)) };
 	const env = { ...setup.own.env, KALFA_AGENT: 'work' };
 	assert.equal((await worker(setup.root, env, ownArgs('feat/app'), host)).error, undefined);
-	const record = readRecord(setup.root, setup.own.task)!;
+	const record = readRecord(setup.root, setup.own.task, setup.base)!;
 	assert.deepEqual(record.header.parts, [{ task: 'feat-app', project: projectKey(other.repo.main) }], 'by its project key, since a folder is one machine\'s');
 	const statusOf = (parts: WorkPart[], hostOf: () => AgentHost | undefined = () => host) => partsOf({ ...record, header: { ...record.header, parts } }, setup.root, setup.base, hostOf)?.map(({ status, problem }) => status ?? problem);
 	assert.deepEqual(statusOf(record.header.parts!), ['open']);
 	assert.deepEqual(statusOf([{ task: 'feat-app', repo: other.repo.main }]), ['open'], 'a part from before names the folder');
-	assert.deepEqual(statusOf([{ task: 'feat-app', project: 'github.com/o/lib' }]), ["this machine's session host has no folder of github.com/o/lib"]);
+	assert.deepEqual(statusOf([{ task: 'feat-app', project: 'github.com/o/lib' }]), ["it is not in the layer of github.com/o/lib, and this machine's session host has no folder of that project"]);
 });
 
 test("a worker's result and a request's question and answer reach it as prompts that pass the idle guard", async () => {
@@ -328,19 +330,19 @@ test('an orchestrator whose line of work is gone, or that runs elsewhere, is tol
 	const lost = { ...own.env, XDG_CACHE_HOME: join(base.HOME!, 'empty') };
 	assert.match((await cli(host, root, lost, ['task', 'show'])).error ?? '', none);
 	assert.match((await worker(root, lost, ownArgs(), host)).error ?? '', /this orchestrator session has no Task to list the part in/);
-	assert.equal(readRecord(root, 'feat-own'), undefined, 'refused before the part starts');
+	assert.equal(readRecord(root, 'feat-own', base), undefined, 'refused before the part starts');
 	// A line on a Task that is no orchestrator's, such as a worker's, is none of its own either.
 	assert.equal((await worker(root, own.env, ownArgs('feat/other'), host)).error, undefined);
 	writeLine(lost, named(own.id), { task: 'feat-other', repo: root });
 	assert.match((await cli(host, root, lost, ['task', 'show'])).error ?? '', none);
 	// The record is from before it named its session: the write that brings the line back names it.
-	const before = readRecord(root, own.task)!;
-	writeRecord(root, { ...before, header: { ...before.header, session: undefined } });
+	const before = readRecord(root, own.task, base)!;
+	putRecord(root, { ...before, header: { ...before.header, session: undefined } }, base);
 	await cli(host, root, lost, ['section', 'close', 'found', '--task', own.task], '**Done:** x\n');
 	assert.match((await cli(host, root, lost, ['task', 'show', '--handoff'])).out, /^Task both-tools: /);
-	const record = readRecord(root, own.task)!;
+	const record = readRecord(root, own.task, base)!;
 	assert.deepEqual([record.header.session, record.sections.map((s) => s.title)], [named(own.id), ['found']]);
-	assert.equal(readRecord(root, 'feat-other')?.header.session, undefined, "a worker's Task names none");
+	assert.equal(readRecord(root, 'feat-other', base)?.header.session, undefined, "a worker's Task names none");
 });
 
 test('the JSON names the session that has an orchestrator\'s Task, open and closed, and none for any other Task, whoever writes it', async () => {

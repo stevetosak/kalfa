@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { findPlans } from '../../src/core/plans.ts';
 import { loadProject } from '../../src/core/project.ts';
-import { listRecords } from '../../src/core/task-record.ts';
+import { listRecords } from '../../src/core/task-store.ts';
 import { type GitRun, remoteDefault } from '../../src/core/worktree.ts';
 import type { Choice, Prompter } from '../../src/cli/prompter.ts';
 import { expandHome, type FirstPrompt, type ModelChoice, type PresetTab, presetTabs, resolveRepo, type SpaceRequest, type SpaceSettings, tabKey } from './space.ts';
@@ -171,7 +171,7 @@ export async function askSpace(prompter: Prompter, ctx: FormContext, start?: For
 
 	const main = await prompter.search('Repository', repoChoices(ctx));
 	/** An open Task without a branch has no worktree to open. */
-	const openTasks = listRecords(main).flatMap((record) => (record.header.status === 'open' && record.header.branch ? [{ id: record.id, goal: record.header.goal, branch: record.header.branch }] : []));
+	const openTasks = listRecords(main, ctx.env).flatMap((record) => (record.header.status === 'open' && record.header.branch ? [{ id: record.id, goal: record.header.goal, branch: record.header.branch }] : []));
 	const mode = await askMode(prompter, start, openTasks.length > 0);
 
 	const request: SpaceRequest = { main };

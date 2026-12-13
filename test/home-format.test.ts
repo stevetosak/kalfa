@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
 import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
+import { daysIn, daysText, layerDaysDir } from '../src/core/active-days.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
 import type { HostSession } from '../src/core/host-session.ts';
 import { commitHome, homeProblems, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
@@ -19,6 +20,7 @@ import { type MemoryRecord, recordFormat, renderMemoryRecord } from '../src/core
 import { ruleHeader } from '../src/core/module-source.ts';
 import { type PackRule, packPath, packText, scanPack, skillHeader } from '../src/core/rules/pack.ts';
 import { CORE_PARTS, DONE_WHEN_PART, parseRecord, renderRecord, type Section, type TaskHeader, type TaskRecord, taskRecordFormat } from '../src/core/task-record.ts';
+import { archiveOf, copiesIn, readRecordOf } from '../src/core/task-store.ts';
 import { tempDir } from './helpers.ts';
 
 const SNAPSHOTS = fileURLToPath(new URL('fixtures/home-format/', import.meta.url));
@@ -57,6 +59,7 @@ const task: Required<Omit<TaskRecord, 'path'>> = {
 		closed: day,
 		'closed-at': time,
 		reconciled: day,
+		updated: time,
 	} satisfies Required<TaskHeader>,
 	sections: [section],
 	close: new Map([[DONE_WHEN_PART, 'holds — it ran.']]),
@@ -101,6 +104,8 @@ function formatsNow() {
 		{ path: registryPath(home), text: registry },
 		{ path: recordPath(layer, record.id), text: renderMemoryRecord(record) },
 		{ path: join(layer.dir, 'tasks', `${task.id}.md`), text: renderRecord(task) },
+		{ path: join(archiveOf(layer).tasks, `${task.id}.md`), text: renderRecord(task) },
+		{ path: join(layerDaysDir(layer), 'one'), text: daysText([day, '2026-12-12']) },
 		{ path: itemPath(layer, item.id), text: renderItem(item) },
 		{ path: threadPath(home, thread.id), text: renderThread(thread) },
 		...rules.map((rule) => ({ path: packPath(layer, rule.id, rule.form), text: packText(rule) })),
@@ -149,6 +154,9 @@ test('a home of every format there was is read whole', () => {
 		assert.equal(readRegistry(home).length, 1);
 		const path = join(layer.dir, 'tasks', 'feat-x.md');
 		assert.equal(parseRecord(readFileSync(path, 'utf8'), path, 'feat-x').sections.length, 1);
+		const inHome = format >= 3;
+		assert.deepEqual([readRecordOf(layer, 'feat-x')?.id, copiesIn(layer)], inHome ? ['feat-x', []] : [undefined, ['feat-x']], 'before format 3 a Task Record of the home was the copy of a closed one');
+		assert.deepEqual(daysIn(join(layerDaysDir(layer), 'one')), inHome ? ['2026-12-12', day] : []);
 		assert.equal(homeFormat(home), format);
 		assert.deepEqual(homeProblems(home), []);
 	}

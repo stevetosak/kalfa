@@ -27,7 +27,6 @@
 // says how it gets shorter. A layer with a Root Hub loads no index
 // lines: the memory Module loads the Root Hub, and the report keeps room for
 // it (ADR 0003).
-import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
@@ -54,7 +53,8 @@ import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
-import { briefView, compactFocus, LISTED_MAX, listRecords, readRecord, taskInShort, type TaskRecord } from '../core/task-record.ts';
+import { briefView, compactFocus, LISTED_MAX, taskInShort, type TaskRecord } from '../core/task-record.ts';
+import { lastWrite, readRecord, scanRecords } from '../core/task-store.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
 import { handoffPart } from './parts.ts';
 
@@ -123,9 +123,9 @@ interface Continuation {
 }
 
 /** The record a line names; one that is gone or cannot be read counts as none. */
-function lineRecord(line: Pick<LineOfWork, 'task' | 'repo'>): TaskRecord | undefined {
+function lineRecord(line: Pick<LineOfWork, 'task' | 'repo'>, env: NodeJS.ProcessEnv): TaskRecord | undefined {
 	try {
-		return readRecord(line.repo, line.task);
+		return readRecord(line.repo, line.task, env);
 	} catch {
 		return undefined;
 	}
@@ -141,7 +141,7 @@ const mayContinue = (project: Project | undefined, env: NodeJS.ProcessEnv) => {
 function sessionLine(project: Project | undefined, env: NodeJS.ProcessEnv): Continuation | undefined {
 	const host = hostSessionOf(env);
 	const line = host && readLine(env, host);
-	const record = line && mayContinue(project, env)(line) ? lineRecord(line) : undefined;
+	const record = line && mayContinue(project, env)(line) ? lineRecord(line, env) : undefined;
 	return line && record ? { record, repo: line.repo, from: 'line' } : undefined;
 }
 
@@ -193,15 +193,17 @@ function otherTaskLines(record: TaskRecord): string {
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
 	const next = event.source === 'clear' ? continuation(project, env) : undefined;
 	if (next) return clearReport(next, project.root, env);
-	const open = listRecords(project.root).filter((r) => r.header.status === 'open');
-	if (!open.length) return {};
+	const { records, problems } = scanRecords(project.root, env);
+	const notice = problems.length ? `kalfa: Task Records left out: ${problems.join('; ')}` : undefined;
+	const open = records.filter((r) => r.header.status === 'open');
+	if (!open.length) return { notice };
 
 	const id = ownTaskId(project.root, env);
 	const own = open.find((r) => r.id === id);
-	if (own && RELOAD_SOURCES.has(event.source)) return { ...handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again` };
+	if (own && RELOAD_SOURCES.has(event.source)) return { ...handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again`, notice };
 
 	// The session's own Task, and of the others only the most recently written.
-	const others = open.filter((r) => r !== own).sort((a, b) => statSync(b.path).mtimeMs - statSync(a.path).mtimeMs);
+	const others = open.filter((r) => r !== own).sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime());
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
 	const otherLines = [...shown.map(otherTaskLines), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
 	const lines = [...(own ? [ownTaskLines(own)] : []), ...(otherLines ? [otherLines] : [])];
@@ -209,7 +211,7 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
-	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa task list')] : [], summary };
+	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa task list')] : [], summary, notice };
 }
 
 /**
@@ -217,15 +219,15 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
  * gets the Recap and tells it before other work; the Operator sees the brief.
  * Every new session counts as activity, so the Recap shows once per absence.
  */
-function recapReport(project: Project, settings: Settings, event: Extract<CoreEvent, { name: 'session.start' }>): ReportPart | undefined {
+function recapReport(project: Project, settings: Settings, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart | undefined {
 	if (event.source !== 'startup') return undefined;
-	const since = lastActivity(project.root);
+	const since = lastActivity(project.root, env);
 	markSession(project.root);
 	const now = new Date();
 	const days = since ? idleDays(since, now) : 0;
-	const record = recapTask(project.root);
+	const record = recapTask(project.root, env);
 	if (days < recapAfterDays(settings) || !record) return undefined;
-	const recap = recapView(project.root, project.file?.plans ?? [], { now });
+	const recap = recapView(project.root, project.file?.plans ?? [], env, { now });
 	return {
 		context: [
 			`The Operator comes back to this repository after ${plural(days, 'day')} without activity. Before other work, tell the Operator in a few sentences where the work stood, why (the Decisions) and the next step, as /where-was-i does; read the last Checkpoint when the record does not tell enough. The Recap (kalfa recap):`,
@@ -333,12 +335,12 @@ function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, h
 const sessionReport: Handler = (event, { project, settings, env, capabilities, contextCap, rules: layouts }) => {
 	if (event.name !== 'session.start') return undefined;
 	// Every session start is an Active day, whatever started it (a /clear on a new day too).
-	if (project) markActiveDay(project.root);
+	if (project) markActiveDay(project.root, env);
 	const agent = agentReport(project, env);
 	const placed = placeReport(project, env);
 	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities);
 	// The Recap comes first: a harness can show only the start of a long report.
-	const recap = project ? recapReport(project, settings, event) : undefined;
+	const recap = project ? recapReport(project, settings, event, env) : undefined;
 	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
 	const used = [agent, placed, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
@@ -377,7 +379,7 @@ function continueContext(record: TaskRecord, repo: string, root: string, delegat
 /** A continue word with no line of work to go on with: the lines of all sessions, for the Operator to choose. */
 function linesContext(project: Project, env: NodeJS.ProcessEnv, delegates: boolean, now = new Date()): string {
 	const shown = recentLines(env, LINES_SHOWN, mayContinue(project, env)).flatMap((line) => {
-		const record = lineRecord(line);
+		const record = lineRecord(line, env);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${taskInShort(record, LISTED_MAX).next ?? 'not recorded'}`] : [];
 	});
 	const byWorker = delegates ? ' Do no implementation here: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
@@ -403,7 +405,7 @@ const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	if (!isContinueWord(event.prompt)) return undefined;
 	// A wake from before the lines of work (2026-12-10) names only a Task of this repository.
 	const repo = wake.repo ?? project.root;
-	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;
+	const record = wake.task ? lineRecord({ task: wake.task, repo }, env) : undefined;
 	const delegates = delegatesWork({ project, settings, env });
 	if (!record) return { context: linesContext(project, env, delegates) };
 	return { ...continueContext(record, repo, project.root, delegates, env), notice: `kalfa: Handoff of Task ${record.id} loaded` };
@@ -421,7 +423,7 @@ const compactAfter: Handler = (event, { project, env }) => {
 	if (event.name !== 'compact.after' || event.subagent || !project || !event.summary.trim()) return undefined;
 	const own = ownOpenTask(project.root, env);
 	if (!own) return undefined;
-	const path = writeCheckpoint(project.root, { task: own.id, trigger: event.trigger, at: new Date().toISOString(), session: event.sessionId, summary: event.summary });
+	const path = writeCheckpoint(project.root, { task: own.id, trigger: event.trigger, at: new Date().toISOString(), session: event.sessionId, summary: event.summary }, env);
 	return { notice: `kalfa: checkpoint of Task ${own.id} saved (${event.trigger} compaction): ${path}` };
 };
 

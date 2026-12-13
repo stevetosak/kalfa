@@ -5,14 +5,15 @@
 // and the other open Tasks. A session start shows it unasked when the
 // repository has had no activity for some days; `/where-was-i` tells it as a
 // line of thinking.
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { checkpointsDir, lastCheckpoint } from './checkpoint.ts';
+import { checkpointTimes, lastCheckpoint } from './checkpoint.ts';
 import { commitsSince, currentBranch, headTime } from './git.ts';
 import { oneLine } from './one-line.ts';
 import { findPlans, isOpenPlan, openAnywhere, parsePlan, planSummary, progressOf, STEP_MAX } from './plans.ts';
 import { stateDir, statePath } from './private-dir.ts';
-import { LISTED_MAX, listRecords, recentDecisions, taskInShort, type TaskRecord, taskIdOf } from './task-record.ts';
+import { LISTED_MAX, recentDecisions, taskInShort, type TaskRecord, taskIdOf } from './task-record.ts';
+import { lastWrite, listRecords } from './task-store.ts';
 
 /** The Decisions of at most this many Sections, within DECISIONS_MAX characters. */
 const DECISION_SECTIONS = 3;
@@ -21,22 +22,18 @@ const COMMITS_MAX = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_STAMP = 'last-session';
 
-const mtime = (path: string) => statSync(path).mtimeMs;
 const newest = (times: (number | undefined)[]) => times.reduce<number | undefined>((a, b) => (b === undefined || (a !== undefined && a >= b) ? a : b), undefined);
 
 /** The time of the last work in the repository: the HEAD commit, a Task Record or a Checkpoint written. */
-export function lastWork(root: string): Date | undefined {
-	const records = listRecords(root).map((r) => mtime(r.path));
-	const base = statePath(root, 'checkpoints');
-	const checkpoints = existsSync(base) ? readdirSync(base).flatMap((task) => readdirSync(checkpointsDir(root, task)).map((f) => mtime(join(checkpointsDir(root, task), f)))) : [];
-	const time = newest([headTime(root)?.getTime(), ...records, ...checkpoints]);
+export function lastWork(root: string, env: NodeJS.ProcessEnv): Date | undefined {
+	const records = listRecords(root, env).map((r) => lastWrite(r).getTime());
+	const time = newest([headTime(root)?.getTime(), ...records, ...checkpointTimes(root, env)]);
 	return time === undefined ? undefined : new Date(time);
 }
 
 /** The last work, or the last session start when that is newer: a session with no commit is still activity. */
-export function lastActivity(root: string): Date | undefined {
-	const stamp = statePath(root, SESSION_STAMP);
-	const time = newest([lastWork(root)?.getTime(), existsSync(stamp) ? mtime(stamp) : undefined]);
+export function lastActivity(root: string, env: NodeJS.ProcessEnv): Date | undefined {
+	const time = newest([lastWork(root, env)?.getTime(), statSync(statePath(root, SESSION_STAMP), { throwIfNoEntry: false })?.mtimeMs]);
 	return time === undefined ? undefined : new Date(time);
 }
 
@@ -68,12 +65,12 @@ const when = (time: Date) => time.toLocaleString('sv-SE', { dateStyle: 'short', 
 const firstLine = (text: string | undefined) => text?.split('\n').find((line) => line.trim())?.trim();
 
 /** The Task the Recap is about: the named one, else the branch's, else the one whose record was written last. */
-export function recapTask(root: string, id?: string): TaskRecord | undefined {
-	const records = listRecords(root);
+export function recapTask(root: string, env: NodeJS.ProcessEnv, id?: string): TaskRecord | undefined {
+	const records = listRecords(root, env);
 	if (id) return records.find((r) => r.id === taskIdOf(id));
 	const branch = currentBranch(root);
 	const own = branch ? records.find((r) => r.id === taskIdOf(branch)) : undefined;
-	return own ?? [...records].sort((a, b) => mtime(b.path) - mtime(a.path))[0];
+	return own ?? [...records].sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime())[0];
 }
 
 /** One line per part of the Task's Plan: its progress and next step. A Task does not record its part; its goal names it. */
@@ -109,10 +106,10 @@ function taskLines(record: TaskRecord): string[] {
  * The Recap of the repository at `root`, as plain text. `plans` are the
  * project's Plan globs, shown when the Task names no Plan.
  */
-export function recapView(root: string, plans: readonly string[], options: { task?: string; now?: Date } = {}): string {
+export function recapView(root: string, plans: readonly string[], env: NodeJS.ProcessEnv, options: { task?: string; now?: Date } = {}): string {
 	const now = options.now ?? new Date();
-	const record = recapTask(root, options.task);
-	const work = lastWork(root);
+	const record = recapTask(root, env, options.task);
+	const work = lastWork(root, env);
 	const blocks: string[][] = [[`Recap of ${basename(root)}${work ? `: last work ${ago(work, now)} (${when(work)})` : ''}`]];
 
 	if (record?.header.plan) blocks.push(planLines(root, record.header.plan));
@@ -127,10 +124,10 @@ export function recapView(root: string, plans: readonly string[], options: { tas
 	}
 	blocks.push(taskLines(record));
 
-	const checkpoint = lastCheckpoint(root, record.id);
+	const checkpoint = lastCheckpoint(root, record.id, env);
 	blocks.push([checkpoint ? `Last Checkpoint: ${when(new Date(checkpoint.at))} (${checkpoint.trigger} compaction, ${ago(new Date(checkpoint.at), now)}): ${checkpoint.path}` : 'Last Checkpoint: none']);
 
-	const since = new Date(mtime(record.path));
+	const since = lastWrite(record);
 	const commits = commitsSince(root, since, COMMITS_MAX);
 	blocks.push([
 		`Commits since the record was last written (${when(since)}):`,
@@ -138,7 +135,7 @@ export function recapView(root: string, plans: readonly string[], options: { tas
 		...(commits.more ? [`  … and ${commits.more} more`] : []),
 	]);
 
-	const others = listRecords(root).filter((r) => r.header.status === 'open' && r.id !== record.id);
+	const others = listRecords(root, env).filter((r) => r.header.status === 'open' && r.id !== record.id);
 	if (others.length) {
 		blocks.push([
 			'Other open Tasks:',

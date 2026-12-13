@@ -20,13 +20,15 @@ import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type HostSession, hostSessionOf, isElsewhere, sessionHere, sessionWords } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
+import type { Place } from '../../src/core/memory/homes.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import type { Settings } from '../../src/core/settings.ts';
-import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
+import { DONE_WHEN_PART, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
+import { checkTaskHome, readRecord } from '../../src/core/task-store.ts';
 import { type GitRun, type Worktree, worktreePath } from '../../src/core/worktree.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
 import { isActor, leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
@@ -51,6 +53,8 @@ export interface StartDeps {
 	host: AgentHost;
 	env: NodeJS.ProcessEnv;
 	settings: Settings;
+	/** Where the session that starts it stands between the Memory homes. */
+	place: Place;
 	git?: GitRun;
 	now: string;
 }
@@ -93,7 +97,7 @@ export function refuseElsewhere(held: HostSession | undefined, what: string, env
 
 /** The Task of an earlier start for this source, so a start that failed after the Task is made can run again. */
 function earlierTask(root: string, task: string, source: WorkSource, env: NodeJS.ProcessEnv): TaskRecord | undefined {
-	const record = readRecord(root, task);
+	const record = readRecord(root, task, env);
 	if (!record) return undefined;
 	if (!isFrom(record, source) || record.header.status !== 'open') {
 		throw new KalfaError(`Task '${task}' exists (${record.header.status}${record.header.thread ? `, for thread ${record.header.thread}` : ''}); name another branch`);
@@ -103,12 +107,13 @@ function earlierTask(root: string, task: string, source: WorkSource, env: NodeJS
 	return record;
 }
 
-/** The main checkout of the repository of `agent`, from the host's Project list; refused where the Module is off, since the Task close of `who` could not report there. */
-export function reportingCheckout(agent: Agent, who: Role, { host, settings }: Pick<StartDeps, 'host' | 'settings'>): string {
+/** The main checkout of the repository of `agent`, from the host's Project list; refused where the session does not write to the home of its Task Records, and where the Module is off, since the Task close of `who` could not report there. */
+export function reportingCheckout(agent: Agent, who: Role, { host, settings, place, env }: Pick<StartDeps, 'host' | 'settings' | 'place' | 'env'>): string {
 	if (!agent.store) throw new KalfaError(`Agent ${agent.name} has no store, so ${who === 'orchestrator' ? 'an' : 'a'} ${who} has no repository to work in`);
 	const folder = host.folderOf(agent.store);
 	if (!folder) throw new KalfaError(`${agent.store} is not in ${host.name}'s Project list, so kalfa cannot find its folder`);
 	const main = mainCheckout(folder);
+	checkTaskHome(place, main, env);
 	if (!isModuleOn(MODULE, loadProject(main), settings)) {
 		throw new KalfaError(`the ${MODULE} Module is not on in ${main}, so the ${who}'s Task close could not report; turn it on (modules: in its kalfa.yaml, or in the machine settings)`);
 	}
@@ -130,7 +135,7 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 	} else {
 		const project = loadProject(worktree.path);
 		if (!project) throw new KalfaError(`${worktree.path} is not a repository`);
-		notes.push(`Task ${task} started: ${startTask(project, task, { goal: order.goal, doneWhen: order.doneWhen, ...source })}`);
+		notes.push(`Task ${task} started: ${startTask(project, task, { goal: order.goal, doneWhen: order.doneWhen, ...source }, deps.env)}`);
 	}
 	let session: string;
 	try {

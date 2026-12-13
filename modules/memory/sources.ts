@@ -1,7 +1,7 @@
 // What the memory Module searches (ADR 0002): the Memory records and the
 // deferred items (the plans Module's list) of the layers a session sees, the
-// Task Records (the repository's and the copies in
-// the Memory home), the repository's tracked Markdown and the old archives.
+// Task Records (the ones beside the open work, and the archive in the Memory
+// home), the repository's tracked Markdown and the old archives.
 // Each file becomes one or more chunks: a record or an item is one chunk, a Task Record
 // one per Section, a Markdown file one per heading (long ones split again).
 import { spawnSync } from 'node:child_process';
@@ -13,7 +13,8 @@ import { deferredDir, layerTasksDir } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import type { Project } from '../../src/core/project.ts';
-import { parseRecord, tasksDir } from '../../src/core/task-record.ts';
+import { parseRecord } from '../../src/core/task-record.ts';
+import { archiveOf, markdownIn, readPlace, tasksLayer, taskStore } from '../../src/core/task-store.ts';
 import { parseItem } from '../plans/deferred.ts';
 
 export const SOURCE_KINDS = ['memory', 'deferred', 'task', 'doc', 'archive'] as const;
@@ -28,7 +29,7 @@ export interface SourceFile {
 	refPath: string;
 	mtimeMs: number;
 	size: number;
-	/** A Task Record in the archive: its repository's record is gone, so it ranks with the archive. */
+	/** A Task Record that left the Short-term window, or the copy of one, so it ranks with the archive. */
 	archived?: boolean;
 }
 
@@ -75,8 +76,6 @@ function statOf(path: string): { mtimeMs: number; size: number } | undefined {
 
 const dayOf = (time: number) => new Date(time).toLocaleDateString('sv-SE');
 
-const markdownIn = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md')).sort() : []);
-
 function trackedMarkdown(root: string): string[] {
 	const out = spawnSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: root, encoding: 'utf8' });
 	if (out.status !== 0) throw new KalfaError(`git ls-files failed in ${root}: ${(out.stderr || out.error?.message || '').trim()}`);
@@ -104,16 +103,31 @@ export function listSources(scope: SourceScope): SourceFile[] {
 
 	const project = scope.project;
 	if (!project || !projectLayer) return files;
-	// The repository's record is the newer one while it is in Short-term
-	// memory; a copy whose record has left the repository is the archive.
-	const repoTasks = markdownIn(tasksDir(project.root));
-	for (const name of repoTasks) add(join(tasksDir(project.root), name), 'task', relative(project.root, join(tasksDir(project.root), name)));
-	const copies = layerTasksDir(projectLayer);
-	for (const name of markdownIn(copies)) if (!repoTasks.includes(name)) add(join(copies, name), 'task', `memory home: tasks/${name}`, true);
+	for (const { dir, name, archived } of taskFiles(project.root, scope.env)) {
+		const path = join(dir, name);
+		const inHome = relative(projectLayer.dir, path);
+		add(path, 'task', inHome.startsWith('..') ? relative(project.root, path) : `memory home: ${inHome}`, archived);
+	}
 	for (const path of trackedMarkdown(project.root)) add(join(project.root, path), 'doc', path);
 	const archives = scope.archives.length ? globSync([...scope.archives], { cwd: project.root, dot: true, absolute: true, onlyFiles: true }) : [];
 	for (const path of archives.sort()) add(path, 'archive', relative(project.root, path));
 	return files;
+}
+
+/**
+ * The files of the repository's Task Records: the ones in Short-term memory,
+ * and the archive. While the checkout still has its records itself, or has not
+ * written one yet, the layer's `tasks/` holds copies, and the checkout's record
+ * is the newer one of two.
+ */
+function taskFiles(root: string, env: NodeJS.ProcessEnv): { dir: string; name: string; archived: boolean }[] {
+	const { main, layer, tasks } = taskStore(root, env);
+	const home = layer ?? tasksLayer(env, main);
+	const own = layer && !readPlace(env, main) ? [] : markdownIn(tasks);
+	return [
+		...own.map((name) => ({ dir: tasks, name, archived: false })),
+		...[layerTasksDir(home), archiveOf(home).tasks].flatMap((dir) => markdownIn(dir).filter((name) => !own.includes(name)).map((name) => ({ dir, name, archived: true }))),
+	];
 }
 
 interface MarkdownPiece {
@@ -233,7 +247,7 @@ function taskChunks(file: SourceFile, text: string): Chunk[] {
 			ref: `${file.refPath}:${line}`,
 			task: id,
 			...(file.archived ? { closed: true } : {}),
-			touched: dayOf(file.mtimeMs),
+			touched: record.header.updated ? dayOf(Date.parse(record.header.updated)) : dayOf(file.mtimeMs),
 		};
 	});
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sectionCommand, taskCommand } from '../../src/cli/commands/task.ts';
@@ -27,6 +27,8 @@ import { hitLine, openIndex, type SearchOptions } from './search.ts';
 import { memorySettings } from './settings.ts';
 import { SHADOW_HITS, type ShadowEntry, shadowDir } from './shadow.ts';
 import { markdownPieces } from './sources.ts';
+import { readRecord } from '../../src/core/task-store.ts';
+import { oldPlace, putOldRecord, putRecord, setWritten } from '../../test/task-fixtures.ts';
 
 const KEY = 'github.com/someone/project';
 const adapters = new Map([[fakeAdapter.name, fakeAdapter]]);
@@ -178,10 +180,10 @@ test('search ranks the relevant Long-term sources first, then the Task Records, 
 	defer('rotation-open', 'open');
 	defer('rotation-dropped', 'dropped');
 	// An older Task Record that matches better: the newer one still leads the Short-term tier.
-	const tasks = join(repo, '.kalfa', 'tasks');
-	const older = join(tasks, 'aaa-older.md');
-	writeFileSync(older, readFileSync(join(tasks, 'feat-rotation.md'), 'utf8').replace('Wrote the rotation.', 'Wrote the rotation: rotate the database password with kluster.'));
-	utimesSync(older, new Date('2026-01-01'), new Date('2026-01-01'));
+	const { id: _, ...newer } = readRecord(repo, 'feat-rotation', env)!;
+	const sections = newer.sections.map((section) => ({ ...section, parts: new Map(section.parts).set('Done', 'Wrote the rotation: rotate the database password with kluster.') }));
+	putRecord(repo, { ...newer, sections, id: 'aaa-older' }, env);
+	setWritten(repo, 'aaa-older', env, new Date('2026-01-01'));
 	const scope = { project: loadProject(repo), env, archives: memorySettings.parse({}).archives };
 	const names = (options?: SearchOptions) =>
 		openIndex(scope)
@@ -203,7 +205,7 @@ test('search ranks the relevant Long-term sources first, then the Task Records, 
 	assert.ok(after.indexOf('vault-b') < after.indexOf('vault-a'), `the record used later leads its tier: ${after.join(', ')}`);
 });
 
-test('task close copies the record into the Memory home and gives the Cleanup of each Remember finding', async () => {
+test('task close gives the Cleanup of each Remember finding; the record stays where it is', async () => {
 	const { repo, env } = machine();
 	await startTask(repo, env, '- The rotation needs kluster.\n- Envoy times out at 15 s.');
 	const close = await run(taskCommand(adapters, modules), repo, env, ['close'], '**Remember:** The close found the timeout.\n\n**Done when:** holds — the test ran.\n');
@@ -211,13 +213,25 @@ test('task close copies the record into the Memory home and gives the Cleanup of
 	const home = memoryHome(env);
 	assert.ok(existsSync(join(home, 'projects', ...KEY.split('/'), 'tasks', 'feat-rotation.md')));
 	assert.equal(existsSync(join(home, 'inbox')), false, 'no inbox is written');
-	assert.deepEqual(homeLog(env), [`close task feat-rotation (${KEY}): copy the record`]);
+	assert.deepEqual(homeLog(env), ['close', 'section "Rotation"', 'start'].map((what) => `task feat-rotation: ${what} (${KEY})`));
 	assert.match(close.out, /^Cleanup of Task feat-rotation \(ADR 0003\)/m);
 	assert.match(close.out, /^- Rotation: The rotation needs kluster\.\n- Rotation: Envoy times out at 15 s\.\n- Task close: The close found the timeout\.$/m);
 	assert.ok(close.out.includes(`--source "Task feat-rotation (${KEY})"`), close.out);
 	assert.match(close.out, /Then mark the record: `kalfa task reconciled --task feat-rotation`\.$/);
 	assert.doesNotMatch(close.out, /Ask the Operator|inbox/);
-	assert.match(close.err + close.out, /Task Record copied to the Memory home; the Cleanup has 3 findings/);
+	assert.match(close.err + close.out, /kalfa: memory: the Cleanup has 3 findings/);
+});
+
+test('task close copies the record of a repository that still has its own into the Memory home', async () => {
+	const { repo, env } = machine();
+	putOldRecord(repo, { id: 'feat-rotation', header: { schema: 1, goal: 'Rotate', branch: 'feat/rotation', status: 'open', started: '2026-11-01' }, sections: [] });
+	const close = await run(taskCommand(adapters, modules), repo, env, ['close', '--task', 'feat-rotation'], '');
+	assert.equal(close.code, 0, close.error ?? close.err);
+	const text = readFileSync(oldPlace(repo, 'tasks', 'feat-rotation.md'), 'utf8');
+	assert.match(text, /\nstatus: closed\n/);
+	assert.equal(readFileSync(join(memoryHome(env), 'projects', ...KEY.split('/'), 'tasks', 'feat-rotation.md'), 'utf8'), text);
+	assert.deepEqual(homeLog(env), [`close task feat-rotation (${KEY}): copy the record`]);
+	assert.match(close.err + close.out, /Task Record copied to the Memory home; the Cleanup has 0 findings/);
 });
 
 test('the Cleanup holds the upkeep only of a layer over its budget: its duplicates and its open items', async () => {

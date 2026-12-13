@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { prepareWorktree } from '../../src/core/worktree.ts';
 import { captureIo } from '../../test/helpers.ts';
 import { cloned, fakeHerdr, git, machine } from '../../test/space-fixtures.ts';
@@ -95,7 +95,7 @@ test('space new with the defaults: the plugin Workspace repository, a new Task o
 	assert.deepEqual(run.asked[1]!.choices, ['New Task', 'Workspace only'], 'no open Task: no Open Task mode');
 	assert.equal(run.asked[5]!.default, 'docs/plan-side.md', 'the only active Plan is the default');
 
-	assert.equal(readRecord(main, 'feat-side')?.header.plan, 'docs/plan-side.md');
+	assert.equal(readRecord(main, 'feat-side', env)?.header.plan, 'docs/plan-side.md');
 	assert.equal(run.io.stdout[0], `The same with flags:\n  kalfa space open ${main} --task feat/side 'Side work' --done-when 'it works' --plan docs/plan-side.md --preset pair`);
 	assert.match(run.starts[0]!.at(-1)!, /Continue the kalfa Task feat-side/);
 	assert.deepEqual(run.starts[1]!.slice(run.starts[1]!.indexOf('--') + 1), ['-n', 'feat-side review', '--model', 'haiku']);
@@ -109,7 +109,7 @@ test('space new with changed values: no Plan, another base, a model per tab and 
 	const run = await form(answers, env);
 	const command = `kalfa space open ${main} --task feat/rel 'Fix the release' --done-when 'release builds' --base origin/release --preset pair --model claude=opus --model review=sonnet --prompt 'Read the release'\\''s notes'`;
 	assert.equal(run.io.stdout[0], `The same with flags:\n  ${command}`);
-	assert.equal(readRecord(main, 'feat-rel')?.header.plan, undefined);
+	assert.equal(readRecord(main, 'feat-rel', env)?.header.plan, undefined);
 	assert.deepEqual(
 		run.starts.map((c) => c.slice(c.indexOf('--') + 1)),
 		[['-n', 'feat-rel', '--model', 'opus', "Read the release's notes"], ['-n', 'feat-rel review', '--model', 'sonnet']],
@@ -120,7 +120,7 @@ test('space new with changed values: no Plan, another base, a model per tab and 
 test('space new on an open Task: the Task is chosen from the open ones, the Workspace mode opens no worktree, and a no keeps everything closed', async () => {
 	const { main, env } = setup();
 	await form([DEFAULT, DEFAULT, 'feat/side', 'Side work', 'it works', DEFAULT, DEFAULT, 'solo', DEFAULT, DEFAULT, false], env);
-	assert.equal(readRecord(main, 'feat-side'), undefined, 'a no at the confirm opens nothing');
+	assert.equal(readRecord(main, 'feat-side', env), undefined, 'a no at the confirm opens nothing');
 
 	prepareWorktree(main, 'feat/side');
 	const started = await form([DEFAULT, DEFAULT, 'feat/side', 'Side work', 'it works', DEFAULT, DEFAULT, 'solo', DEFAULT, DEFAULT, true], env);
@@ -150,7 +150,7 @@ test('space new --mode: new asks no mode; open offers an open Task or the Worksp
 	const { main, env } = setup();
 	const fresh = await form([DEFAULT, 'feat/side', 'Side work', 'it works', DEFAULT, DEFAULT, 'solo', DEFAULT, DEFAULT, true], env, [], ['--mode', 'new']);
 	assert.ok(!fresh.asked.some((q) => q.message === 'What to open'));
-	assert.ok(readRecord(main, 'feat-side'));
+	assert.ok(readRecord(main, 'feat-side', env));
 
 	const open = await form([DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, DEFAULT, false], env, [], ['--mode', 'open']);
 	assert.deepEqual(open.asked[1]!.choices, ['Open Task', 'Workspace only']);

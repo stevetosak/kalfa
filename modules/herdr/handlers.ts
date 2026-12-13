@@ -32,7 +32,7 @@ function labelNotice(exec: HerdrExec, event: CoreEventName, { project, env }: Ha
 	if (!project) return undefined;
 	let finished: string[];
 	try {
-		finished = refreshLabels(exec, project.root, diskLookups(new Map(), env, Date.now()));
+		finished = refreshLabels(exec, project.root, diskLookups(new Map(), env, Date.now(), project));
 	} catch (error) {
 		return `kalfa herdr: the Task labels failed: ${errorText(error)}`;
 	}

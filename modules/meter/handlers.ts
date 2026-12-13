@@ -17,7 +17,7 @@ import { isNotification } from '../../src/core/notification.ts';
 import { type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import { ownOpenTask } from '../../src/core/own-task.ts';
 import type { Project } from '../../src/core/project.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import type { UsageSource } from '../../src/core/usage.ts';
 import { handoffPart } from '../../src/modules/parts.ts';
 import { COMPACT_AT, GUARD_FROM, RESET_FROM } from './budget.ts';
@@ -85,7 +85,7 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	const task = context.wake?.task;
 	const repo = context.wake?.repo;
 	if (event.name !== 'prompt.submit' || !task || !repo || isContinueWord(event.prompt)) return undefined;
-	const record = readRecord(repo, task);
+	const record = readRecord(repo, task, context.env);
 	if (!record) return undefined;
 	const state = record.header.status === 'open' ? 'open' : 'closed';
 	const handoff = handoffPart(record, repo, context.env);

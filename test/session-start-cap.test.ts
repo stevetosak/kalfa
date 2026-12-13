@@ -18,9 +18,11 @@ import { personalLayer, projectLayerOfKey, writeRecords } from '../src/core/memo
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { loadProject } from '../src/core/project.ts';
 import { commitPack, type PackRule } from '../src/core/rules/pack.ts';
-import { readRecord, recordPath, type WorkPart, writeRecord } from '../src/core/task-record.ts';
+import type { WorkPart } from '../src/core/task-record.ts';
+import { readRecord } from '../src/core/task-store.ts';
 import { modules } from '../src/modules/index.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
+import { putRecord, setWritten } from './task-fixtures.ts';
 
 const CAP = claudeAdapter.contextCap!;
 const KEY = 'github.com/o/app';
@@ -33,10 +35,10 @@ const REQUEST_SESSION = { host: 'booster' as const, id: 'request' };
 const long = (what: string) => `${`${what} ${'of a long text '.repeat(400)}`.slice(0, 4995)} END.`;
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-function seedTask(repo: string, id: string, parts?: WorkPart[]): void {
-	startTask(loadProject(repo)!, id, { goal: long(`goal ${id}`), doneWhen: long(`finish ${id}`), parts });
+function seedTask(repo: string, id: string, env: NodeJS.ProcessEnv, parts?: WorkPart[]): void {
+	startTask(loadProject(repo)!, id, { goal: long(`goal ${id}`), doneWhen: long(`finish ${id}`), parts }, env);
 	const section = (n: number) => ({ title: `Section ${n} of ${id}`, parts: new Map([['Done', 'd'], ['Found', long('found')], ['Decisions', long('decided')], ['Remember', `- ${long('remember')}`], ['Next', long(`next ${id}`)]]) });
-	writeRecord(repo, { ...readRecord(repo, id)!, sections: range(5).map(section) });
+	putRecord(repo, { ...readRecord(repo, id, env)!, sections: range(5).map(section) }, env);
 }
 
 function seedMemory(env: NodeJS.ProcessEnv): void {
@@ -67,8 +69,8 @@ function fullMachine() {
 	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\nplans:\n  - docs/*.md\n', '.gitignore': '.kalfa/\n', ...Object.fromEntries(range(40).map((n) => [`docs/plan-${n}.md`, plan(n)])) });
 	execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:o/app.git']);
 	execFileSync('git', ['-C', repo, 'checkout', '-q', '-b', 'feat/own']);
-	for (const id of [...TASKS, OWN]) seedTask(repo, id);
-	seedTask(repo, HELD, TASKS.map((task) => ({ task })));
+	for (const id of [...TASKS, OWN]) seedTask(repo, id, env);
+	seedTask(repo, HELD, env, TASKS.map((task) => ({ task })));
 	seedMemory(env);
 	return { env, repo };
 }
@@ -145,7 +147,7 @@ test("a session's own Task stays in the start in short, and a Handoff too long f
 test('the Recap after days away stays under the cap too', async () => {
 	const machine = fullMachine();
 	const old = new Date(Date.now() - 10 * 24 * 60 * 60_000);
-	for (const id of [...TASKS, OWN, HELD]) utimesSync(recordPath(machine.repo, id), old, old);
+	for (const id of [...TASKS, OWN, HELD]) setWritten(machine.repo, id, machine.env, old);
 	const { context } = await sessionOf(machine, 'none').start('startup');
 	assert.ok(context.length <= CAP, `${context.length} characters`);
 	assert.match(context, /^The Operator comes back to this repository after 10 days/);

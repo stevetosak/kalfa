@@ -14,7 +14,7 @@ import { ownTaskId } from '../../src/core/own-task.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
 import { sleepSync } from '../../src/core/sleep.ts';
-import { readRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { startReset } from './handlers.ts';
 import { driverOf, hostOf } from './host.ts';
 import { report } from './report.ts';
@@ -105,7 +105,7 @@ function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, n
 	const sessionId = adapter?.currentSession?.(io.env);
 	const project = loadProject(io.cwd);
 	const task = project && ownTaskId(project.root, io.env);
-	const record = task ? readRecord(project.root, task) : undefined;
+	const record = task ? readRecord(project.root, task, io.env) : undefined;
 	const { refused } = startReset(
 		{
 			env: io.env,

@@ -52,7 +52,13 @@ const WRITES: Record<string, Step[][]> = {
 	'defer add': [...PER_LAYER, 'agent'].map((layer) => [{ args: ['defer', 'add', '--layer', layer, '--summary', 'Later'], stdin: 'Why.' }]),
 	'defer take': PER_LAYER.map((layer) => [{ args: ['defer', 'take', own(layer, 'item')] }]),
 	'defer drop': PER_LAYER.map((layer) => [{ args: ['defer', 'drop', own(layer, 'item'), 'not needed'] }]),
+	'task start': [[{ args: ['task', 'start', 'A goal', '--done-when', 'it is done', '--task', 'new-task'] }]],
+	'section close': [[{ args: ['section', 'close', 'One', '--task', `${LOCAL}-task`], stdin: PARTS }]],
 	'task close': [[{ args: ['task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }]],
+	'task reconciled': [[{ args: ['task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }, { args: ['task', 'reconciled', '--task', `${LOCAL}-task`] }]],
+	'space open': [[{ args: ['space', 'open', '.', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } }]],
+	worker: [[{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
+	orchestrator: [[{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
 	'request new': [[{ args: ['request', 'new', '--to', `${LOCAL}-two`, '--summary', 'One more'], stdin: 'Please.', ...asker }]],
 	'request take': [[taken]],
 	'request ask': [asked],
@@ -68,15 +74,13 @@ const WRITES: Record<string, Step[][]> = {
 const WRITES_SOMETIMES: Record<string, Step[]> = {
 	'memory activate': [{ args: ['memory', 'activate'] }],
 	'memory migrate': [{ args: ['memory', 'migrate'] }],
+	'task migrate': [{ args: ['task', 'migrate'] }, { args: ['task', 'migrate', '--dry-run'] }],
 	'rule migrate': [{ args: ['rule', 'migrate'] }],
 	'request release': [{ args: ['request', 'release', thread] }],
 	'request nudge': [{ args: ['request', 'nudge'] }],
 	hook: [...['startup', 'clear', 'compact'].map((source) => hook('session.start', { source })), hook('prompt.submit', { prompt: `what of the ${COMMON} notes` })],
-	'section close': [{ args: ['section', 'close', 'One', '--task', `${LOCAL}-task`], stdin: PARTS }],
 	install: [{ args: ['install'] }],
 	build: [{ args: ['build'] }],
-	worker: [{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }],
-	orchestrator: [{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }],
 };
 
 /** The two commands that take something from the Local home to the Shared one. Each shows first what would go and asks for a --yes; what they move then, and what they refuse, is in modules/memory/promote.test.ts and homes.test.ts. */
@@ -121,6 +125,12 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 	],
 	'request show': [{ step: { args: ['request', 'show', threadOf('SIDE')] }, shows: 'own' }],
 	'task show': [{ step: { args: ['task', 'show', '--handoff', '--task', 'SIDE-task'] }, shows: 'own' }],
+	'task list': [
+		{ step: { args: ['task', 'list'] }, shows: 'own' },
+		{ step: { args: ['task', 'list', '--json'] }, shows: 'own' },
+	],
+	recap: [{ step: { args: ['recap'] }, shows: 'own' }],
+	board: [{ step: { args: ['board'] }, shows: 'nothing' }],
 	doctor: [{ step: { args: ['doctor'] }, shows: 'both' }],
 	// Its live thread with another Local project keeps it there.
 	'sync add': [{ step: { args: ['sync', 'add'] }, shows: 'own', refused: true }],
@@ -133,28 +143,22 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 	install: [{ step: { args: ['install', '--dry-run'] }, shows: 'nothing' }],
 };
 
-/** Commands that neither read nor write a home, with what they work on. */
+/** Commands that neither read nor write a home, or read there only the Task Records of their own repository, with what they work on. */
 const NO_HOME: Record<string, string> = {
 	init: 'writes kalfa.yaml',
 	'module list': 'the Module folders',
 	uninstall: 'removes what install wrote in the user folder',
 	link: 'links kalfa into the PATH',
 	unlink: 'takes the links away',
-	'task start': "the repository's Task Records",
-	'task reconciled': "the repository's Task Records",
-	'task list': "the repository's Task Records",
 	'plan list': "the repository's Plans",
 	'plan show': "the repository's Plans",
 	'plan check': "the repository's Plans",
-	recap: "the repository's Task Records, Plans and commits",
 	'docs draft': "the repository's Task Records",
 	'docs check': "the repository's branch",
 	'guardrails pre-push': 'the refs of a push',
 	'herdr continue': 'the Task and the Herdr panes',
-	board: "Herdr's panes and the Task Records of their repositories",
 	'space new': 'a form for space open',
 	'space popup': "Herdr's popup",
-	'space open': 'a Herdr workspace',
 	'meter usage': "the harness's transcripts",
 	'meter auto': "the session's own state",
 	'meter reset': "the session's own state",
@@ -191,10 +195,10 @@ test('every command of kalfa is in a table of this file, so none is without a ch
 
 test('the Modules whose commands read no home import nothing that gives one', () => {
 	const modules = fileURLToPath(new URL('../modules/', import.meta.url));
-	const reading = ['docs', 'guardrails', 'herdr', 'meter'].flatMap((module) =>
+	const reading = ['guardrails'].flatMap((module) =>
 		readdirSync(join(modules, module), { recursive: true, encoding: 'utf8' })
 			.filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
-			.filter((name) => /from '[^']*core\/memory\/(?:homes|session-layers|share)\.ts'/.test(readFileSync(join(modules, module, name), 'utf8')))
+			.filter((name) => /from '[^']*core\/(?:memory\/(?:homes|session-layers|share)|task-store)\.ts'/.test(readFileSync(join(modules, module, name), 'utf8')))
 			.map((name) => `${module}/${name}`),
 	);
 	assert.deepEqual(reading, [], 'a command of it belongs in READS or WRITES now');
@@ -304,6 +308,43 @@ for (const [name, reads] of Object.entries(READS)) {
 		}
 	});
 }
+
+test('the board in a Shared project says nothing of the Task of a Local one, and closes no workspace with its repository', async () => {
+	const world = await filled();
+	const { root, shared, local, ok } = world;
+	git(shared, 'checkout', '-q', '-b', `${SHARED}-task`);
+	git(local, 'checkout', '-q', '-b', `${LOCAL}-task`);
+	assert.match((await ok(local, ['board'])).out, new RegExp(`Task ${SHARED}-task[^]*Task ${LOCAL}-task`), 'a Local project reads both homes');
+	const seen = (await ok(shared, ['board'])).out;
+	assert.match(seen, new RegExp(`Task ${SHARED}-task`));
+	assert.doesNotMatch(seen, new RegExp(LOCAL));
+
+	await ok(shared, ['task', 'close', '--task', `${SHARED}-task`], { stdin: '**Done when:** holds — shown\n' });
+	const both = [shared, local].map((cwd, n) => ({ workspace_id: 'w0', tab_id: `t${n}`, pane_id: `p${n}`, cwd }));
+	writeFileSync(join(root, 'herdr-pane.json'), JSON.stringify({ result: { panes: both } }));
+	assert.match((await ok(shared, ['board', '--clean'])).out, /No finished workspace/, 'the Task of the Local repository can be open');
+	await ok(local, ['task', 'close', '--task', `${LOCAL}-task`], { stdin: '**Done when:** holds — shown\n' });
+	assert.match((await ok(local, ['board', '--clean'])).out, /^- space 0 \(w0/m);
+});
+
+/** The writes to the Task Records of a Shared project that a session outside it can name. */
+const OTHER_RECORDS: Step[] = [
+	{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
+	{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
+	{ args: ['space', 'open', 'SHARED', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } },
+];
+
+test('a Task Record of a Shared project is written from that project alone, and nothing is made before the refusal', async () => {
+	const world = await filled();
+	const before = [world.sharedHome, world.localHome].map(stateOf);
+	for (const step of OTHER_RECORDS) {
+		const { code, err } = await run(world, { ...step, args: step.args.map((arg) => (arg === 'SHARED' ? world.shared : arg)) });
+		assert.equal(code, 1, shown(step));
+		assert.match(err, /the Task Records of github\.com\/o\/\S+ are in another Memory home than the one this session writes to \(ADR 0004\): run this in that repository/, shown(step));
+		assert.equal(git(world.shared, 'branch', '--list', 'feat/*'), '', 'no branch and no worktree stay behind');
+	}
+	assert.deepEqual([world.sharedHome, world.localHome].map(stateOf), before);
+});
 
 test('the commands that carry the Shared home take nothing of the Local one along, and say nothing of it in a Shared project', async () => {
 	for (const where of ['local', 'shared'] as const) {

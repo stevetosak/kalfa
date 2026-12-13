@@ -298,15 +298,18 @@ request threads; their state is read from them and not copied. The rest is what
 a Task Record already has: the goal, the Done when line, the session that
 started it, the report at the close, the Handoff, the go-on after a Reset and
 the Cleanup. A Task belongs to one repository, but so does the Agent, and the
-parts in other repositories are threads. The record lives in the checkout's
-private folder, so it stays on one machine. A Plan was rejected as the record
+parts in other repositories are threads. The record is in the project's layer of
+the Memory home, as every Task Record is since
+[ADR 0004](0004-memory-on-more-than-one-machine.md), and a part names its
+repository by project key, so both can be read on another machine. A Plan was
+rejected as the record
 because it is a tracked page: each change of a part's state would be a commit in
 a repository that may be public, and it names no session and reports to none.
 Work large enough for a Plan has one as well, which the Task Record names. A
 thread from the Agent to itself was rejected as for `kalfa worker`: it has no
 finish line and no parts, both its sides are one Agent, and the requests made
 under it would start at the second hop. A new kind of record in the Memory home
-would fit and, with ADR 0004, reach the other machine, but the Handoff, the
+would fit and reach the other machine as well, but the Handoff, the
 Reset, the Recap, the Cleanup and booster's views would all have to learn it.
 
 A Task is otherwise found by the checked-out branch, and an orchestrator runs in

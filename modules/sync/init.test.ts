@@ -14,6 +14,7 @@ import { copyToShared, planShare, removeFromLocal } from '../../src/core/memory/
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { filledOneHome, LOCAL, type Machine, machine, SHARED } from '../../test/homes-fixtures.ts';
 import { tempDir } from '../../test/helpers.ts';
+import { putOldRecord } from '../../test/task-fixtures.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { importHome } from './init.ts';
 import { REMOTE_REF } from './remote-home.ts';
@@ -169,6 +170,31 @@ test('a file that cannot be read stops init before anything moves; a folder of a
 	rmSync(join(layer, 'broken.md'));
 	await world.ok(world.outside, initArgs(bare, '--yes'));
 	assert.ok(tree(bare).includes(`projects/github.com/o/${SHARED}/data/a-run/README.md`));
+});
+
+const oldRecord = (repo: string, id = 'feat-old') => putOldRecord(repo, { id, header: { schema: 1, goal: 'From before the move', status: 'open', started: '2026-12-01' }, sections: [] });
+
+test('init moves nothing while the Task Records of a listed project are not in its layer, and names the repository; after their move they go along', async () => {
+	const world = await filledOneHome();
+	const bare = bareRemote();
+	const path = oldRecord(world.shared2);
+	oldRecord(world.local);
+	const before = stateOf(world);
+	const where = `github.com/o/${SHARED}-two, in ${world.shared2}: still in ${join(world.shared2, '.kalfa')}`;
+	const { out } = await world.ok(world.outside, initArgs(bare));
+	assert.ok(out.includes(`\nThe Task Records of these projects are not in the Memory home, so they would not go along:\n  ${where}\nIn each repository: kalfa task migrate --dry-run, then kalfa task migrate\nNothing was changed, and kalfa sync init moves nothing before that is put right`), out);
+	const { code, err } = await world.kalfa(world.outside, initArgs(bare, '--yes'));
+	assert.deepEqual([code, err.includes(`nothing was moved. The Task Records of these projects are not in the Memory home, so they would not go along: ${where}. In each`)], [1, true], err);
+	assert.deepEqual(stateOf(world), before);
+	assert.equal(git(bare, 'for-each-ref'), '');
+
+	await world.ok(world.shared2, ['task', 'migrate']);
+	await world.ok(world.outside, initArgs(bare, '--yes'));
+	assert.ok(!existsSync(path));
+	assert.ok(tree(bare).includes(`projects/github.com/o/${SHARED}-two/tasks/feat-old.md`));
+	assert.match((await world.ok(world.shared2, ['task', 'list'])).out, /feat-old/, 'the session there reads it in the Shared home');
+	assert.doesNotMatch(everything(bare), new RegExp(LOCAL));
+	assert.match((await world.kalfa(world.shared2, ['task', 'migrate', '--back'])).err, /is a Shared project now/);
 });
 
 const notesOf = (home: string) => join(projectLayerOfKey(home, `github.com/o/${SHARED}`).dir, 'notes');
@@ -370,6 +396,19 @@ test('a second machine takes the Shared home of the remote; its own home stays w
 	assert.equal(added.code, 1, 'a file that both machines have with another text is joined by hand');
 	assert.match(added.err, new RegExp(`the Shared home already holds another text of projects/github.com/o/${SHARED}/${SHARED}-fact.md; join the two texts by hand`));
 	assert.deepEqual(filesOf(world.memory), before);
+});
+
+test('on a second machine init names the repositories whose Task Records are not in the home, and they move into the Shared one later', async () => {
+	const { bare } = await firstMachine();
+	const { world, args } = await secondMachine(bare);
+	oldRecord(world.shared2);
+	const says = new RegExp(`^The Task Records of these projects are not in the Memory home, so they stay on this machine until they move there\\. In each repository: kalfa task migrate --dry-run, then kalfa task migrate\n  github\\.com/o/${SHARED}-two, in `, 'm');
+	assert.match((await world.ok(world.outside, args.slice(0, -1))).out, says);
+	assert.match((await world.ok(world.outside, args)).out, says);
+	assert.match((await world.ok(world.shared2, ['task', 'list'])).out, /feat-old/, 'it goes on in its old place');
+	await world.ok(world.shared2, ['task', 'migrate']);
+	await world.ok(world.shared2, ['sync']);
+	assert.ok(tree(bare).includes(`projects/github.com/o/${SHARED}-two/tasks/feat-old.md`));
 });
 
 test('a listed project that only the second machine knows comes over with kalfa sync add, and goes to the first', async () => {

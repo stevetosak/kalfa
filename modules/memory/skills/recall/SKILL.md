@@ -10,7 +10,7 @@ Memory records, the Task Records, the tracked Markdown of the repository and
 the old archives. Use the words a page would use: names of tools, commands,
 files and errors. Read the hit at its reference before you rely on it; a hit
 is a pointer, not a proof. Hits come in tiers: the Memory records, the docs and
-the open deferred items; then the Task Records in the repository; then the
+the open deferred items; then the Task Records of the project; then the
 closed records, the archived Task Records and the old archives; the most recently used first in each. A weak match comes
 after every strong one, whatever its tier. kalfa searches for you once: the
 first prompt of a session brings the relevant hits for the prompt and the
@@ -29,9 +29,8 @@ the Cleanup links one. What the Operator states goes straight in: a rule with
 `kalfa rule add` (into its layer's Rule pack), anything else with `kalfa
 memory add`.
 
-**At Task close you do the Cleanup.** kalfa copies the Task Record into the
-Memory home and gives the steps: each finding of the Remember parts and the
-commands for it. Check each finding against the later Sections, which may
+**At Task close you do the Cleanup.** kalfa gives the steps: each finding of
+the Remember parts and the commands for it. Check each finding against the later Sections, which may
 correct it; search for its subject; then confirm, supersede or add its record
 (the Task as its source), or add a rule with `kalfa rule add`. Link it to the
 related records and into the Hub of its subject. When a layer is over its
@@ -41,9 +40,9 @@ decide; do not ask the Operator. Then mark the record with `kalfa task
 reconciled --task <id>`. The steps also list up to three closed records that
 missed their Cleanup, the oldest first: take their findings in the same way,
 with their own Task as the source, and mark each one. A marked record stays
-in the repository while its Plan is open, an open Task names it, or fewer than
-five Active days follow its close; a later Task close then moves it with its
-Checkpoints to the archive in the Memory home, where search still finds it.
+among the Task Records while its Plan is open, an open Task names it, or fewer
+than five Active days follow its close; a later Task close then moves it with its
+Checkpoints to the archive of the project's layer, where search still finds it.
 
 **The lint only reports.** `kalfa memory lint` names stale, duplicate and
 over-budget records, broken links, personal records that link into a

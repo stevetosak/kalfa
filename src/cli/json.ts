@@ -11,13 +11,13 @@
 //   until it knows 2. With 1 kept, it would read each Agent as the owner of no
 //   repository and say nothing.
 // - 1: the first shape.
-import { statSync } from 'node:fs';
 import type { Agent } from '../core/agents.ts';
 import type { NotesPlace } from '../core/memory/notes.ts';
 import type { ModuleEntry } from '../core/module-catalog.ts';
 import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
 import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
+import { lastWrite } from '../core/task-store.ts';
 import type { PartState } from '../modules/parts.ts';
 import type { Io } from './io.ts';
 
@@ -60,7 +60,7 @@ export interface TaskJson {
 	/** Absent while the Task is open, and for one closed before 2026-12-12. */
 	closedAt?: string;
 	reconciled?: string;
-	/** The absolute path of the Task Record, in the main checkout. */
+	/** The absolute path of the Task Record: in the project's layer of the Memory home, or in the main checkout of a repository whose records have not moved there. */
 	record: string;
 	/** When the Task Record was last written, ISO 8601 in UTC. */
 	updated: string;
@@ -282,7 +282,7 @@ export function taskJson(record: TaskRecord): TaskJson {
 		closedAt: header['closed-at'],
 		reconciled: header.reconciled,
 		record: path,
-		updated: statSync(path).mtime.toISOString(),
+		updated: lastWrite(record).toISOString(),
 		sectionTitles: sections.map((s) => s.title),
 		sectionTimes: sections.map((s) => s.closedAt ?? null),
 		next: nextLine(record),

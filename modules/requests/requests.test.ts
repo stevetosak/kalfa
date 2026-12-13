@@ -9,7 +9,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/homes.ts';
 import { homeLockPath } from '../../src/core/memory/home-lock.ts';
-import { readRecord, writeRecord } from '../../src/core/task-record.ts';
+import { readRecord } from '../../src/core/task-store.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo, otherNames } from '../../test/helpers.ts';
 import { end, fakeHost, handlerContext, inSession, machine, named, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
@@ -18,6 +18,7 @@ import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, ses
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { applyVerb, readThread, threadPath, writeThread } from './threads.ts';
 import { workerPrompt } from './worker.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 
 const homeLog = (env: NodeJS.ProcessEnv) => execFileSync('git', ['-C', memoryHome(env), 'log', '--format=%s'], { encoding: 'utf8' }).trim().split('\n').reverse();
 
@@ -378,7 +379,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 	assert.match(started.out, /^Started worker session new2 of Agent infra in .*feat-bigger on Task feat-bigger; the thread notes it\.$/m);
 	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { thread: id }, 'feat-bigger', 'feat/bigger')]]);
 
-	const record = readRecord(repo.main, 'feat-bigger');
+	const record = readRecord(repo.main, 'feat-bigger', base);
 	assert.deepEqual([record?.header.thread, record?.header.branch, record?.header['done-when'], record?.header.status], [id, 'feat/bigger', 'the change is merged', 'open']);
 	const line = readLine(base, named('new2'));
 	assert.deepEqual([line?.task, line?.repo], ['feat-bigger', worktree], "the worker's Resets go on with its Task");
@@ -391,7 +392,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 
 test('a worker start that the host refused runs again with the same Task and worktree', async () => {
 	const id = 'flaky-host';
-	const { infra, repo, main, host } = await takenByMain('Flaky host', id);
+	const { base, infra, repo, main, host } = await takenByMain('Flaky host', id);
 	const refusing = { ...host, start: () => { throw new Error('the core is down'); } };
 	const failed = await request(infra, main, workerArgs(id), '', refusing);
 	assert.match(failed.error ?? '', /booster could not start the worker session: the core is down\. Task feat-bigger and its worktree stay, so the same command can run again/);
@@ -400,7 +401,7 @@ test('a worker start that the host refused runs again with the same Task and wor
 	assert.equal(again.error, undefined);
 	assert.match(again.out, /^Worktree .* exists: using it$/m);
 	assert.match(again.out, /^Task feat-bigger exists for this thread: using it$/m);
-	assert.equal(readRecord(repo.main, 'feat-bigger')?.header.thread, id);
+	assert.equal(readRecord(repo.main, 'feat-bigger', base)?.header.thread, id);
 });
 
 test("a worker start is refused where its close could not report, or where the work is not this session's", async () => {
@@ -416,7 +417,7 @@ test("a worker start is refused where its close could not report, or where the w
 	];
 	for (const [cwd, env, args, h, says] of cases) assert.match((await request(cwd, env, args, '', h)).error ?? '', says, says.source);
 
-	writeRecord(repo.main, { id: 'feat-taken', header: { schema: 1, goal: 'Other work', status: 'open', started: '2026-12-11' }, sections: [] });
+	putRecord(repo.main, { id: 'feat-taken', header: { schema: 1, goal: 'Other work', status: 'open', started: '2026-12-11' }, sections: [] }, base);
 	assert.match((await request(infra, main, workerArgs(id, 'feat/taken'), '', host)).error ?? '', /Task 'feat-taken' exists \(open\); name another branch/);
 
 });
@@ -491,8 +492,8 @@ async function closedWorker(close: [string, string][]) {
 	await request(setup.infra, setup.main, workerArgs(id), '', setup.host);
 	setup.calls.length = 0;
 	const worktree = join(setup.repo.dir, 'proj.worktrees', 'feat-bigger');
-	const record = readRecord(setup.repo.main, 'feat-bigger')!;
-	writeRecord(worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-11' }, close: new Map(close) });
+	const record = readRecord(setup.repo.main, 'feat-bigger', setup.base)!;
+	putRecord(worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-11' }, close: new Map(close) }, setup.base);
 	const worker = { ...inSession(setup.base, 'new2'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' };
 	const closeIn = (env: NodeJS.ProcessEnv, task = 'feat-bigger') =>
 		taskCloseHandler(() => setup.host)({ name: 'task.close', task, record: record.path, session: 's', cwd: worktree } as never, handlerContext(worktree, env));
@@ -538,7 +539,7 @@ test("a worker's close reports nothing where it cannot: another Agent's session,
 	const dropped = await closeIn(worker);
 	assert.match(dropped?.notice ?? '', /the close of Task feat-bigger is not noted in request thread a-bigger-change: 'a-bigger-change' is dropped; note needs it taken or question/);
 	assert.equal(calls.length, 0);
-	writeRecord(repo.main, { id: 'feat-plain', header: { schema: 1, goal: 'Plain', status: 'closed', started: '2026-12-11', closed: '2026-12-11' }, sections: [] });
+	putRecord(repo.main, { id: 'feat-plain', header: { schema: 1, goal: 'Plain', status: 'closed', started: '2026-12-11', closed: '2026-12-11' }, sections: [] }, base);
 	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
 });
 
@@ -552,7 +553,7 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
 	assert.ok(!calls[0]![4]!.includes('\n'), 'the host types the prompt, so it is one line');
-	const header = readRecord(repo.main, 'feat-own')?.header;
+	const header = readRecord(repo.main, 'feat-own', base)?.header;
 	assert.deepEqual([header?.goal, header?.starter, header?.thread, header?.['done-when']], ['Make my change', named('i1'), undefined, 'it is merged']);
 	assert.equal(readLine(base, named('new3'))?.task, 'feat-own', "the worker's Resets go on with its Task");
 });
@@ -598,7 +599,7 @@ test('kalfa worker is refused where the work or its report has no place', async 
 	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
 	assert.match((await worker(free, { ...main, KALFA_AGENT: 'new' }, ownArgs(), host)).error ?? '', /Agent new has no store, so a worker has no repository to work in/);
 
-	writeRecord(repo.main, { id: 'feat-mine', header: { schema: 1, goal: 'My own Task', status: 'open', started: '2026-12-12' }, sections: [] });
+	putRecord(repo.main, { id: 'feat-mine', header: { schema: 1, goal: 'My own Task', status: 'open', started: '2026-12-12' }, sections: [] }, base);
 	assert.match((await worker(infra, main, ownArgs('feat/mine'), host)).error ?? '', /Task 'feat-mine' exists \(open\); name another branch/, "a worker takes over no other session's Task");
 	assert.equal((await worker(infra, main, ownArgs(), host)).error, undefined);
 	assert.match((await worker(infra, main, ownArgs(), host)).error ?? '', /worker session new3 already works in .*feat-own; name another branch/);

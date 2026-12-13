@@ -5,14 +5,17 @@
 // only shows what moves: what is shared once stays in the history of the remote.
 // The other subcommands are the Module's (modules/sync/command.ts), loaded when
 // one of them runs.
+import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
 import { isEmptyShare, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { mainCheckout } from '../../core/private-dir.ts';
 import { loadProject } from '../../core/project.ts';
 import { settingsPath } from '../../core/settings.ts';
 import { editSettings } from '../../core/settings-edit.ts';
-import { excludedBy } from '../../core/sync-list.ts';
+import { excludedBy, listShares } from '../../core/sync-list.ts';
+import { knownCheckouts, MOVE_RECORDS, outsideLayer } from '../../core/task-checkouts.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import type { Prompter } from '../prompter.ts';
@@ -44,13 +47,30 @@ function homesHere(io: Io): TwoHomes {
 	return homes;
 }
 
+/** A project's Task Records go along with its layer, so they have to be in it. */
+function refuseOutside(env: NodeJS.ProcessEnv, root: string, key: string): void {
+	const where = outsideLayer(env, mainCheckout(root));
+	if (where) throw new KalfaError(`the Task Records of ${key} are ${where}, so they would not go along; move them first: ${MOVE_RECORDS}`);
+}
+
+/** The same for every project that a sync list names, one line for each repository. */
+function outsideOf(io: Io, root: string | undefined, projects: () => BoosterProject[] | undefined, list: readonly string[]): string[] {
+	const mains = knownCheckouts(io.env, [...(root ? [root] : []), ...(projects() ?? []).map(({ dir }) => dir)]);
+	return mains.filter((main) => listShares(list, projectKey(main))).flatMap((main) => {
+		const where = outsideLayer(io.env, main);
+		return where ? [`${projectKey(main)}, in ${main}: ${where}`] : [];
+	});
+}
+
 function add(threadsToShare: ThreadsToShare) {
 	return async (args: string[], io: Io): Promise<number> => {
 		const { values } = parseCommandArgs(args, { yes: { type: 'boolean' } });
-		const key = projectKey(requireProject(io).root);
+		const { root } = requireProject(io);
+		const key = projectKey(root);
 		const homes = homesHere(io);
 		const excluded = excludedBy(homes.list, key);
 		if (excluded) throw new KalfaError(`the sync list keeps ${key} on this machine with '${excluded}'; take that pattern out of ${settingsPath(io.env)} first`);
+		refuseOutside(io.env, root, key);
 		const listed = isShared(io.env, key);
 		const plan = (): Share => planShare(homes, { keys: [key], threads: threadsToShare(homes, [key]) });
 
@@ -77,11 +97,11 @@ function add(threadsToShare: ThreadsToShare) {
 }
 
 /** A command of the sync Module; it runs with the Module off too, since it is what turns it on. */
-type SyncRun = (args: string[], io: Io, deps: { threadsOf: ThreadsToShare; project?: string; prompter?: Prompter }) => Promise<number>;
+type SyncRun = (args: string[], io: Io, deps: { threadsOf: ThreadsToShare; outsideOf: (list: readonly string[]) => string[]; project?: string; prompter?: Prompter }) => Promise<number>;
 
 const WORDS = ['init', 'drop', 'export', 'import'];
 
-export function syncCommand(threadsToShare: ThreadsToShare, loadCommands: () => Promise<Record<string, SyncRun>>): Command {
+export function syncCommand(threadsToShare: ThreadsToShare, loadCommands: () => Promise<Record<string, SyncRun>>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
 	const addHere = add(threadsToShare);
 	return {
 		summary: "Share this machine's memory with the Operator's other machines: start, sync at once or finish a repaired merge, and share one more project",
@@ -99,7 +119,7 @@ export function syncCommand(threadsToShare: ThreadsToShare, loadCommands: () => 
 			if (sub && !WORDS.includes(sub)) throw new UsageError(`unknown subcommand '${sub}'`);
 			const project = loadProject(io.cwd);
 			const prompter = process.stdin.isTTY && process.stdout.isTTY ? (await import('../prompter.ts')).inquirerPrompter : undefined;
-			return (await loadCommands())[sub]!(rest, io, { threadsOf: threadsToShare, project: project && projectKey(project.root), prompter });
+			return (await loadCommands())[sub]!(rest, io, { threadsOf: threadsToShare, outsideOf: (list) => outsideOf(io, project?.root, projects, list), project: project && projectKey(project.root), prompter });
 		},
 	};
 }

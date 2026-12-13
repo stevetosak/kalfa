@@ -13,11 +13,11 @@ import { personalLayer, projectKey, projectLayerOfKey } from '../src/core/memory
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
-import { recordPath } from '../src/core/task-record.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { modules } from '../src/modules/index.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, legacyRecord, seedRecord, tempDir, tempRepo } from './helpers.ts';
+import { setWritten } from './task-fixtures.ts';
 
 const pkg = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
 const adapters = new Map([['claude', claudeAdapter]]);
@@ -225,7 +225,7 @@ test('a session start with goals, finish lines and Next steps of 5,000 character
 	assert.match(clear.notice, /Task feat-own: goal feat-own .{500,}…\n {2}Done when: finish feat-own .*…\n/);
 
 	const old = new Date(Date.now() - 10 * 24 * 60 * 60_000);
-	for (const id of ['feat-own', 'other-1', 'other-2', 'other-3', 'other-4']) utimesSync(recordPath(repo, id), old, old);
+	for (const id of ['feat-own', 'other-1', 'other-2', 'other-3', 'other-4']) setWritten(repo, id, env, old);
 	utimesSync(join(repo, '.kalfa', 'last-session'), old, old);
 	const recap = await startOf('startup');
 	assert.ok(recap.context.length < cap && recap.notice.length < cap, `${recap.context.length} and ${recap.notice.length} characters`);
@@ -245,7 +245,7 @@ test('the session report shows the branch Task in full and only the three most r
 	for (const n of [1, 2, 3, 4, 5]) {
 		await task.run(['start', '--task', `other-${n}`, '--done-when', `x${n}`, `Other work ${n}`], captureIo(root, env));
 		const then = new Date(Date.now() - (10 - n) * 60_000);
-		utimesSync(recordPath(root, `other-${n}`), then, then);
+		setWritten(root, `other-${n}`, env, then);
 	}
 	const report = await coreModule.handlers['session.start']!(
 		{ name: 'session.start', source: 'startup', harness: 'fake', cwd: root },

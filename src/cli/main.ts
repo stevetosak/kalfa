@@ -3,7 +3,7 @@ import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
 import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
-import { loadSyncCommands, machineSteps, moduleCommands, modules, threadsToShare, withFolderModules } from '../modules/index.ts';
+import { loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
 import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
@@ -34,7 +34,7 @@ export const commands: Readonly<Record<string, Command>> = {
 	link: linkCommand(() => packageRoot()),
 	unlink: unlinkCommand(() => packageRoot()),
 	hook: hookCommand(adapters, registry),
-	task: taskCommand(adapters, registry),
+	task: taskCommand(adapters, registry, nameThreadSessions),
 	section: sectionCommand(adapters, registry),
 	plan: planCommand,
 	recap: recapCommand,

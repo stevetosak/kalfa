@@ -11,26 +11,20 @@ import { existsSync, readdirSync, readFileSync, rmdirSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { ownersOf, type RegistryMove, readRegistry, registryMove, registryPath } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
+import { filesBelow } from '../files-below.ts';
 import { commitHome, commitsOf, heldBefore, type HomeCommit, homeLog, homeProblems, isCopied, isNote, isUnfinishedNote, type Layer, type LayerName, personalLayer, projectLayerOfKey, recordPath } from './home.ts';
 import { isShared, type Place, type TwoHomes, twoHomes } from './homes.ts';
 
 /** How the commit that takes a project, or one record, out of the Local home starts; the history of a moved record goes on before it. */
 const MOVED = 'moved to the Shared home: ';
 
-/** Every file below `dir`, by its path from there; a note that its writer has not finished is none yet. */
-function filesBelow(dir: string): string[] {
-	if (!existsSync(dir)) return [];
-	return readdirSync(dir, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile())
-		.map((entry) => relative(dir, join(entry.parentPath, entry.name)))
-		.filter((path) => !isUnfinishedNote(path))
-		.sort();
-}
+/** Every file of a layer, by its path from there; a note that its writer has not finished is none yet. */
+const layerFiles = (layer: Layer): string[] => filesBelow(layer.dir).filter((path) => !isUnfinishedNote(path));
 
 /** Whether the project `key` is on the sync list while its layer or its Agent is still in the Local home, where no session of it reads them. */
 export function isLeftBehind(env: NodeJS.ProcessEnv, key: string): boolean {
 	const homes = twoHomes(env);
-	return !!homes && isShared(env, key) && (filesBelow(projectLayerOfKey(homes.local, key).dir).length > 0 || hasAgent(homes.local, key));
+	return !!homes && isShared(env, key) && (layerFiles(projectLayerOfKey(homes.local, key)).length > 0 || hasAgent(homes.local, key));
 }
 
 /** A registry that cannot be read has its own line in doctor, in the projects that may read it. */
@@ -106,7 +100,7 @@ function refuseClash(homes: TwoHomes, share: Share): void {
  */
 export function planShare(homes: TwoHomes, { keys, personal = false, threads }: ToShare): Share {
 	const movesPersonal = personal && !existsSync(personalLayer(homes.shared).dir);
-	const layerOf = (layer: Layer): SharedLayer => ({ name: layer.name, label: layer.label, dir: relative(homes.local, layer.dir), files: filesBelow(layer.dir) });
+	const layerOf = (layer: Layer): SharedLayer => ({ name: layer.name, label: layer.label, dir: relative(homes.local, layer.dir), files: layerFiles(layer) });
 	const layers = [...(personal ? [layerOf(personalLayer(homes.local))] : []), ...keys.map((key) => layerOf(projectLayerOfKey(homes.local, key)))];
 	const known = heldBefore(homes.shared, movedFiles({ layers, threads }).map((file) => ({ path: file, from: join(homes.local, file) })));
 	const moved = layers.map((layer) => (layer.name === 'personal' && !movesPersonal ? { ...layer, files: layer.files.filter((file) => known.has(join(layer.dir, file))) } : layer));

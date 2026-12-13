@@ -20,6 +20,7 @@ import { deferCommand } from '../../modules/plans/command.ts';
 import { plansModule } from '../../modules/plans/handlers.ts';
 import { orchestratorCommand, requestCommand, workerCommand } from '../../modules/requests/command.ts';
 import { requestsModule } from '../../modules/requests/handlers.ts';
+import { nameThreadSessions } from '../../modules/requests/name-sessions.ts';
 import { threadsToShare } from '../../modules/requests/share.ts';
 import { coreModule } from './core.ts';
 
@@ -43,6 +44,9 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 
 /** What the requests Module moves along when a project is shared (`kalfa sync add`, `kalfa sync init`). */
 export { threadsToShare };
+
+/** What the requests Module changes when the Task Records of a repository move into the Memory home (`kalfa task migrate`). */
+export { nameThreadSessions };
 
 /** The sync Module's commands, loaded when one of them runs: they need the secret scanner, which no hook does. */
 export const loadSyncCommands = async () => (await import('../../modules/sync/command.ts')).syncCommands;

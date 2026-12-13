@@ -155,7 +155,6 @@ test('refused on a machine without a sync list, which has one Personal layer', a
 test('refused while the Shared home has no Personal layer: the first record would look like the whole layer, which is still in the Local home', async () => {
 	const world = await filled();
 	commitHome(world.sharedHome, { remove: readdirSync(personalLayer(world.sharedHome).dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)) }, 'as before the import');
-	rmSync(personalLayer(world.sharedHome).dir, { recursive: true });
 	await refuses(world, world.local, [FACT.project], /the Shared home has no Personal layer yet, .*; that layer goes there first, as a whole/);
 	assert.ok(!existsSync(personalLayer(world.sharedHome).dir));
 });

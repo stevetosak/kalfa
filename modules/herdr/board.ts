@@ -10,9 +10,11 @@
 // Operator's sidebar rows name.
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { currentBranch } from '../../src/core/git.ts';
-import { repoRootOf } from '../../src/core/project.ts';
+import { placeOfProject, readsProjectAt } from '../../src/core/memory/homes.ts';
+import { type Project, repoRootOf } from '../../src/core/project.ts';
 import { samePath } from '../../src/core/same-path.ts';
-import { listRecords, nextStep, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { nextStep, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { listRecords, readRecord } from '../../src/core/task-store.ts';
 import { CACHE_TTL_MS } from '../../src/core/usage.ts';
 import type { HerdrExec } from './launcher.ts';
 
@@ -70,8 +72,8 @@ export interface PaneTask {
 /** What the board reads outside Herdr; tests give their own. */
 export interface Lookups {
 	taskAt(cwd: string): PaneTask | undefined;
-	/** Task Records of a repository: how many, and how many are open. */
-	tasksIn(root: string): { total: number; open: number };
+	/** Task Records of a repository: how many, and how many are open; none for a repository whose Tasks this session gets nothing of. */
+	tasksIn(root: string): { total: number; open: number } | undefined;
 	use(agent: HerdrAgent): SessionUse | undefined;
 }
 
@@ -83,26 +85,27 @@ export interface SessionUse {
 	warm: boolean;
 }
 
-/** Lookups from the disk, each repository read once per run. */
-export function diskLookups(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv, now: number): Lookups {
+/** Lookups from the disk for a session in `project`, each repository read once per run; a session in a Shared project gets no Task of a Local one (ADR 0004). */
+export function diskLookups(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv, now: number, project: Project | undefined): Lookups {
 	const tasks = new Map<string, PaneTask | undefined>();
-	const counts = new Map<string, { total: number; open: number }>();
+	const counts = new Map<string, ReturnType<Lookups['tasksIn']>>();
+	const place = placeOfProject(env, project);
 	return {
 		taskAt(cwd) {
 			const root = repoRootOf(cwd);
 			if (!root) return undefined;
 			if (!tasks.has(root)) {
 				const branch = currentBranch(root);
-				tasks.set(root, { root, record: branch ? readRecord(root, taskIdOf(branch)) : undefined });
+				tasks.set(root, { root, record: branch && readsProjectAt(env, place, root) ? readRecord(root, taskIdOf(branch), env) : undefined });
 			}
 			return tasks.get(root);
 		},
 		tasksIn(root) {
 			if (!counts.has(root)) {
-				const records = listRecords(root);
-				counts.set(root, { total: records.length, open: records.filter((r) => r.header.status === 'open').length });
+				const records = readsProjectAt(env, place, root) ? listRecords(root, env) : undefined;
+				counts.set(root, records && { total: records.length, open: records.filter((r) => r.header.status === 'open').length });
 			}
-			return counts.get(root)!;
+			return counts.get(root);
 		},
 		use(agent) {
 			const usage = agent.agent ? adapters.get(agent.agent)?.usage : undefined;
@@ -117,13 +120,13 @@ export function diskLookups(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.
 	};
 }
 
-/** The workspaces whose repositories have Task Records and no open one. */
+/** The workspaces whose repositories have Task Records and no open one; one with a repository whose Tasks this session gets nothing of is none of them. */
 export function finishedWorkspaces(snapshot: Snapshot, lookups: Pick<Lookups, 'tasksIn'>): Set<string> {
 	const finished = new Set<string>();
 	for (const { workspace_id } of snapshot.workspaces) {
 		const roots = new Set(snapshot.panes.filter((p) => p.workspace_id === workspace_id).flatMap((p) => repoRootOf(p.cwd) ?? []));
-		const counts = [...roots].map((root) => lookups.tasksIn(root)).filter((c) => c.total > 0);
-		if (counts.length && counts.every((c) => c.open === 0)) finished.add(workspace_id);
+		const counts = [...roots].map((root) => lookups.tasksIn(root)).filter((c) => c?.total !== 0);
+		if (counts.length && counts.every((c) => c?.open === 0)) finished.add(workspace_id);
 	}
 	return finished;
 }

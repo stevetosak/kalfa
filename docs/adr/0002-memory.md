@@ -48,8 +48,9 @@ git history, committed by the CLI on each write. A project is keyed by its
 `origin` URL, so its work trees and clones share one Project layer; a git-ignored
 folder inside a work tree would be lost with the work tree, and a folder beside
 a public repository is one `.gitignore` mistake away from being published. The
-Task Record stays in the repository, because it belongs to one branch; at Task
-close a copy goes into the Memory home.
+Task Record stayed in the repository at first, because it belongs to one branch,
+with a copy in the Memory home at Task close;
+[ADR 0004](0004-memory-on-more-than-one-machine.md) moves it there as a whole.
 
 **The agent writes through the CLI, and approval follows the source.** `kalfa
 memory add`, `supersede` and `confirm` check the record, set its dates, write

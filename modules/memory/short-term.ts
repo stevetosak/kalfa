@@ -2,9 +2,9 @@
 // missed their Cleanup, and the open Tasks whose records have had no write for
 // a number of Active days. Both are only reported: the next Task close takes
 // in a missed Cleanup, and the Operator decides about an idle Task.
-import { statSync } from 'node:fs';
 import { localDay } from '../../src/core/active-days.ts';
 import type { TaskRecord } from '../../src/core/task-record.ts';
+import { lastWrite } from '../../src/core/task-store.ts';
 
 /** How many Task ids a session start line names before "and N more". */
 const IDS_SHOWN = 3;
@@ -47,8 +47,8 @@ export function idleTasks(records: readonly TaskRecord[], facts: IdleFacts): Idl
 		.sort((a, b) => b.days - a.days || a.id.localeCompare(b.id));
 }
 
-/** The local day of the record file's last write: a Section close or the Task close writes it; a Checkpoint does not, since an idle compaction writes one with no work. */
-export const lastWriteDay = (record: TaskRecord): string => localDay(statSync(record.path).mtime);
+/** The local day of the record's last write: a Section close or the Task close writes it; a Checkpoint does not, since an idle compaction writes one with no work. */
+export const lastWriteDay = (record: TaskRecord): string => localDay(lastWrite(record));
 
 const someOf = (items: readonly string[]) =>
 	items.length > IDS_SHOWN ? `${items.slice(0, IDS_SHOWN).join(', ')} and ${items.length - IDS_SHOWN} more` : items.join(', ');
