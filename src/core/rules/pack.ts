@@ -12,6 +12,7 @@ import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
 import { commitHome, type HomeChange, type Layer } from '../memory/home.ts';
+import { withHomeLock } from '../memory/home-lock.ts';
 import { recordId } from '../memory/record.ts';
 import { parseRule } from '../module-source.ts';
 
@@ -175,6 +176,10 @@ export interface PackChange {
  * rule that changes its form loses the file of its old form.
  */
 export function commitPack(home: string, changes: PackChange[], message: string, also: HomeChange = {}): void {
+	withHomeLock(home, () => commitPackLocked(home, changes, message, also));
+}
+
+function commitPackLocked(home: string, changes: PackChange[], message: string, also: HomeChange): void {
 	const write = changes.flatMap(({ layer, write = [] }) => write.map((rule) => ({ path: packPath(layer, rule.id, rule.form), text: packText(rule) })));
 	const written = new Set(write.map((w) => w.path));
 	const remove = changes.flatMap(({ layer, remove = [] }) => remove.flatMap((rule) => filesOf(layer, rule))).filter((path) => !written.has(path));

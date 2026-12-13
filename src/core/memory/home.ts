@@ -3,11 +3,13 @@
 // layer is `projects/<host>/<owner>/<repo>/`, keyed by its `origin` URL, so
 // every work tree and clone of a repository shares it.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { KalfaError } from '../errors.ts';
 import { machineDataDir } from '../machine-paths.ts';
 import type { Project } from '../project.ts';
+import { sleepSync } from '../sleep.ts';
+import { withHomeLock } from './home-lock.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
 export type LayerName = 'personal' | 'project';
@@ -166,8 +168,35 @@ export function projectCheckpointsDir(home: string, project: Project): string {
 // write never waits on a prompt or on the Operator's global git settings.
 const GIT_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=kalfa', '-c', 'user.email=kalfa@localhost'];
 
+/** How long a write waits for a git that kalfa's lock does not cover; with the lock's own wait it stays under a hook's 10 s. */
+const INDEX_WAIT_MS = 2_000;
+/** An index lock this old belongs to no git that still works: one that was killed left it. */
+const INDEX_STALE_MS = 60_000;
+
+/**
+ * Waits until no other git holds the home's index: one run by hand, or the
+ * last one of a kalfa that was killed, which ends by itself. Throws when it
+ * stays; a lock file that a killed git left is removed.
+ */
+function freeIndex(home: string): void {
+	const lock = join(home, '.git', 'index.lock');
+	const end = Date.now() + INDEX_WAIT_MS;
+	for (;;) {
+		const since = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+		if (since === undefined) return;
+		if (Date.now() - since > INDEX_STALE_MS) return rmSync(lock, { force: true });
+		if (Date.now() >= end) throw new KalfaError(`Memory home: another git command works in it (${lock}), so this change was not written`);
+		sleepSync(20);
+	}
+}
+
 function git(home: string, args: string[]): string {
-	const out = spawnSync('git', [...GIT_CONFIG, ...args], { cwd: home, encoding: 'utf8' });
+	const run = () => spawnSync('git', [...GIT_CONFIG, ...args], { cwd: home, encoding: 'utf8' });
+	let out = run();
+	if (out.status !== 0 && out.stderr?.includes('index.lock')) {
+		freeIndex(home);
+		out = run();
+	}
 	if (out.status !== 0) throw new KalfaError(`Memory home: git ${args[0]} failed: ${(out.stderr || out.error?.message || '').trim()}`);
 	return out.stdout;
 }
@@ -176,6 +205,14 @@ function git(home: string, args: string[]): string {
 function ensureHome(home: string): void {
 	mkdirSync(home, { recursive: true });
 	if (!existsSync(join(home, '.git'))) git(home, ['init', '-q']);
+}
+
+/** Puts `text` at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
+function replaceFile(home: string, path: string, text: string): void {
+	const whole = join(home, '.git', 'kalfa-write');
+	writeFileSync(whole, text);
+	mkdirSync(dirname(path), { recursive: true });
+	renameSync(whole, path);
 }
 
 export interface HomeChange {
@@ -188,10 +225,17 @@ export interface HomeChange {
 /**
  * Writes and removes files in the Memory home and commits them as one change
  * with `message`. Changes made by hand since the last write are committed
- * first, on their own, so the history says who changed what.
+ * first, on their own, so the history says who changed what. It holds the
+ * home's lock; a caller whose text comes from a file of the home takes the lock
+ * itself before it reads (withHomeLock).
  */
 export function commitHome(home: string, change: HomeChange, message: string): void {
+	withHomeLock(home, () => commitLocked(home, change, message));
+}
+
+function commitLocked(home: string, change: HomeChange, message: string): void {
 	ensureHome(home);
+	freeIndex(home);
 	const inside = (path: string) => {
 		const rel = relative(home, path);
 		if (!rel || rel.startsWith('..')) throw new KalfaError(`Memory home: ${path} is outside ${home}`);
@@ -203,8 +247,7 @@ export function commitHome(home: string, change: HomeChange, message: string): v
 	}
 	const written = (change.write ?? []).map(({ path, text }) => {
 		const rel = inside(path);
-		mkdirSync(dirname(path), { recursive: true });
-		writeFileSync(path, text);
+		replaceFile(home, path, text);
 		return rel;
 	});
 	const removed = (change.remove ?? []).flatMap((path) => {

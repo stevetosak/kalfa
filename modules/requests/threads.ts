@@ -18,6 +18,7 @@ import { AGENT_NAME } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type HostSession, hostSessionSchema, sameSession } from '../../src/core/host-session.ts';
 import { commitHome } from '../../src/core/memory/home.ts';
+import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { recordId, slugOf } from '../../src/core/memory/record.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
 
@@ -131,7 +132,7 @@ export function readThread(home: string, id: string): Thread {
 	return parseThread(readFileSync(path, 'utf8'), path, id);
 }
 
-/** Writes the thread and commits it in the Memory home with `message`. */
+/** Writes the thread and commits it in the Memory home with `message`. Whoever changes a thread holds the home's lock from its read on (withHomeLock). */
 export function writeThread(home: string, thread: Thread, message: string): void {
 	commitHome(home, { write: [{ path: threadPath(home, thread.id), text: renderThread(thread) }] }, message);
 }
@@ -224,6 +225,15 @@ export function applyVerb(thread: Thread, verb: Exclude<Verb, 'request'>, act: A
 	if (verb === 'take' && act.session) next.taker = act.session;
 	next.messages = [...thread.messages, { verb, by: act.by, at: act.at, ...(text ? { text } : {}) }];
 	return next;
+}
+
+/** Adds a step of the receiver's work to the thread as it is now, in one commit; returns the thread with it. `what` names the step in the history. */
+export function noteStep(home: string, id: string, step: Pick<Act, 'by' | 'at' | 'text'>, what: string): Thread {
+	return withHomeLock(home, () => {
+		const next = applyVerb(readThread(home, id), 'note', { side: 'receiver', ...step });
+		writeThread(home, next, `request note ${id} (${step.by}): ${what}`);
+		return next;
+	});
 }
 
 /** The threads to `agent` that the session `session` works on now: it took them, or kalfa started it for their receiver. */

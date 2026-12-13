@@ -15,10 +15,12 @@
 // sessions close once their turn has ended.
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
+import { KalfaError } from '../../src/core/errors.ts';
 import type { HostName } from '../../src/core/host-session.ts';
+import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { isActor, leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
-import { type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
+import { readThread, type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
 /** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */
 export const RENUDGE_MS = 5 * 60_000;
@@ -130,7 +132,7 @@ export function deliverAll(nudges: readonly Nudge[], deps: DeliveryDeps): Delive
 	});
 }
 
-export function deliveryLine(d: Delivery): string {
+function deliveryLine(d: Delivery): string {
 	switch (d.how) {
 		case 'session':
 			return `nudged Agent ${d.agent} in session ${d.id}, the one on the thread`;
@@ -144,18 +146,31 @@ export function deliveryLine(d: Delivery): string {
 /**
  * Writes what the deliveries changed in `thread`: the request session started
  * for a side, and, for a nudge to take it (`take`), the time it reached the
- * receiver. Returns the thread as written; the same thread when nothing changed.
+ * receiver. A delivery takes seconds, and the session it reached can act at
+ * once, so the change goes into the thread as it is now. Returns the thread as
+ * written, the same one when nothing changed, and a line for each delivery. A
+ * refused write is one line more and no error, since the nudges are sent.
  */
-export function recordDeliveries(home: string, thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): Thread {
+export function recordDeliveries(home: string, thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): { thread: Thread; lines: string[] } {
+	const lines = deliveries.map(deliveryLine);
 	const started = deliveries.filter((d) => d.how === 'started');
 	const reached = take && deliveries.some((d) => d.side === 'receiver' && d.how !== 'none');
-	if (!started.length && !reached) return thread;
-	const sessions = { ...thread.sessions };
-	for (const d of started) sessions[d.side] = { host: d.host, id: d.id };
-	const next: Thread = { ...thread, ...(started.length ? { sessions } : {}), ...(reached ? { nudged: at } : {}) };
+	if (!started.length && !reached) return { thread, lines };
 	const agents = [...new Set(deliveries.filter((d) => d.how !== 'none').map((d) => d.agent))];
-	writeThread(home, next, `request nudged ${thread.id} (${agents.join(', ')})`);
-	return next;
+	try {
+		const written = withHomeLock(home, () => {
+			const current = readThread(home, thread.id);
+			const sessions = { ...current.sessions };
+			for (const d of started) sessions[d.side] = { host: d.host, id: d.id };
+			const next: Thread = { ...current, ...(started.length ? { sessions } : {}), ...(reached ? { nudged: at } : {}) };
+			writeThread(home, next, `request nudged ${thread.id} (${agents.join(', ')})`);
+			return next;
+		});
+		return { thread: written, lines };
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return { thread, lines: [...lines, `the thread does not note this: ${error.message}`] };
+	}
 }
 
 /** The most characters of a thread's summary in a result. */

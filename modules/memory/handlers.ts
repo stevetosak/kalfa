@@ -257,7 +257,7 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 	const text = readFileSync(event.record, 'utf8');
 	const record = parseRecord(text, event.record, event.task);
 	const key = projectKey(project.root);
-	commitHome(home, { write: [{ path: join(projectTasksDir(home, project), `${record.id}.md`), text }] }, `close task ${record.id} (${key}): copy the record`);
+	const copied = copyRecord(home, project, record.id, text);
 	const findings = rememberFindings(record);
 	const missed: MissedCleanup[] = missedCleanups(listRecords(project.root))
 		.filter((r) => r.id !== record.id)
@@ -265,13 +265,23 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 	const takenIn = missed.slice(0, MISSED_PER_CLOSE).map((m) => m.id);
 	const upkeep = upkeepHere(project, context.settings, context.env);
 	const notice = [
-		`kalfa: memory: Task Record copied to the Memory home; the Cleanup has ${plural(findings.length, 'finding')}`,
+		`kalfa: memory: ${copied}; the Cleanup has ${plural(findings.length, 'finding')}`,
 		...(takenIn.length ? [`kalfa: memory: the Cleanup takes in ${plural(takenIn.length, 'missed Cleanup')}: ${takenIn.join(', ')}`] : []),
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
 		...windowNotice(project, home, settingsOf(context)['window-days']),
 	].join('\n');
 	const agent = sessionContext(context.env, project).agentLayer?.agent;
 	return { context: cleanupSteps({ id: record.id, key, agent }, findings, upkeep, missed), notice };
+}
+
+/** Copies the closed Task Record into the Memory home, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. */
+function copyRecord(home: string, project: Project, id: string, text: string): string {
+	try {
+		commitHome(home, { write: [{ path: join(projectTasksDir(home, project), `${id}.md`), text }] }, `close task ${id} (${projectKey(project.root)}): copy the record`);
+		return 'Task Record copied to the Memory home';
+	} catch (error) {
+		return `the Task Record is not copied to the Memory home; it stays in .kalfa until its move to the archive (${(error as Error).message})`;
+	}
 }
 
 /** Moves the records outside the window to the archive; a failure keeps them and is only reported, since the close and its Cleanup matter more. */

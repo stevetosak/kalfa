@@ -134,13 +134,13 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 	return { task, worktree, session, notes };
 }
 
-/** Starts a worker for a taken thread; returns the thread with the start noted, to be written. */
-export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: StartDeps): { started: WorkerStart; noted: Thread } {
+/** Starts a worker for a taken thread; returns the note of the start too, for the thread. */
+export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: StartDeps): { started: WorkerStart; note: string } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
 	const { session, task, worktree } = started;
-	const text = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${order.repo}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
-	return { started, noted: applyVerb(thread, 'note', { side: 'receiver', by: agent.name, at: deps.now, text }) };
+	const note = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${order.repo}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
+	return { started, note };
 }
 
 /** Whether the Task's work is done: its finish line holds. */

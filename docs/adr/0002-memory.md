@@ -198,3 +198,43 @@ rest going to the Stored tier. The open Tasks other than the branch's are
 named in one line each, only the three most recently written, with a count of
 the rest. A report past nine tenths of the cap prints a line to the Operator
 at that session start, and `kalfa doctor` shows its size against the cap.
+
+## Amendment 2026-12-13: one writer at a time
+
+Workers, request sessions and orchestrators write to the one Memory home side by
+side, and nothing kept them apart. Two commits could meet on git's own index
+lock, and one could take the half-done write of the other into its commit of
+hand edits. The larger fault was before the commit: a write reads a file of the
+home, changes it and writes it whole, so the second of two writers put back what
+the first had changed. A request session that took its thread while the asking
+session was still noting whom it had reached lost its take that way.
+
+**A change holds the home's lock from its read to its commit.** Every write goes
+through `commitHome`, which takes the lock itself; a command whose text comes
+from a file of the home (a thread, a record, a Rule pack, a deferred item, the
+list of Task Records that leave for the archive) takes it before it reads. A
+call inside a change of the same process runs under the lock that is held. What
+takes long stays outside: the start of a session, a nudge, the text on stdin. A
+change that follows one of these reads the file again. `withHomeLock` is the only
+place that knows the lock, so anything else that moves the home's files can take
+the same one.
+
+**A read takes no lock.** Each file is replaced in one step, so a read sees the
+old text or the new one.
+
+**The kernel holds the lock, not a file that says who has it.** It is SQLite's
+exclusive lock on an empty file beside the home, through the SQLite that is part
+of Node (22.13 and later). It ends with the process that holds it, also when that
+one is killed. A lock file with a process id was rejected: to judge one stale
+goes wrong when the id was used again, between two sandboxes that cannot see
+each other's processes, and when two waiters remove the same one. The npm
+packages either work that way too, with a lock that is stale only after seconds
+without a sign of life, or need a compiled add-on. The `flock` program is not on
+macOS.
+
+**At its limit a write fails and says so.** A write waits 5 s, which is under the
+10 s of a hook; with 80 writers at the same moment the last one waited 3 s. Then
+it stops with the reason before it has written anything, and the command can run
+again. A git command run by hand in the home is waited for in the same way, for
+2 s. An index lock older than a minute was left by a git that was killed, and
+the next write removes it.

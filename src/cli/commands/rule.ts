@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { allLayers, type Layer, type LayerChoice, memoryHome, projectKey, readLayer, recordPath } from '../../core/memory/home.ts';
+import { withHomeLock } from '../../core/memory/home-lock.ts';
 import { sessionLayers } from '../../core/memory/session-layers.ts';
 import { checkHeader, type MemoryRecord, renderMemoryRecord, ruleText, slugOf } from '../../core/memory/record.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
@@ -101,6 +102,48 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 
 const describe = (rule: PackRule) => (rule.form === 'path' ? `path ${rule.paths!.join(', ')}` : rule.form === 'skill' ? `skill: ${rule.description}` : 'always');
 
+/**
+ * Every active rule record of every layer goes into its layer's pack with
+ * its text unchanged and loading always; the record is closed with a
+ * pointer to its file. One commit; nothing is written when a rule id is
+ * already in a pack.
+ */
+function migrateRules(io: Io, dryRun: boolean): Layer[] {
+	const home = memoryHome(io.env);
+	const date = today();
+	const moves = allLayers(home).flatMap((layer) => {
+		const records = readLayer(layer).filter((r) => r.header.type === 'rule' && r.header.status === 'active');
+		return records.length ? [{ layer, records, pack: readPack(layer) }] : [];
+	});
+	const clashes = moves.flatMap(({ layer, records, pack }) => records.filter((r) => pack.some((rule) => rule.id === r.id)).map((r) => `${layer.label}: ${r.id}`));
+	if (clashes.length) throw new KalfaError(`these rules are already in their Rule pack, so nothing was moved: ${clashes.join(', ')}`);
+	if (!moves.length) {
+		io.out('no active rule records; nothing to move');
+		return [];
+	}
+	const records: Array<{ path: string; text: string }> = [];
+	const changes = moves.map(({ layer, records: rules }) => {
+		const write = rules.map((record): PackRule => ({ id: record.id, form: 'always', text: ruleText(record) }));
+		for (const record of rules) {
+			const pointer = `Moved to the Rule pack on ${date}: ${packPath(layer, record.id, 'always')}.`;
+			const closed: MemoryRecord = { ...record, header: checkHeader({ ...record.header, status: 'closed' }), body: record.body ? `${record.body}\n\n${pointer}` : pointer };
+			records.push({ path: recordPath(layer, record.id), text: renderMemoryRecord(closed) });
+		}
+		io.out(`${layer.label}: ${write.length} rule record(s) → ${packPath(layer, '<id>', 'always')}`);
+		return { layer, write };
+	});
+	const total = changes.reduce((n, c) => n + c.write.length, 0);
+	if (dryRun) {
+		io.out(`dry run: ${total} rule(s) would move; nothing was written`);
+		return [];
+	}
+	commitPack(home, changes, `migrate ${total} rule record(s) to the Rule packs`, { write: records });
+	io.out(`Moved ${total} rule(s); each record is closed with a pointer to its file`);
+	const projects = changes.filter((c) => c.layer.name === 'project').map((c) => c.layer.label);
+	if (projects.length) io.out(`Run kalfa build in each of these repositories to write their rules as files (until then they load from the session report): ${projects.join(', ')}`);
+	return changes.map((c) => c.layer);
+}
+
 type Subcommand = (args: string[], io: Io) => Promise<Layer[]>;
 
 const subcommands: Record<string, Subcommand> = {
@@ -111,11 +154,17 @@ const subcommands: Record<string, Subcommand> = {
 		if (!values.summary?.trim()) throw new UsageError('give --summary "<the rule, one line>"');
 		if (values.summary.includes('\n')) throw new UsageError('the summary is the rule in one line; the reasons go on stdin');
 		const layer = layerFor(io, name);
-		const pack = readPack(layer);
-		if (values.id && pack.some((r) => r.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
 		const form = formOf(values) ?? { form: 'always' };
-		const rule = checkPackRule({ id: values.id ?? uniqueId(pack, slugOf(values.summary)), ...form, text: compose(values.summary, await io.stdin()) }, limits(io));
-		commitPack(memoryHome(io.env), [{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
+		const wanted = values.id ?? slugOf(values.summary);
+		const text = compose(values.summary, await io.stdin());
+		const home = memoryHome(io.env);
+		const rule = withHomeLock(home, () => {
+			const pack = readPack(layer);
+			if (values.id && pack.some((r) => r.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
+			const rule = checkPackRule({ id: uniqueId(pack, wanted), ...form, text }, limits(io));
+			commitPack(home, [{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
+			return rule;
+		});
 		io.out(`Added the rule ${rule.id} (${describe(rule)}) to the ${layer.label} layer: ${packPath(layer, rule.id, rule.form)}`);
 		return [layer];
 	},
@@ -125,13 +174,19 @@ const subcommands: Record<string, Subcommand> = {
 		const [id, ...extra] = positionals;
 		if (!id || extra.length) throw new UsageError('give the id of one rule');
 		if (values.summary?.includes('\n')) throw new UsageError('the summary is the rule in one line; the reasons go on stdin');
-		const { layer, rule: old } = findRule(io, id, layerName(values.layer));
-		const form = formOf(values) ?? { form: old.form, paths: old.paths, description: old.description };
+		const name = layerName(values.layer);
+		const newForm = formOf(values);
 		const rest = (await io.stdin()).trim();
-		const text = compose(values.summary ?? firstLine(old.text), rest || restOf(old.text));
-		const rule = checkPackRule({ id, ...form, text }, limits(io));
-		if (isDeepStrictEqual(rule, old)) throw new KalfaError(`nothing to change in '${id}': give --summary, a form (--path, --skill, --always) or new reasons on stdin`);
-		commitPack(memoryHome(io.env), [{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
+		const home = memoryHome(io.env);
+		const { layer, rule } = withHomeLock(home, () => {
+			const { layer, rule: old } = findRule(io, id, name);
+			const form = newForm ?? { form: old.form, paths: old.paths, description: old.description };
+			const text = compose(values.summary ?? firstLine(old.text), rest || restOf(old.text));
+			const rule = checkPackRule({ id, ...form, text }, limits(io));
+			if (isDeepStrictEqual(rule, old)) throw new KalfaError(`nothing to change in '${id}': give --summary, a form (--path, --skill, --always) or new reasons on stdin`);
+			commitPack(home, [{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
+			return { layer, rule };
+		});
 		io.out(`Changed the rule ${id} (${describe(rule)}) in the ${layer.label} layer`);
 		return [layer];
 	},
@@ -141,8 +196,13 @@ const subcommands: Record<string, Subcommand> = {
 		const [id, ...reasonWords] = positionals;
 		const reason = reasonWords.join(' ').replace(/\s+/g, ' ').trim();
 		if (!id || !reason) throw new UsageError('give the id and the reason: kalfa rule remove <id> "<why it no longer holds>"');
-		const { layer, rule } = findRule(io, id, layerName(values.layer));
-		commitPack(memoryHome(io.env), [{ layer, remove: [rule] }], `remove rule ${id} (${layer.label}): ${reason}`);
+		const name = layerName(values.layer);
+		const home = memoryHome(io.env);
+		const layer = withHomeLock(home, () => {
+			const { layer, rule } = findRule(io, id, name);
+			commitPack(home, [{ layer, remove: [rule] }], `remove rule ${id} (${layer.label}): ${reason}`);
+			return layer;
+		});
 		io.out(`Removed the rule ${id} from the ${layer.label} layer; the Memory home's history keeps it`);
 		return [layer];
 	},
@@ -163,47 +223,10 @@ const subcommands: Record<string, Subcommand> = {
 		return [];
 	},
 
-	/**
-	 * Every active rule record of every layer goes into its layer's pack with
-	 * its text unchanged and loading always; the record is closed with a
-	 * pointer to its file. One commit; nothing is written when a rule id is
-	 * already in a pack.
-	 */
 	async migrate(args, io) {
 		const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
-		const home = memoryHome(io.env);
-		const date = today();
-		const moves = allLayers(home).flatMap((layer) => {
-			const records = readLayer(layer).filter((r) => r.header.type === 'rule' && r.header.status === 'active');
-			return records.length ? [{ layer, records, pack: readPack(layer) }] : [];
-		});
-		const clashes = moves.flatMap(({ layer, records, pack }) => records.filter((r) => pack.some((rule) => rule.id === r.id)).map((r) => `${layer.label}: ${r.id}`));
-		if (clashes.length) throw new KalfaError(`these rules are already in their Rule pack, so nothing was moved: ${clashes.join(', ')}`);
-		if (!moves.length) {
-			io.out('no active rule records; nothing to move');
-			return [];
-		}
-		const records: Array<{ path: string; text: string }> = [];
-		const changes = moves.map(({ layer, records: rules }) => {
-			const write = rules.map((record): PackRule => ({ id: record.id, form: 'always', text: ruleText(record) }));
-			for (const record of rules) {
-				const pointer = `Moved to the Rule pack on ${date}: ${packPath(layer, record.id, 'always')}.`;
-				const closed: MemoryRecord = { ...record, header: checkHeader({ ...record.header, status: 'closed' }), body: record.body ? `${record.body}\n\n${pointer}` : pointer };
-				records.push({ path: recordPath(layer, record.id), text: renderMemoryRecord(closed) });
-			}
-			io.out(`${layer.label}: ${write.length} rule record(s) → ${packPath(layer, '<id>', 'always')}`);
-			return { layer, write };
-		});
-		const total = changes.reduce((n, c) => n + c.write.length, 0);
-		if (values['dry-run']) {
-			io.out(`dry run: ${total} rule(s) would move; nothing was written`);
-			return [];
-		}
-		commitPack(home, changes, `migrate ${total} rule record(s) to the Rule packs`, { write: records });
-		io.out(`Moved ${total} rule(s); each record is closed with a pointer to its file`);
-		const projects = changes.filter((c) => c.layer.name === 'project').map((c) => c.layer.label);
-		if (projects.length) io.out(`Run kalfa build in each of these repositories to write their rules as files (until then they load from the session report): ${projects.join(', ')}`);
-		return changes.map((c) => c.layer);
+		if (values['dry-run']) return migrateRules(io, true);
+		return withHomeLock(memoryHome(io.env), () => migrateRules(io, false));
 	},
 };
 

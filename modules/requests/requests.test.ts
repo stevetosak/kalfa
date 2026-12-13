@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
+import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo } from '../../test/helpers.ts';
@@ -14,7 +16,7 @@ import { end, fakeHost, handlerContext, inSession, machine, ownArgs, ownClose, o
 import { cloned } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
-import { readThread, threadPath } from './threads.ts';
+import { applyVerb, readThread, threadPath, writeThread } from './threads.ts';
 import { workerPrompt } from './worker.ts';
 
 const homeLog = (env: NodeJS.ProcessEnv) => execFileSync('git', ['-C', memoryHome(env), 'log', '--format=%s'], { encoding: 'utf8' }).trim().split('\n').reverse();
@@ -429,6 +431,55 @@ test("a worker start is refused when the requests Module is off in the worker's 
 	await request(infra, main, ['take', 'off-there'], '', host);
 	const refused = await request(infra, main, workerArgs('off-there'), '', host);
 	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report/);
+});
+
+const KALFA = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url));
+
+test('a request session that takes its thread while the asker still starts it keeps its take, and the thread names the session', async () => {
+	const { base, app, infra } = machine();
+	const { host } = fakeHost([], { 'github.com/o/infra': infra });
+	const start = host.start.bind(host);
+	host.start = (...args) => {
+		// A process of its own: the start must not hold the lock of the Memory home.
+		execFileSync(process.execPath, [KALFA, 'request', 'take', 'a-database'], { cwd: infra, env: { HOME: base.HOME, PATH: dirname(process.execPath) + delimiter + process.env.PATH }, stdio: ['ignore', 'ignore', 'pipe'] });
+		return start(...args);
+	};
+	const asked = await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
+	assert.equal(asked.error, undefined);
+	const thread = readThread(memoryHome(base), 'a-database');
+	assert.deepEqual([thread.status, thread.messages.map((m) => m.verb)], ['taken', ['request', 'take']]);
+	assert.equal(thread.sessions?.receiver?.id, 'new0');
+});
+
+test('a request whose nudge cannot be noted in the thread is told as sent, with the reason, so nobody sends it again', async () => {
+	const { base, app, infra } = machine();
+	const { host } = fakeHost([], { 'github.com/o/infra': infra });
+	const start = host.start.bind(host);
+	const lock = homeLockPath(memoryHome(base));
+	host.start = (...args) => {
+		rmSync(lock);
+		mkdirSync(lock);
+		return start(...args);
+	};
+	const asked = await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
+	assert.deepEqual([asked.code, asked.error], [0, undefined]);
+	assert.match(asked.out, /^started request session new0 of Agent infra for the thread, with the nudge$/m);
+	assert.match(asked.out, /^the thread does not note this: Memory home: this change was not written, because the lock .* cannot be taken: /m);
+});
+
+test('a thread that is dropped while its worker starts stays dropped, and the start is told with the reason it is not noted', async () => {
+	const id = 'a-bigger-change';
+	const { base, infra, main, host } = await takenByMain('A bigger change', id);
+	const start = host.start.bind(host);
+	host.start = (...args) => {
+		const home = memoryHome(base);
+		writeThread(home, applyVerb(readThread(home, id), 'drop', { side: 'asker', by: 'work', at: new Date().toISOString(), text: 'Not needed.' }), 'drop');
+		return start(...args);
+	};
+	const started = await request(infra, main, workerArgs(id), '', host);
+	assert.match(started.out, /^Started worker session new2 of Agent infra in .* on Task feat-bigger, but the thread does not note it: 'a-bigger-change' is dropped; note needs it taken or question\.$/m);
+	const thread = readThread(memoryHome(base), id);
+	assert.deepEqual([thread.status, thread.messages.at(-1)?.verb], ['dropped', 'drop']);
 });
 
 /** What a worker that is done reads at its Task close. */
