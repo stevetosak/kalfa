@@ -1,7 +1,9 @@
 // `kalfa memory`: the memory Module owns Long-term memory (ADR 0003), so it
-// owns the whole command: the record subcommands (records.ts), search, lint
-// and the Migration of the Task Records (migrate.ts). The Core keeps the Memory home, the record format and the use
-// counts, which its own commands and the session start read too.
+// owns the whole command: the record subcommands (records.ts), the way of one
+// record into the Shared home (promote.ts), search, lint and the Migration of
+// the Task Records (migrate.ts). The Core keeps the Memory home, the record
+// format and the use counts, which its own commands and the session start read
+// too.
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { requireModule, requireProject } from '../../src/cli/project.ts';
@@ -13,6 +15,7 @@ import { loadSettings } from '../../src/core/settings.ts';
 import { findingLine } from './lint.ts';
 import { migrate, migrationLines, migrationPlan } from './migrate.ts';
 import { lintHere, settingsOf, sourceScope } from './handlers.ts';
+import { PROMOTE_USAGE, promote } from './promote.ts';
 import { type MemorySubcommand, RECORD_USAGE, recordSubcommands } from './records.ts';
 import { type Hit, openIndex } from './search.ts';
 
@@ -68,7 +71,7 @@ async function migrateCommand(args: string[], io: Io): Promise<number> {
 	return result.failure ? 1 : 0;
 }
 
-const subcommands: Record<string, MemorySubcommand> = { ...recordSubcommands, search, lint: lintCommand, migrate: migrateCommand };
+const subcommands: Record<string, MemorySubcommand> = { ...recordSubcommands, promote, search, lint: lintCommand, migrate: migrateCommand };
 
 /** Subcommands that are gone, each with its reason: an older instruction or record may still name one. */
 const RETIRED: Readonly<Record<string, string>> = {
@@ -77,6 +80,7 @@ const RETIRED: Readonly<Record<string, string>> = {
 
 const USAGE = [
 	...RECORD_USAGE,
+	PROMOTE_USAGE,
 	'kalfa memory search <words> [--limit <n>]',
 	'kalfa memory lint',
 	'kalfa memory migrate [--dry-run]   (once per repository: the closed Task Records from before the Cleanup are marked reconciled, then those outside the Short-term window move to the archive)',
@@ -85,7 +89,7 @@ const USAGE = [
 /** `kalfa memory`: it runs only where the machine settings or the project file turn the memory Module on. */
 export function memoryCommand(): Command {
 	return {
-		summary: 'Add, supersede, confirm, close, show, list and search the Memory records (the memory Module)',
+		summary: 'Add, supersede, confirm, close, promote, show, list and search the Memory records (the memory Module)',
 		usage: USAGE.join('\n       '),
 		async run(args, io) {
 			const [sub, ...rest] = args;

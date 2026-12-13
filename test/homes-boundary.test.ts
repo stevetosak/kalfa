@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands } from '../src/cli/main.ts';
-import { as, COMMON, filled, git, LOCAL, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
+import { as, COMMON, filled, git, LOCAL, NOTE_WORD, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
 
 type World = Awaited<ReturnType<typeof filled>>;
 
@@ -79,6 +79,12 @@ const WRITES_SOMETIMES: Record<string, Step[]> = {
 	orchestrator: [{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }],
 };
 
+/** The two commands that take something from the Local home to the Shared one. Each shows first what would go and asks for a --yes; what they move then, and what they refuse, is in modules/memory/promote.test.ts and homes.test.ts. */
+const CROSSES: Record<string, Step> = {
+	'memory promote': { args: ['memory', 'promote', own('project', 'fact')] },
+	'sync add': { args: ['sync', 'add'] },
+};
+
 /** What a read shows in the Local project: the texts of both sides, or of its own alone. `nothing`: no text of either side is certain. */
 type Shows = 'both' | 'own' | 'nothing';
 
@@ -118,6 +124,11 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 	doctor: [{ step: { args: ['doctor'] }, shows: 'both' }],
 	// Its live thread with another Local project keeps it there.
 	'sync add': [{ step: { args: ['sync', 'add'] }, shows: 'own', refused: true }],
+	notes: [
+		{ step: { args: ['notes'] }, shows: 'own' },
+		{ step: { args: ['notes', '--all'] }, shows: 'both' },
+		{ step: { args: ['notes', '--all', '--json'] }, shows: 'both' },
+	],
 	build: [{ step: { args: ['build', '--dry-run'] }, shows: 'nothing' }],
 	install: [{ step: { args: ['install', '--dry-run'] }, shows: 'nothing' }],
 };
@@ -162,10 +173,10 @@ function everyCommand(): string[] {
 }
 
 test('every command of kalfa is in a table of this file, so none is without a check of the boundary', () => {
-	const known = new Set([WRITES, WRITES_SOMETIMES, READS, NO_HOME].flatMap(Object.keys));
+	const known = new Set([WRITES, WRITES_SOMETIMES, CROSSES, READS, NO_HOME].flatMap(Object.keys));
 	const all = everyCommand();
 	for (const name of Object.keys(commands)) assert.ok(all.some((c) => c === name || c.startsWith(`${name} `)), `the usage of kalfa ${name} names it`);
-	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS or NO_HOME');
+	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS or NO_HOME; only the Operator adds a way across to CROSSES');
 	assert.deepEqual([...known].filter((name) => !all.includes(name)), [], 'a command that is gone');
 });
 
@@ -217,6 +228,17 @@ test('every other command that can write a home leaves the Shared one as it is f
 	}
 });
 
+test('a command that can take something across changes neither home without --yes, and says nothing of the Local home in a Shared project', async () => {
+	const world = await filled();
+	const before = [world.sharedHome, world.localHome].map(stateOf);
+	for (const step of Object.values(CROSSES)) {
+		await run(world, step);
+		const there = await world.kalfa(world.shared, [...step.args, '--yes'], { session: as(SHARED, 'main') });
+		assert.ok(!there.all.includes(`The ${LOCAL}`) && !there.all.includes(world.localHome), there.all);
+		assert.deepEqual([world.sharedHome, world.localHome].map(stateOf), before, shown(step));
+	}
+});
+
 /** Writes to what the Shared home holds. */
 const REFUSED: Step[] = [
 	{ args: ['memory', 'supersede', `${SHARED}-personal-fact`, '--summary', 'It changed'] },
@@ -261,9 +283,11 @@ for (const [name, reads] of Object.entries(READS)) {
 			const shared = await world.kalfa(world.shared, there.args, { stdin: withCwd(there.stdin, world.shared), session: there.session });
 			assert.equal(shared.code, 0, `${shown(there)}: ${shared.all}`);
 			assert.ok(!shared.all.toLowerCase().includes(LOCAL) && !shared.all.includes(`${world.localHome}/`), `${shown(there)}: ${shared.all}`);
+			assert.ok(!shared.all.includes(NOTE_WORD), `${shown(there)} reads out a note of booster`);
 			const here = onSide(step, LOCAL);
 			const local = await run(world, here);
 			assert.equal(local.code, refused ? 1 : 0, `${shown(here)}: ${local.all}`);
+			assert.ok(!local.all.includes(NOTE_WORD), `${shown(here)} reads out a note of booster`);
 			if (shows === 'nothing') continue;
 			assert.match(shared.all, new RegExp(SHARED), `${shown(there)}: ${shared.all}`);
 			assert.match(local.all, new RegExp(LOCAL), `${shown(here)}: ${local.all}`);

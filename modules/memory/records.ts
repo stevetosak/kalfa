@@ -12,6 +12,7 @@ import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../.
 import { KalfaError } from '../../src/core/errors.ts';
 import { type Layer, type LayerChoice, readLayer, recordPath, scanLayer, writeRecords } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
+import { placeOfProject } from '../../src/core/memory/homes.ts';
 import {
 	checkHeader,
 	isNewRecordType,
@@ -26,6 +27,7 @@ import {
 import { ROOT_HUB_ID } from '../../src/core/memory/root-hub.ts';
 import { recordHistory } from '../../src/core/memory/share.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
+import { loadProject } from '../../src/core/project.ts';
 import { LinkGraph, neighbourLines } from './links.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
@@ -61,7 +63,7 @@ function newId(ids: ReadonlySet<string>, type: NewRecordType, summary: string, a
 }
 
 /** Refuses a write to a record that no longer counts: superseded or closed. */
-function refuseRetired(record: MemoryRecord, action: string): void {
+export function refuseRetired(record: MemoryRecord, action: string): void {
 	const { status } = record.header;
 	if (status === 'superseded') throw new KalfaError(`'${record.id}' is already superseded by '${record.header['superseded-by']}'; ${action} that one`);
 	if (status === 'closed') throw new KalfaError(`'${record.id}' is closed; add a new record instead`);
@@ -242,7 +244,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const graph = new LinkGraph(layersFor(io, undefined).map((l) => ({ layer: l, records: readLayer(l) })));
 		const node = graph.find(layer, id)!;
 		const links = neighbourLines(node, graph.neighbourhood(node, depth));
-		const history = recordHistory(io.env, layer, id);
+		const history = recordHistory(io.env, placeOfProject(io.env, loadProject(io.cwd)), layer, id);
 		io.out(
 			[
 				`${path} (${layer.label})\n\n${readFileSync(path, 'utf8').trimEnd()}`,

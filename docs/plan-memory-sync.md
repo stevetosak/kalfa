@@ -67,8 +67,9 @@ an Agent the session host named for a folder no Agent owns.
 - [x] The local personal rules load only in the Local projects, from the session report alone and never from a file, in all their forms: a skill there is a line that says when to read its procedure.
 - [x] A registry per home. A Local project's session reads both, a Shared project's only the shared one; `kalfa doctor` checks booster's Project list against both and names a Local project only in a Local project.
 - [x] A thread lies in the home of both its Agents, and `kalfa request new` refuses one that would cross, with the reason. A live thread with a Local Agent stops `kalfa sync add` until it has ended or the list shares both projects.
-- [ ] `kalfa memory promote <id>`: shows the text, then moves a record from the Local home to the shared one, under the locks of both homes, taken in one fixed order.
-- [ ] The place of booster's notes in a Project's layer, one file per note, and the command that names it to booster. kalfa does not read them. Then the request to the Booster Agent: the notes go there, and booster offers to clone or add the repositories the registry names and its Project list does not have.
+- [x] `kalfa memory promote <id>`: shows the text, then moves a record from the Local home to the shared one, under the locks of both homes, taken in one fixed order. It runs in a Local project or outside every repository, for a record of the local Personal layer or of that project, and `--yes` moves it. A move that stopped between its two commits is finished by the same command.
+- [x] The place of booster's notes in a Project's layer, one file per note, and the command that names it to booster: `kalfa notes [<folder>… | --all] [--json]`. kalfa does not read them, so they are no part of the format number, and the check of a merged result in Part 5 leaves them out too. What booster changed without the lock is committed like a hand edit (`commitHandEdits` in `src/core/memory/home.ts`), which the sync needs before its merge.
+- [ ] The request to the Booster Agent: the notes go there, and booster offers to clone or add the repositories the registry names and its Project list does not have. A note has become a card of booster's board since this was decided, so the request also names what a card carries from other Projects.
 
 ## 3. Safe writes and the format number
 
