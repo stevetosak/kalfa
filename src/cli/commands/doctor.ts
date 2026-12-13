@@ -1,7 +1,8 @@
 // `kalfa doctor`: what kalfa sees on this machine and in this repository. Where
 // kalfa runs from, whether the harnesses' user settings hold what `kalfa
-// install` writes (hooks, settings kalfa owns) and what the machine Modules' own
-// steps would still change, the machine settings, the project file and its Plans, the
+// install` writes (hooks, settings kalfa owns), whether the programs the hooks
+// run are there, what the machine Modules' own steps would still change, the
+// machine settings, the project file and its Plans, the
 // Capabilities each harness lacks with what the Core and the Modules do
 // without them, the size of the last session start's context against the
 // harness's cap, each layer's Rule pack against its Instruction files, and
@@ -18,6 +19,7 @@ import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgentLin
 import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
+import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
 import { homeProblems, type Layer, memoryHome, projectKey, scanLayer } from '../../core/memory/home.ts';
 import { homeFormat } from '../../core/memory/home-format.ts';
@@ -27,10 +29,12 @@ import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
 import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } from '../../core/module-source.ts';
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
+import { onPath } from '../../core/path-lookup.ts';
 import { planRuleFiles, staleFiles } from '../../core/rules/files.ts';
 import { type PackRule, SKILL_FILE, scanPack } from '../../core/rules/pack.ts';
 import { applyUserRules, planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings, memoryBudgets, settingsPath } from '../../core/settings.ts';
+import { samePath } from '../../core/same-path.ts';
 import { installedSkills, skillRefs } from '../../core/skill-refs.ts';
 import { coreNeeds } from '../../modules/core.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
@@ -58,7 +62,7 @@ function installMode(env: NodeJS.ProcessEnv, packageRoot: string): string {
 		const path = join(dir, 'kalfa');
 		if (!existsSync(path)) continue;
 		const target = linkTarget(path);
-		if (target === join(packageRoot, 'dist', LINKED.kalfa)) return `linked to this checkout (${path})`;
+		if (target && samePath(target, join(packageRoot, 'dist', LINKED.kalfa))) return `linked to this checkout (${path})`;
 		return target ? `${path} links to ${target}` : `installed at ${path}`;
 	}
 	return 'kalfa is not on PATH';
@@ -70,6 +74,14 @@ function userSettingLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.Pr
 		changes.length ? [`${harness}: ${changes.length} change(s) waiting; run kalfa install`, ...changes.map((c) => `  ${c}`)] : [`${harness}: up to date`],
 	);
 	return ['', ...lines];
+}
+
+/** The programs kalfa's hooks run: the Node for a PATH without one, and what each harness's scripts miss on this PATH. */
+function hookProgramLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv): string[] {
+	const missing = [...adapters.values()].flatMap((adapter) =>
+		(adapter.user?.programs ?? []).filter(({ name }) => !onPath(env, name)).map(({ name, without }) => `${adapter.name}: ${name} is not on PATH: ${without}`),
+	);
+	return ['', `Node: ${hookNodeLine(env)}`, ...missing];
 }
 
 /** Per machine Module that is on and has a step, what its install would do now (a dry run). */
@@ -221,6 +233,7 @@ export function doctorCommand(
 			io.out(`kalfa ${version} from ${packageRoot()}`);
 			part(io, 'install', () => [installMode(io.env, packageRoot())]);
 			part(io, 'user settings', () => userSettingLines(adapters, io.env, moduleDirs, packageRoot(), steps));
+			part(io, 'hook programs', () => hookProgramLines(adapters, io.env));
 			part(io, 'machine steps', () => machineStepLines(io.env, moduleDirs, steps));
 			const path = settingsPath(io.env);
 			part(io, 'machine settings', () => {

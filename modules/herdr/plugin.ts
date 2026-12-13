@@ -8,6 +8,7 @@
 import { join } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { MachineStep } from '../../src/core/machine-step.ts';
+import { samePath } from '../../src/core/same-path.ts';
 import { type HerdrExec, herdrCli, herdrOnPath } from './launcher.ts';
 import { startFolder } from './space-form.ts';
 
@@ -60,7 +61,7 @@ export function herdrPluginStep(exec: HerdrExec = herdrCli): MachineStep {
 				const root = pluginRoot(moduleDir);
 				const linked = linkedPlugin(exec);
 				if (linked && linked.source.kind !== 'local') return [`plugin: '${PLUGIN_ID}' is installed from ${linked.source.kind}, not linked by kalfa; left as it is`];
-				if (linked?.plugin_root === root) return [`plugin: linked from ${root}${linked.enabled ? '' : ' (disabled in Herdr)'}; nothing to change`];
+				if (linked && samePath(linked.plugin_root, root)) return [`plugin: linked from ${root}${linked.enabled ? '' : ' (disabled in Herdr)'}; nothing to change`];
 				if (!dryRun) exec(['plugin', 'link', root]);
 				const was = linked ? ` (was ${linked.plugin_root})` : '';
 				return [`plugin: link ${root}${was}`];

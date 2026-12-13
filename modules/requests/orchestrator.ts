@@ -19,6 +19,7 @@ import { readLine, writeLine } from '../../src/core/line-of-work.ts';
 import { isOrchestrator, nameSession, orchestratorTask, type OrchestratorTask } from '../../src/core/own-task.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
+import { samePath } from '../../src/core/same-path.ts';
 import { readRecord, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../src/core/task-record.ts';
 import { gitRun } from '../../src/core/worktree.ts';
 import { reportingCheckout, type StartDeps } from './worker.ts';
@@ -79,7 +80,7 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 	const earlier = earlierTask(main, task, deps.git);
 	const running = host.sessions().find((s) => {
 		const line = s.role === 'orchestrator' ? readLine(env, { host: host.name, id: s.id }) : undefined;
-		return line?.task === task && mainCheckout(line.repo) === main;
+		return line?.task === task && samePath(mainCheckout(line.repo), main);
 	});
 	if (running) throw new KalfaError(`orchestrator session ${running.id} already works on Task ${task}; give another --name for other work`);
 	const note = earlier ? reuse(main, earlier, starter) : `Task ${task} started: ${startTask(loadProject(main)!, task, { goal: order.goal, doneWhen: order.doneWhen, plan: order.plan, starter, parts: [] })}`;
@@ -124,4 +125,4 @@ export function listPart({ record: { id }, repo }: OrchestratorTask, part: WorkP
 }
 
 /** The part a worker's Task is, in the main checkout `main` of its repository. */
-export const taskPart = (own: OrchestratorTask, task: string, main: string): WorkPart => (main === own.repo ? { task } : { task, repo: main });
+export const taskPart = (own: OrchestratorTask, task: string, main: string): WorkPart => (samePath(main, own.repo) ? { task } : { task, repo: main });

@@ -1,7 +1,9 @@
 # The three test levels of ADR 0001 and the leak scan, on every pull request.
 # Tests and the build run on the TypeScript source, so they need Node 24; the
 # bundle must run on every Node that package.json allows, so the smoke runs on
-# the oldest one too.
+# the oldest one too. The macOS job runs the same steps on Apple silicon with
+# the system's own bash (3.2) and BSD tools first on PATH. Both are standard
+# runners, which are free for a public repository; a larger one never is.
 name: ci
 on:
   pull_request:
@@ -11,13 +13,29 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: test, os: ubuntu-24.04 }
+          - { name: test-macos, os: macos-26 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
+      - name: The system's own bash and tools first on PATH (macOS)
+        if: runner.os == 'macOS'
+        run: printf '%s\n' /usr/bin /bin >> "$GITHUB_PATH"
+      - name: The machine (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers && uname -m && command -v bash readlink jq git node
+          bash --version | grep -F 'version 3.2'
       - run: npm ci
       - run: npm run typecheck
       - name: Unit and Adapter contract tests

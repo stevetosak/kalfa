@@ -66,8 +66,14 @@ export const gitHooksEnv = (dir: string): Record<string, string> => ({
 	GIT_CONFIG_VALUE_0: dir,
 });
 
-/** The runner: the repository's own hook, after kalfa's push check for pre-push. `kalfa` is the bundle's path. */
-export function runnerScript(kalfa: string): string {
+/** The built files the push check runs: the script that starts Node, and the bundle. */
+export interface CheckFiles {
+	node: string;
+	kalfa: string;
+}
+
+/** The runner: the repository's own hook, after kalfa's push check for pre-push. */
+export function runnerScript({ node, kalfa }: CheckFiles): string {
 	return `#!/bin/sh
 ${MARK}
 # Runs the repository's own hook named $1 with the rest of the arguments and the
@@ -83,7 +89,7 @@ if [ -d "$own_dir" ] && [ "$(cd "$own_dir" && pwd -P)" = "$here" ]; then own=; f
 runs_own() { [ -n "$own" ] && [ -f "$own" ] && [ -x "$own" ]; }
 if [ "$name" = pre-push ]; then
 	input=$(cat)
-	{ [ -z "$input" ] || printf '%s\\n' "$input"; } | "\${KALFA_NODE:-node}" ${quote([kalfa])} guardrails pre-push "$@"
+	{ [ -z "$input" ] || printf '%s\\n' "$input"; } | sh ${quote([node, kalfa])} guardrails pre-push "$@"
 	status=$?
 	if [ "$status" -ne 0 ]; then
 		[ "$status" -eq 1 ] || echo "kalfa guardrails: the push check could not run (exit $status), so the push is refused" >&2
@@ -101,8 +107,8 @@ exec "$own" "$@"
 const wrapperScript = (name: string) => `#!/bin/sh\n${MARK}\nexec "$(dirname "$0")/${RUNNER}" ${name} "$@"\n`;
 
 /** The folder's files, by name. */
-export function gitHooksFiles(kalfa: string): Map<string, string> {
-	return new Map([[RUNNER, runnerScript(kalfa)], ...GIT_HOOK_NAMES.map((name) => [name, wrapperScript(name)] as const)]);
+export function gitHooksFiles(check: CheckFiles): Map<string, string> {
+	return new Map([[RUNNER, runnerScript(check)], ...GIT_HOOK_NAMES.map((name) => [name, wrapperScript(name)] as const)]);
 }
 
 const isKalfas = (dir: string) => existsSync(join(dir, RUNNER)) && readFileSync(join(dir, RUNNER), 'utf8').includes(MARK);
@@ -125,18 +131,19 @@ function versionLine(version: GitVersion): string[] {
 }
 
 export interface GitHooksOptions {
-	/** The bundle the pre-push check runs. */
-	kalfa?: string;
+	check?: CheckFiles;
 	version?: GitVersion;
 }
 
-export function gitHooksStep({ kalfa = join(packageRoot(), 'dist', 'kalfa.mjs'), version = gitVersion }: GitHooksOptions = {}): MachineStep {
+const builtFiles = (): CheckFiles => ({ node: join(packageRoot(), 'dist', 'kalfa-node'), kalfa: join(packageRoot(), 'dist', 'kalfa.mjs') });
+
+export function gitHooksStep({ check = builtFiles(), version = gitVersion }: GitHooksOptions = {}): MachineStep {
 	return {
 		agentEnv: ({ env }) => gitHooksEnv(gitHooksDir(env)),
 		install: ({ env, dryRun }) => {
 			const dir = gitHooksDir(env);
 			if (existsSync(dir) && readdirSync(dir).length && !isKalfas(dir)) return [`git hooks: ${dir} is not kalfa's; left as it is, and the push check does not run`];
-			const files = gitHooksFiles(kalfa);
+			const files = gitHooksFiles(check);
 			const stale = existsSync(dir) ? readdirSync(dir).filter((name) => !files.has(name)) : [];
 			const changed = [...files].filter(([name, text]) => !existsSync(join(dir, name)) || readFileSync(join(dir, name), 'utf8') !== text);
 			const lines = versionLine(version);

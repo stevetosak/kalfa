@@ -6,13 +6,15 @@
 // outside the smoke folder changes; on a failure the folder is kept for a look.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { KalfaError } from '../core/errors.ts';
 import { homeLockPath } from '../core/memory/home-lock.ts';
+import { programsOnPath } from '../core/path-lookup.ts';
+import { sleepSync } from '../core/sleep.ts';
 import type { Io } from './io.ts';
 import { LINKED } from './commands/link.ts';
 import { version } from './version.ts';
@@ -139,6 +141,31 @@ function kalfa(world: World, args: string[], cwd?: string): string {
 const read = (world: World, path: string) => readFileSync(join(world.repo, path), 'utf8');
 const userSettings = (world: World) => JSON.parse(readFileSync(join(world.home, USER_SETTINGS), 'utf8'));
 
+/** Writes kalfa.yaml with `change` in it. */
+function changeProject(world: World, change: Record<string, unknown>): void {
+	writeFileSync(join(world.repo, 'kalfa.yaml'), stringify({ ...parse(read(world, 'kalfa.yaml')), ...change }));
+	passSecond(world);
+}
+
+/** Waits for the second after the one kalfa.yaml was written in: the shim of bash 3.2 sees an event table as newer only from then on, and starts Node until it is. */
+function passSecond(world: World): void {
+	const written = Math.floor(statSync(join(world.repo, 'kalfa.yaml')).mtimeMs / 1000);
+	sleepSync(Math.max(0, (written + 1) * 1000 - Date.now()));
+}
+
+/** The programs a hook needs on its PATH, with no Node among them: what a harness has that an app started, not a shell. */
+function appPath(world: World): string {
+	const dir = join(world.root, 'app-path');
+	mkdirSync(dir);
+	for (const program of ['bash', 'sh', 'cat', 'readlink', 'git']) {
+		const [real] = programsOnPath(world.env, program);
+		expect(real, `${program} is not on PATH`);
+		writeFileSync(join(dir, program), `#!/bin/sh\nexec "${real}" "$@"\n`);
+		chmodSync(join(dir, program), 0o755);
+	}
+	return dir;
+}
+
 /** The command kalfa install wrote for `hook`. */
 function installedHook(world: World, hook: string): string {
 	const groups: Array<{ hooks: Array<{ command: string }> }> = userSettings(world).hooks?.[hook] ?? [];
@@ -196,6 +223,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(read(world, 'CLAUDE.md').startsWith('@AGENTS.md\n'), 'CLAUDE.md does not import AGENTS.md');
 			kalfa(world, ['task', 'start', GOAL, '--done-when', 'it works']);
 			world.afterInit = snapshot(world.repo, ['.git', '.kalfa']);
+			passSecond(world);
 		},
 	},
 	{
@@ -230,13 +258,20 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		},
 	},
 	{
+		name: 'a hook whose PATH has no Node, as in a harness that an app started, runs the Node that kalfa install recorded',
+		run(world) {
+			const start = exec(world, '/bin/sh', ['-c', installedHook(world, 'SessionStart')], { input: hookPayload(world, 'SessionStart', { source: 'startup' }), env: { PATH: appPath(world) } });
+			expect(start.status === 0 && start.stdout.includes(PLAN_TITLE), `session.start gave no session report (exit ${start.status}): ${start.stderr.trim()}`);
+			expect(/hook programs:\n {2}Node: \S+ \(used when the PATH of a hook has none\)/.test(kalfa(world, ['doctor'])), 'kalfa doctor does not name the recorded Node');
+		},
+	},
+	{
 		name: 'memory: the memory Module turns on; kalfa memory writes records in the Memory home and refuses a rule; session.start holds the Personal and the project layer, and no instruction file is written',
 		run(world) {
 			const off = exec(world, 'kalfa', ['memory', 'list']);
 			expect(off.status === 1 && off.stderr.includes('the memory Module is not on here'), `kalfa memory ran with the memory Module off (exit ${off.status}): ${off.stderr.trim()}`);
 			cpSync(join(world.packageRoot, 'modules', 'memory'), join(world.root, 'modules', 'memory'), { recursive: true });
-			const project = parse(read(world, 'kalfa.yaml'));
-			writeFileSync(join(world.repo, 'kalfa.yaml'), stringify({ ...project, modules: [...project.modules, 'memory'] }));
+			changeProject(world, { modules: [...parse(read(world, 'kalfa.yaml')).modules, 'memory'] });
 			kalfa(world, ['build']);
 			const home = join(world.home, MEMORY_HOME);
 			// A rule record as an older kalfa wrote it: no write makes one now (ADR 0003), and the rules step migrates it.
@@ -314,8 +349,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(next.status === 0 && next.stdout === '', `the second prompt started Node (exit ${next.status}: ${next.stderr.trim()})`);
 			// The shadow log: the first prompt writes the event table again, the
 			// second starts Node through its filter; neither injects anything.
-			const project = parse(read(world, 'kalfa.yaml'));
-			writeFileSync(join(world.repo, 'kalfa.yaml'), stringify({ ...project, settings: { memory: { 'shadow-log': true } } }));
+			changeProject(world, { settings: { memory: { 'shadow-log': true } } });
 			for (const run of [prompt(), prompt()]) expect(run.status === 0 && run.stdout === '', `a prompt with the shadow log on injected or failed (exit ${run.status}): ${run.stdout || run.stderr.trim()}`);
 			const shadow = join(world.home, '.cache', 'kalfa', 'memory-shadow');
 			const lines = existsSync(shadow) ? readdirSync(shadow).flatMap((file) => readFileSync(join(shadow, file), 'utf8').trimEnd().split('\n')) : [];
@@ -328,8 +362,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 	{
 		name: 'uninstall: no Modules, kalfa uninstall, then kalfa unlink, leave nothing behind',
 		run(world) {
-			const project = parse(read(world, 'kalfa.yaml'));
-			writeFileSync(join(world.repo, 'kalfa.yaml'), stringify({ ...project, modules: [] }));
+			changeProject(world, { modules: [] });
 			kalfa(world, ['build']);
 			// kalfa rewrites the settings file with its own JSON layout; compare its content.
 			expect(isDeepStrictEqual(JSON.parse(read(world, SETTINGS)), OPERATOR_SETTINGS), "the settings file is not the Operator's own again");

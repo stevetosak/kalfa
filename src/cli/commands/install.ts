@@ -2,7 +2,8 @@
 // Modules' approvals in the user settings of every harness whose Adapter has
 // them, and the Personal layer's rules (its Rule pack) as files where a
 // harness loads them. The hooks and the tap run the built files of the kalfa that installs
-// them, so run `kalfa install` again after the package moves. A Module can
+// them, with the Node it ran on where a hook's PATH has none (core/hook-node.ts),
+// so run `kalfa install` again after the package or Node moves. A Module can
 // have its own part on the machine (a MachineStep, such as the herdr Module's
 // Herdr plugin); it runs after the settings, and install.yaml records it so
 // uninstall, or an install with the Module off, undoes only what install did.
@@ -12,6 +13,7 @@ import { quote } from 'shell-quote';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { planApprovals } from '../../core/approvals.ts';
 import { KalfaError } from '../../core/errors.ts';
+import { forgetHookNode, recordHookNode } from '../../core/hook-node.ts';
 import { applyUser, type InstallState, NOTHING, readInstallState, type UserWants, writeInstallState } from '../../core/install.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { machineCacheDir } from '../../core/machine-paths.ts';
@@ -122,6 +124,7 @@ function run(adapters: ReadonlyMap<string, Adapter>, io: Io, wants: (adapter: Ad
 		else state.harnesses[adapter.name] = result.owned;
 	}
 	if (!users.length) io.out('no harness has user settings kalfa can write');
+	for (const line of remove ? forgetHookNode(io.env, dryRun) : recordHookNode(io.env, dryRun)) io.out(line);
 	const code = applySteps(machine, state, io, dryRun);
 	if (dryRun) io.out('dry run: nothing was written');
 	else writeInstallState(io.env, state);

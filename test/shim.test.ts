@@ -2,17 +2,19 @@
 // records the call, so the test sees whether Node would have started.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { requestsModule } from '../modules/requests/handlers.ts';
 import { writeMachineEventTable } from '../src/core/fast-path.ts';
 import { leaveResult, promptOfResult } from '../src/core/waiting-results.ts';
-import { tempDir, tempRepo } from './helpers.ts';
+import { pathOf, tempDir, tempRepo } from './helpers.ts';
 
 const bin = tempDir();
 const shim = join(bin, 'kalfa-hook');
 writeFileSync(shim, readFileSync('src/cli/kalfa-hook.sh', 'utf8').replace('@CORE_EVENTS@', 'session.start'));
+copyFileSync('src/cli/kalfa-node.sh', join(bin, 'kalfa-node'));
+chmodSync(join(bin, 'kalfa-node'), 0o755);
 const stub = join(bin, 'node-stub');
 writeFileSync(stub, '#!/usr/bin/env bash\necho "ran $*"; cat\n');
 chmodSync(stub, 0o755);
@@ -190,4 +192,12 @@ test('a project table older than the machine settings starts Node', () => {
 	assert.equal(shimRuns(root, 'tool.after', dirs), false);
 	utimesSync(join(dirs.XDG_CONFIG_HOME!, 'kalfa', 'config.yaml'), new Date(), new Date(Date.now() + 60_000));
 	assert.equal(shimRuns(root, 'tool.after', dirs), true);
+});
+
+test('with the PATH of an app, which has no Node, the shim runs the one kalfa install recorded', () => {
+	const dirs = machineSettings('');
+	writeFileSync(join(dirs.XDG_CONFIG_HOME!, 'kalfa', 'node'), `${stub}\n`);
+	const bare = { ...dirs, PATH: pathOf('bash', 'cat', 'readlink'), KALFA_NODE: undefined };
+	assert.equal(shimRuns(tempDir(), 'session.start', bare), true);
+	assert.equal(shimRuns(tempDir(), 'tool.after', bare), false, 'the fast path needs no Node');
 });

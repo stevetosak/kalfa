@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Io } from '../src/cli/io.ts';
 import { type Layer, memoryHome, writeRecords } from '../src/core/memory/home.ts';
 import type { RecordStatus, RecordType } from '../src/core/memory/record.ts';
+import { programsOnPath } from '../src/core/path-lookup.ts';
 
+/** By its real path, as git and `process.cwd()` give it: the temp folder of macOS is behind a symbolic link. */
 export function tempDir(): string {
-	return mkdtempSync(join(tmpdir(), 'kalfa-test-'));
+	return realpathSync(mkdtempSync(join(tmpdir(), 'kalfa-test-')));
 }
 
 /** A directory that looks like a repository root (a `.git` folder), with the given files. */
@@ -19,6 +21,18 @@ export function tempRepo(files: Record<string, string> = {}): string {
 		writeFileSync(join(root, path), text);
 	}
 	return root;
+}
+
+/** A PATH with only these programs, such as the one of a harness that an app started: no Node, no jq. Each runs the real program from this PATH. */
+export function pathOf(...programs: string[]): string {
+	const dir = tempDir();
+	for (const program of programs) {
+		const [real] = programsOnPath(process.env, program);
+		if (!real) throw new Error(`${program} is not on PATH`);
+		writeFileSync(join(dir, program), `#!/bin/sh\nexec "${real}" "$@"\n`);
+		chmodSync(join(dir, program), 0o755);
+	}
+	return dir;
 }
 
 /** A real git repository (for `git check-ignore`), with the given files. */

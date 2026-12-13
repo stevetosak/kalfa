@@ -5,12 +5,13 @@
 // how an update goes live; on any other branch it is a mistake, so the guard
 // refuses it and names the way: build the branch in a scratch worktree, whose
 // dist/ nothing runs. KALFA_ALLOW_LIVE_BUILD=1 builds anyway, on purpose.
-import { existsSync, realpathSync } from 'node:fs';
-import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync } from 'node:fs';
+import { delimiter, isAbsolute, join, relative, sep } from 'node:path';
 import type { Adapter } from '../adapters/adapter.ts';
 import { KalfaError } from './errors.ts';
 import { currentBranch, defaultBranch } from './git.ts';
 import { readSettings } from './install.ts';
+import { realPath } from './same-path.ts';
 
 export const ALLOW_LIVE_BUILD = 'KALFA_ALLOW_LIVE_BUILD';
 
@@ -26,7 +27,7 @@ export type BuildVerdict = { build: true; warning?: string } | { build: false; r
 /** The files of `dist` that the machine runs: each harness's kalfa hook, and `kalfa` on PATH. */
 export function liveUses(dist: string, env: NodeJS.ProcessEnv, adapters: Iterable<Adapter>): LiveUse[] {
 	if (!existsSync(dist)) return [];
-	const inside = within(realpathSync(dist));
+	const inside = within(realPath(dist));
 	const uses: LiveUse[] = [];
 	for (const adapter of adapters) {
 		if (!adapter.user || !env.HOME) continue;
@@ -35,7 +36,7 @@ export function liveUses(dist: string, env: NodeJS.ProcessEnv, adapters: Iterabl
 		}
 	}
 	const onPath = firstOnPath('kalfa', env);
-	if (onPath && inside(onPath)) uses.push({ by: `kalfa on PATH (${onPath})`, file: realpathSync(onPath) });
+	if (onPath && inside(onPath)) uses.push({ by: `kalfa on PATH (${onPath})`, file: realPath(onPath) });
 	return uses;
 }
 
@@ -65,8 +66,7 @@ export function guardBuild(root: string, env: NodeJS.ProcessEnv, adapters: Itera
 /** A test for "this path is in `dir`", after symbolic links; `dir` is a real path. */
 function within(dir: string): (path: string) => boolean {
 	return (path) => {
-		const real = existsSync(path) ? realpathSync(path) : resolve(path);
-		const rel = relative(dir, real);
+		const rel = relative(dir, realPath(path));
 		return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 	};
 }

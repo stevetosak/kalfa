@@ -3,8 +3,9 @@
 // a change is live after `npm run build`; unlink removes only those links.
 // `kalfa doctor` shows which mode is on.
 import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { KalfaError } from '../../core/errors.ts';
+import { samePath } from '../../core/same-path.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 
 export const LINKED = { kalfa: 'kalfa.mjs', 'kalfa-hook': 'kalfa-hook' } as const;
@@ -25,6 +26,8 @@ export function linkTarget(path: string): string | undefined {
 	return resolve(join(path, '..'), readlinkSync(path));
 }
 
+const isOnPath = (dir: string, env: NodeJS.ProcessEnv): boolean => (env.PATH ?? '').split(delimiter).some((entry) => entry !== '' && samePath(entry, dir));
+
 export function linkCommand(packageRoot: () => string): Command {
 	return {
 		summary: "Run kalfa from this checkout: link its built files into the user's bin folder",
@@ -38,15 +41,16 @@ export function linkCommand(packageRoot: () => string): Command {
 				if (!existsSync(target)) throw new KalfaError(`${target} does not exist; run npm run build in ${packageRoot()}`);
 				const current = linkTarget(path);
 				if (current === undefined && existsSync(path)) throw new KalfaError(`${path} exists and is not a link; remove it first`);
-				if (current !== undefined && current !== target) throw new KalfaError(`${path} links to ${current}; run kalfa unlink from that checkout first`);
+				if (current !== undefined && !samePath(current, target)) throw new KalfaError(`${path} links to ${current}; run kalfa unlink from that checkout first`);
 			}
 			mkdirSync(bin, { recursive: true });
 			for (const { path, target } of plan) {
-				if (linkTarget(path) === target) continue;
+				if (linkTarget(path) !== undefined) continue;
 				symlinkSync(target, path);
 				io.out(`link ${path} → ${target}`);
 			}
 			io.out(`kalfa runs from ${packageRoot()}`);
+			if (!isOnPath(bin, io.env)) io.out(`${bin} is not on PATH, so a shell does not find kalfa: add it in your shell's login profile (zsh, the shell of macOS: export PATH="${bin}:$PATH" in ~/.zprofile) and open a new shell`);
 			return 0;
 		},
 	};
@@ -64,7 +68,7 @@ export function unlinkCommand(packageRoot: () => string): Command {
 				const path = join(binDir(io.env), name);
 				const current = linkTarget(path);
 				if (current === undefined) continue;
-				if (current !== join(dist, file)) {
+				if (!samePath(current, join(dist, file))) {
 					io.err(`kalfa: ${path} links to ${current}, not to this checkout; left in place`);
 					continue;
 				}
