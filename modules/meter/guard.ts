@@ -21,12 +21,12 @@
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
 //   Operator ends the turn before the request. Some prompts pass: one kalfa
-//   types for another session (a request's nudge, a worker's first prompt),
+//   types for another session (a request's nudge, a worker's result or first prompt),
 //   since with no one there to send it again a held one is lost and its thread
 //   stands still; notifications, scheduled prompts and slash commands; and the
 //   Operator's own in a session they talk to (isOperatorSession in
-//   src/core/delegation.ts; since 2026-12-12), so the hold is for worker and
-//   request sessions and for sessions outside booster. kalfa types no prompt
+//   src/core/delegation.ts; since 2026-12-12), so the hold is for worker,
+//   request and orchestrator sessions and for sessions outside booster. kalfa types no prompt
 //   into a session the Operator talks to: a result waits there and comes with
 //   a prompt that passes, so a held one does not use it up. A prompt that passes
 //   begins a turn, and a wait counts from it: the first tools of the turn can

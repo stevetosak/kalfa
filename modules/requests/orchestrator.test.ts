@@ -12,7 +12,7 @@ import { isOperatorHostSession } from '../../src/core/delegation.ts';
 import { dispatch } from '../../src/core/dispatcher.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent } from '../../src/core/events.ts';
-import { readLine } from '../../src/core/line-of-work.ts';
+import { readLine, writeLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { waitingResults } from '../../src/core/waiting-results.ts';
@@ -149,7 +149,7 @@ test('a host older than the role: the command says so, the Task stays, and the s
 });
 
 test('its worker and its request become parts of its Task, once each, with the state read from their own records', async () => {
-	const { base, root, own, host, infra, tools } = await started();
+	const { base, root, own, host, infra, tools, sessions } = await started();
 	const states = () => partsOf(readRecord(root, own.task)!, root, base);
 	const handoff = async () => (await cli(host, root, own.env, ['task', 'show', '--handoff'])).out;
 	assert.match(await handoff(), /^Parts: none started yet$/m);
@@ -181,6 +181,13 @@ test('its worker and its request become parts of its Task, once each, with the s
 		{ kind: 'task', id: 'feat-own', status: 'closed', title: 'Make my change', verdict: 'not met', next: 'The API first.' },
 		{ kind: 'thread', id: 'read-the-new-field', status: 'taken', title: 'Read the new field', to: 'tools' },
 	]);
+
+	// A worker that stopped is started again on its Task: the same part.
+	const again = readRecord(root, 'feat-own')!;
+	writeRecord(root, { ...again, header: { ...again.header, status: 'open', closed: undefined }, close: undefined });
+	end(sessions, sessions.find((s) => s.role === 'worker')!.id);
+	assert.match((await worker(root, own.env, ownArgs(), host)).out, /lists it as a part/);
+	assert.equal(readRecord(root, own.task)?.header.parts?.length, 2);
 
 	// A worker of a session that is no orchestrator is no part of anything, and its Task has no parts.
 	const plain = await worker(infra, agentEnv(base, 'i1', 'main'), ownArgs('feat/plain'), host);
@@ -245,7 +252,7 @@ test("a worker's result and a request's question and answer reach it as prompts 
 });
 
 test('two orchestrators in one checkout each find their own Task with no --task, also after a Reset and whatever else they write', async () => {
-	const { base, root, orchestrators, host, main } = await started('one', 'two');
+	const { base, root, orchestrators, host, main, calls } = await started('one', 'two');
 	const section = (title: string) => ['section', 'close', title];
 	for (const { env, task } of orchestrators) {
 		assert.match((await cli(host, root, env, section(`first of ${task}`), '**Done:** x\n**Decisions:** y\n**Next:** The next of it.\n')).out, new RegExp(`recorded in .*/${task}\\.md$`));
@@ -255,6 +262,7 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 
 		const cleared = await dispatch(event({ name: 'session.start', source: 'clear' }), modules, context);
 		assert.match(cleared.notice.join('\n'), new RegExp(`^kalfa: .*\nkalfa: Task ${task}: Change both tools\n`));
+		assert.match(cleared.context.join('\n'), new RegExp(`Any other first prompt is about this Task too .*: read the Handoff first \\(kalfa task show --handoff --task ${task}\\)`), 'a result can come before the continue word');
 		const goesOn = await dispatch(event({ name: 'prompt.submit', prompt: continuePrompt(task, root) }), modules, context);
 		assert.match(goesOn.context.join('\n'), new RegExp(`^The Operator continues Task ${task}\\.[\\s\\S]*\nParts: none started yet\n[\\s\\S]*\nNext: The next of it\\.$`));
 
@@ -274,6 +282,12 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 	assert.doesNotMatch(stopped.out, /closes once your turn/);
 	assert.match((await cli(host, root, one.env, ['task', 'show', '--handoff'])).out, /^Task one: /);
 	assert.match((await cli(host, root, one.env, section('second'), '**Done:** x\n')).out, /one\.md$/);
+	// Also one whose result goes to another session.
+	await worker(root, main, ownArgs('feat/main'), host);
+	calls.length = 0;
+	const reported = await cli(host, root, one.env, ['task', 'close', '--task', 'feat-main'], '**Done when:** holds — done another way\n');
+	assert.match(reported.out, /^the result of Task feat-main waits for session i1: its next prompt brings it$/m);
+	assert.deepEqual(calls, [], 'only the close of its own Task ends an orchestrator');
 	await cli(host, root, one.env, [...section('not its own'), '--task', 'two'], '**Done:** x\n');
 	assert.match((await cli(host, root, one.env, ['task', 'show', '--handoff'])).out, /^Task one: /);
 
@@ -293,6 +307,10 @@ test('an orchestrator whose line of work is gone, or that runs elsewhere, is tol
 	assert.match((await cli(host, root, lost, ['task', 'show'])).error ?? '', none);
 	assert.match((await worker(root, lost, ownArgs(), host)).error ?? '', /this orchestrator session has no Task to list the part in/);
 	assert.equal(readRecord(root, 'feat-own'), undefined, 'refused before the part starts');
+	// A line on a Task that is no orchestrator's, such as a worker's, is none of its own either.
+	assert.equal((await worker(root, own.env, ownArgs('feat/other'), host)).error, undefined);
+	writeLine(lost, { host: 'booster', id: own.id }, { task: 'feat-other', repo: root });
+	assert.match((await cli(host, root, lost, ['task', 'show'])).error ?? '', none);
 	await cli(host, root, lost, ['section', 'close', 'found', '--task', own.task], '**Done:** x\n');
 	assert.match((await cli(host, root, lost, ['task', 'show', '--handoff'])).out, /^Task both-tools: /);
 });

@@ -4,10 +4,15 @@
 // so no copy can go stale. A part whose record cannot be read is named with the
 // reason, and the others still show. A thread is the requests Module's record,
 // so this stands here and not in the Core.
-import { oneLine } from '../core/one-line.ts';
 import { memoryHome } from '../core/memory/home.ts';
+import { oneLine } from '../core/one-line.ts';
 import { handoffView, nextLine, readRecord, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
 import { readThread } from '../../modules/requests/threads.ts';
+
+/** The most characters of a part's title, its Next and the reason it cannot be read. */
+const TITLE_MAX = 160;
+const NEXT_MAX = 160;
+const PROBLEM_MAX = 200;
 
 /** A part as its own record shows it now. */
 export interface PartState {
@@ -53,11 +58,6 @@ function partState(part: WorkPart, root: string, env: NodeJS.ProcessEnv): PartSt
 /** The parts of the Task `record` of the repository at `root`, in the order they started; none for a Task that is no orchestrator's. */
 export const partsOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): PartState[] | undefined => record.header.parts?.map((part) => partState(part, root, env));
 
-/** The most characters of a part's title, its Next and the reason it cannot be read, in the Handoff. */
-const TITLE_MAX = 160;
-const NEXT_MAX = 160;
-const PROBLEM_MAX = 200;
-
 function partLine({ kind, id, status, title, verdict, next, to, waits, problem }: PartState): string {
 	const name = kind === 'task' ? `Task ${id}` : `Request ${id}${to ? ` to Agent ${to}` : ''}`;
 	if (problem) return `- ${name}: its record cannot be read (${problem})`;
@@ -68,7 +68,7 @@ function partLine({ kind, id, status, title, verdict, next, to, waits, problem }
 function partLines(parts: readonly PartState[] | undefined): string[] {
 	if (!parts) return [];
 	if (!parts.length) return ['Parts: none started yet'];
-	return ["Parts, each with its state from its own record now (kalfa task show --handoff --task <id>; kalfa request show <id>):", ...parts.map(partLine)];
+	return ['Parts, each with its state from its own record now (kalfa task show --handoff --task <id>; kalfa request show <id>):', ...parts.map(partLine)];
 }
 
 /** The Handoff of the Task `record` of the repository at `root`, an orchestrator's with the state of each part. */

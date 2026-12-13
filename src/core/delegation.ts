@@ -6,7 +6,8 @@
 // `kalfa worker` can run: in a session of the host that starts workers
 // (booster), with the requests Module on. Elsewhere, as in Herdr or a plain
 // terminal, the session does the work itself. A request session gives its
-// thread's larger work to workers by its own rule, and a worker starts none.
+// thread's larger work to workers by its own rule, an orchestrator session its
+// Task's parts, and a worker starts none.
 // Which sessions the Operator talks to is a rule of its own here, the one
 // place that says it, for the session this runs in and for a live session of
 // the host: the meter's idle guard (modules/meter) lets the Operator's prompts

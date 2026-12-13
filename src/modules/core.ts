@@ -128,14 +128,19 @@ function continuation(project: Project, env: NodeJS.ProcessEnv): Continuation | 
 }
 
 /** After /clear: the brief for the Operator, a pointer for the agent, and a wake for the first prompt. */
-function clearReport({ record, repo, from }: Continuation, root: string): ReportPart {
+function clearReport({ record, repo, from }: Continuation, root: string, env: NodeJS.ProcessEnv): ReportPart {
 	const elsewhere = repo === root ? '' : ` in ${repo}`;
 	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
+	const handoff = `kalfa task show --handoff --task ${record.id}${elsewhere}`;
+	// An orchestrator session has no work but its Task, and a result of one of its parts can be the first prompt.
+	const other = isOrchestrator(env)
+		? `Any other first prompt is about this Task too (a result or an answer of a part, or the Operator's word): read the Handoff first (${handoff}).`
+		: `Any other first prompt is a new task: read the Handoff (${handoff}) only when the prompt is about Task ${record.id}.`;
 	return {
 		wake: { event: 'prompt.submit', data: { task: record.id, repo } },
 		context: [
 			`Task ${record.id} is ${what}; the Operator sees its brief.`,
-			`If the first prompt is a continue word, the Task's Handoff comes with it. Any other first prompt is a new task: read the Handoff (kalfa task show --handoff --task ${record.id}${elsewhere}) only when the prompt is about Task ${record.id}.`,
+			`If the first prompt is a continue word, the Task's Handoff comes with it. ${other}`,
 		].join(' '),
 		notice: `kalfa: ${briefView(record)}${elsewhere ? `\n  Repository: ${repo}` : ''}\nType "continue" to load its Handoff, or give a new task.`,
 	};
@@ -150,7 +155,7 @@ function lineWake(env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerRe
 
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
 	const next = event.source === 'clear' ? continuation(project, env) : undefined;
-	if (next) return clearReport(next, project.root);
+	if (next) return clearReport(next, project.root, env);
 	const open = listRecords(project.root).filter((r) => r.header.status === 'open');
 	if (!open.length) return {};
 
