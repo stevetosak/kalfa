@@ -149,7 +149,7 @@ second way into the session.
 - [x] Choose the secret scanner and its options; it also serves Part 10. It is secretlint's rules as a library, with a few of kalfa's own for a value that only its name makes a secret (`modules/sync/secret-scan.ts`); the numbers are below.
 - [x] The Code bundle of one checkout: the unpushed commits and a commit from a copy of the index; the names of the untracked files. `makeCodeBundle` writes it as a folder of two files, `code.bundle` and the manifest `bundle.yaml`; `readCodeBundle` reads the manifest alone, and `applyCodeBundle` puts the code on a worktree. Nothing calls them yet. The manifest has a schema number of its own and counts for the format number of the machine's ref. The same unfinished code gives the same commits, so the turn end can tell that nothing changed.
 - [ ] The bundles on the machine's ref, one per checkout with unfinished code; sent at the turn end and the idle run, for Shared projects only. One whose worktree is gone or whose work is pushed leaves the ref.
-- [ ] The other machines' bundles at session start, and `kalfa pickup`, which makes the worktree as the start of a worker does (`src/core/worktree.ts`).
+- [ ] The other machines' bundles at session start, and `kalfa pickup`, which makes the worktree as the start of a worker does (`src/cli/task-worktree.ts`).
 - [ ] Measure the turn end with a bundle.
 
 **The secret scanner** was chosen on 2026-12-13 from a set of made-up cases, 38
