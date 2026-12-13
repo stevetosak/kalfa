@@ -162,7 +162,7 @@ test('a prompt that names a result starts Node also when the result is gone, so 
 	const root = tempRepo();
 	const runs = (prompt: string) =>
 		execFileSync('bash', [shim, 'fake', 'prompt.submit'], { cwd: root, input: JSON.stringify({ session_id: 's', prompt }), env: { ...env, ...dirs, BOOSTER_SESSION_ID: 's1' } }).toString() !== '';
-	assert.equal(runs(promptOfResult('worker', '1a2b3c4d', 'Task x closed, Done when holds: "y".')), true);
+	for (const kind of ['worker', 'orchestrator', 'request']) assert.equal(runs(promptOfResult(kind, '1a2b3c4d', 'Task x closed, Done when holds: "y".')), true, kind);
 	for (const other of ['What is open?', 'kalfa worker result: Task x closed (Done when holds): y.', 'kalfa request a-database: Agent infra answered "x".', 'What does kalfa worker result 1a2b3c4d: mean?'])
 		assert.equal(runs(other), false, other);
 });

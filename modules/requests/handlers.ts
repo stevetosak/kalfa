@@ -49,7 +49,7 @@ export const mainSessionLine = (agent: string): string =>
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn. The result of each worker comes as a prompt of its own ("kalfa worker result …") once this session is free: check its proof with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
+	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn. Each result, of a worker, of an orchestrator or of a request sent from here, comes as a prompt of its own ("kalfa … result <id>: …") once this session is free: check the proof of a closed Task with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -141,10 +141,12 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 	}
 }
 
-/** Brings the result to the session that started the Task's worker or orchestrator; a session that closes the Task it started itself needs no report. */
+/** Brings the result to the session that started the Task's worker or orchestrator; a session that closes the Task itself needs no report. */
 function reportToStarter(starter: HostSession, { record, root, agent, context, host }: Closing): Report | undefined {
 	if (!agent || sameSession(hostSessionOf(context.env), starter)) return undefined;
-	const { reached, line } = reportResult(record, starter, agent, root, host, context.env);
+	const result = reportResult(record, starter, agent, root, host, context.env);
+	if (!result) return undefined;
+	const { reached, line } = result;
 	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa requests: ${line}` };
 }
 

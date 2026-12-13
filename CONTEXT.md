@@ -144,7 +144,7 @@ The private file in the Memory home that names each Agent, its Store and its liv
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. The only thing another session types into it is a worker's result, as a prompt of its own once the session is free, which starts a short turn: it checks the proof, tells the Operator and asks before a step they have not approved. Every other result waits for the Operator's next prompt, and each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
+The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. The only thing another session types into it is the result of work it started (a worker's, an orchestrator's, the end of a request), as a prompt of its own once the session is free, which starts a short turn: it checks the proof of a closed Task, tells the Operator and asks before a step they have not approved. Each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
@@ -168,7 +168,7 @@ The one-line prompt that names a request thread, typed through the session host 
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Waiting result**:
-What the closed Task of a worker or an orchestrator, or the end of a request thread, leaves for a session the Operator talks to: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. A worker's result also gets a prompt of its own, which the session host types once the session is free; when a prompt before it brought the result, the late one starts no turn. Of any other, and of a worker's that no session took as a prompt, the session host is told in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
+What the closed Task of a worker or an orchestrator, or the end of a request thread, leaves for the session that started the work, where the Operator talks to it, or for the Agent's main session when that one no longer lives. It comes once, as a prompt of its own that the session host types once the session is free; a prompt of the Operator's before it brings the result as background, and the late one then starts no turn. It is kept by the session host's id of the session, so a `/clear` loses none. Of one that no session took as a prompt the session host is told in one line, so the Operator learns that it waits from a notice and a mark on the Agent, and the next prompt brings it.
 _Avoid_: notification (the host's notice only tells of it), message, wake (a handler's own request for the next event)
 
 **Hop**:
@@ -210,8 +210,32 @@ The private layer of one repository: its decisions, environment facts and rules.
 _Avoid_: local memory, repo notes
 
 **Memory home**:
-The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository.
+The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository. ADR 0004 (proposed) gives a machine that syncs two of them, a Shared home and a Local home.
 _Avoid_: memory store, memory dir
+
+**Shared home**:
+The Memory home that the Operator's machines have in common (ADR 0004, proposed): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. It syncs through a private remote.
+_Avoid_: remote memory, synced memory, cloud memory
+
+**Local home**:
+The Memory home whose content never leaves its machine (ADR 0004, proposed): every layer that is not in the Shared home, with a Personal layer and an Agent registry of its own.
+_Avoid_: private home, offline memory
+
+**Shared project**:
+A project that the Operator's sync list matches (ADR 0004, proposed); its Project layer is in the Shared home.
+_Avoid_: synced project, listed project, remote project
+
+**Local project**:
+A project that the sync list does not match (ADR 0004, proposed); its Project layer is in the Local home of each machine that works on it. A session outside any repository counts as one.
+_Avoid_: private project, unlisted project, excluded project
+
+**Machine in use**:
+The machine where the Operator typed last (ADR 0004, proposed); a prompt the session host types for kalfa does not count. Only there does the session host start request sessions. It is a mark and not a lock: work on every other machine goes on.
+_Avoid_: active machine, primary machine, owner, lock
+
+**Code bundle**:
+The unfinished code of one checkout of a Shared project (ADR 0004, proposed), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work.
+_Avoid_: snapshot (a Checkpoint is not code), WIP branch, stash
 
 **Memory record**:
 One piece of Long-term memory in one file, of one type: a fact (how something is), a decision (what was chosen and why), an open item (left open on purpose) or a Hub. It links to related records, has a status and the date it was last confirmed; a newer record can supersede it, and a closed one stays searchable. Its layer is its scope.

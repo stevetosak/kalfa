@@ -12,7 +12,7 @@
     "modules"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "build": "node scripts/build.ts",

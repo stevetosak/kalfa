@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkpointsDir } from '../../src/core/checkpoint.ts';
+import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { loadSettings } from '../../src/core/settings.ts';
 import { recordPath, type TaskHeader, type TaskRecord } from '../../src/core/task-record.ts';
 import { archived, DAYS, header, homeLog, KEY, setup } from '../../test/short-term-fixtures.ts';
@@ -103,6 +104,15 @@ test('task close moves the records outside the window by the window-days setting
 	assert.ok(existsSync(recordPath(root, 'feat-now')), 'the Task just closed waits for its Cleanup');
 	assert.match(result?.context ?? '', /Cleanup of Task feat-now/);
 	assert.equal(homeLog(home)[0], `archive 1 Task Record (${KEY}): feat-four`);
+});
+
+test('a Task close that cannot take the lock of the Memory home says what was not written, and still gives its Cleanup', () => {
+	const { root, env, home, project, write } = setup();
+	write('feat-now', { reconciled: undefined });
+	mkdirSync(homeLockPath(home), { recursive: true });
+	const result = memoryModule.handlers['task.close'](closeEvent(root, 'feat-now'), { project, settings: loadSettings(env), env, capabilities: new Set() });
+	assert.match(result?.notice ?? '', /the Task Record is not copied to the Memory home; it stays in \.kalfa until its move to the archive \(.*the lock .* cannot be taken/);
+	assert.match(result?.context ?? '', /Cleanup of Task feat-now/);
 });
 
 test('a failed move keeps every file in the repository, and the close still gives its Cleanup', () => {

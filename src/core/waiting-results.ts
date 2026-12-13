@@ -4,8 +4,8 @@
 // of a worker or an orchestrator, or the end of a request thread. Each result is
 // a file of its own, so two that are left at the same moment both stay:
 // `<cache>/results/<agent>.<host session>.<time>-<id>.json`.
-// A worker's result also gets a prompt of its own, which the session host types
-// and which names the result by its id. The file is what makes it come once: a
+// Where a session lives to take it, the session host types a prompt for the
+// result, which names it by its id. The file is what makes it come once: a
 // prompt that names a result with no file comes too late, since a prompt before
 // it brought that result.
 // The host's id of a session (host-session.ts) is the key, since the one who
@@ -102,9 +102,9 @@ const NAMES_RESULT = '[a-z]+ result ([0-9a-f]{8}): ';
 /** What the raw hook payload of such a prompt holds (`ModuleDefinition.filters`): a JSON text that starts with it. */
 export const RESULT_PROMPT_FILTER = `"kalfa ${NAMES_RESULT}`;
 
-const RESULT_PROMPT = new RegExp(`^kalfa ${NAMES_RESULT}([^,]*)`);
+const RESULT_PROMPT = new RegExp(`^kalfa ${NAMES_RESULT}([^,:]*)`);
 
-/** The prompt that brings the result `id` of the work of a `kind` (a worker); `said` starts with what ended, up to the first comma. */
+/** The prompt that brings the result `id` of the work of a `kind` (worker, orchestrator, request); `said` starts with what ended, up to the first comma or colon. */
 export const promptOfResult = (kind: string, id: string, said: string): string => `kalfa ${kind} result ${id}: ${said}`;
 
 /** The result a prompt brings, and what ended; none for any other prompt, also one of an older kalfa, which names no id. */

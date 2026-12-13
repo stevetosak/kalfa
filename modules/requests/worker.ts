@@ -8,17 +8,16 @@
 // prompt. The Task's close reports to that source: in the thread, with a nudge
 // to the session on it, or to the starting session as a prompt. In a session the
 // Operator talks to, that prompt comes once the session is free, and one of the
-// Operator's before it brings the result instead (results.ts); an orchestrator's
-// result waits there for the Operator's next prompt. A result that waits is
-// reported. A worker whose Done when holds has nothing left to do, so its session
-// closes once its turn has ended; one whose Done when does not hold stays open to
-// be looked at. A worker starts no workers. An orchestrator's Task reports and
-// ends its session the same way (orchestrator.ts starts one).
+// Operator's before it brings the result instead (results.ts). A result that
+// waits is reported. A worker whose Done when holds has nothing left to do, so
+// its session closes once its turn has ended; one whose Done when does not hold
+// stays open to be looked at. A worker starts no workers. An orchestrator's Task
+// reports and ends its session the same way (orchestrator.ts starts one).
 import { startTask } from '../../src/cli/commands/task.ts';
 import type { Agent, Role } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import type { HostSession } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
 import { oneLine } from '../../src/core/one-line.ts';
@@ -28,7 +27,7 @@ import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
 import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
-import { leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
+import { isActor, leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 const MODULE = 'requests';
@@ -170,7 +169,7 @@ export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nu
 export const resultPrompt = (record: TaskRecord, root: string): string =>
 	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${record.header.goal}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then go on with the parts that waited for it, or give what is left to another worker.`;
 
-/** The most characters of a goal and of a finish line's answer in a result that waits; the Task Record holds the rest. */
+/** The most characters of a goal and of a finish line's answer in a result; the Task Record holds the rest. */
 const GOAL_MAX = 200;
 const ANSWER_MAX = 300;
 
@@ -178,25 +177,26 @@ const ANSWER_MAX = 300;
 const doerOf = (record: TaskRecord): ResultKind & Role => (record.header.parts ? 'orchestrator' : 'worker');
 
 /** How the session that started the worker or orchestrator reads a closed Task. The command names the main checkout, which holds the record, since the worktree can be gone by then. */
-export function resultOf(record: TaskRecord, root: string): { text: string; line: string; show: string } {
+export function resultOf(record: TaskRecord, root: string): { text: string; line: string; turn: string } {
 	const goal = oneLine(record.header.goal, GOAL_MAX);
 	const show = `kalfa task show --handoff --task ${record.id}, in ${mainCheckout(root)}`;
 	return {
 		text: [`Task ${record.id} closed by its ${doerOf(record)}: ${goal}`, `  Done when: ${oneLine(record.close?.get(DONE_WHEN_PART) ?? 'not answered', ANSWER_MAX)}`, `  Its record: ${show}`].join('\n'),
 		line: `Task ${record.id} closed, Done when ${verdictOf(record)}: ${goal}`,
-		show,
+		turn: `Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines.`,
 	};
 }
 
 /**
  * Reports the closed Task of a worker or an orchestrator to the session that started it, or to the
- * Agent's main session when that one has ended: the result is left for it, and a worker's is sent as a prompt too
+ * Agent's main session when that one has ended: the result is left for it and sent as a prompt
  * (results.ts); a starting session the Operator does not talk to gets only a prompt.
  * Returns whether the result is where its session finds it, and the line that
- * says so.
+ * says so; nothing when the session that closes the Task, the one of `env`, would get its own result.
  */
-export function reportResult(record: TaskRecord, starter: HostSession, agent: string, root: string, host: AgentHost | undefined, env: NodeJS.ProcessEnv): { reached: boolean; line: string } {
+export function reportResult(record: TaskRecord, starter: HostSession, agent: string, root: string, host: AgentHost | undefined, env: NodeJS.ProcessEnv): { reached: boolean; line: string } | undefined {
 	const receiver = receiverOf(starter, agent, host);
+	if (isActor(receiver, hostSessionOf(env), host)) return undefined;
 	try {
 		if (host && receiver.session && takesPrompts(receiver.session, env)) {
 			host.prompt(receiver.session.id, resultPrompt(record, root));

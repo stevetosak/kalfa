@@ -12,6 +12,7 @@ import { delimiter, dirname, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { KalfaError } from '../core/errors.ts';
+import { homeLockPath } from '../core/memory/home-lock.ts';
 import type { Io } from './io.ts';
 import { LINKED } from './commands/link.ts';
 import { version } from './version.ts';
@@ -340,8 +341,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			// The bin and cache folders are the user's own; kalfa leaves them, empty. Its backups stay.
 			const backup = new RegExp(`^${USER_SETTINGS.replace(/\./g, '\\.')}\\.bak-kalfa-\\S+ is new$`);
 			const userFolders = ['.local', relative(world.home, world.bin), '.cache'].map((path) => `${path} is new`);
-			// The Memory home holds the Operator's records, not kalfa's install: it stays.
-			const memory = (d: string) => MEMORY_HOME.split('/').some((_, i, parts) => d === `${parts.slice(0, i + 1).join('/')} is new`) || d.startsWith(`${MEMORY_HOME}/`);
+			// The Memory home holds the Operator's records, not kalfa's install: it stays, and the file of its lock with it.
+			const memory = (d: string) => MEMORY_HOME.split('/').some((_, i, parts) => d === `${parts.slice(0, i + 1).join('/')} is new`) || d.startsWith(`${MEMORY_HOME}/`) || d === `${homeLockPath(MEMORY_HOME)} is new`;
 			const home = differences(world.homeBefore!, snapshot(world.home)).filter((d) => !userFolders.includes(d) && d !== `${USER_SETTINGS} changed` && !backup.test(d) && !memory(d));
 			expect(!home.length, `left in HOME: ${home.join(', ')}`);
 		},

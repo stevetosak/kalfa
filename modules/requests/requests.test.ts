@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
@@ -14,7 +15,7 @@ import { end, fakeHost, handlerContext, inSession, machine, ownArgs, ownClose, o
 import { cloned } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
-import { readThread, threadPath } from './threads.ts';
+import { applyVerb, readThread, threadPath, writeThread } from './threads.ts';
 import { workerPrompt } from './worker.ts';
 
 const homeLog = (env: NodeJS.ProcessEnv) => execFileSync('git', ['-C', memoryHome(env), 'log', '--format=%s'], { encoding: 'utf8' }).trim().split('\n').reverse();
@@ -431,6 +432,39 @@ test("a worker start is refused when the requests Module is off in the worker's 
 	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report/);
 });
 
+const KALFA = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url));
+
+test('a request session that takes its thread while the asker still starts it keeps its take, and the thread names the session', async () => {
+	const { base, app, infra } = machine();
+	const { host } = fakeHost([], { 'github.com/o/infra': infra });
+	const start = host.start.bind(host);
+	host.start = (...args) => {
+		// A process of its own: the start must not hold the lock of the Memory home.
+		execFileSync(process.execPath, [KALFA, 'request', 'take', 'a-database'], { cwd: infra, env: { HOME: base.HOME, PATH: dirname(process.execPath) + delimiter + process.env.PATH }, stdio: ['ignore', 'ignore', 'pipe'] });
+		return start(...args);
+	};
+	const asked = await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
+	assert.equal(asked.error, undefined);
+	const thread = readThread(memoryHome(base), 'a-database');
+	assert.deepEqual([thread.status, thread.messages.map((m) => m.verb)], ['taken', ['request', 'take']]);
+	assert.equal(thread.sessions?.receiver?.id, 'new0');
+});
+
+test('a thread that is dropped while its worker starts stays dropped, and the start is told with the reason it is not noted', async () => {
+	const id = 'a-bigger-change';
+	const { base, infra, main, host } = await takenByMain('A bigger change', id);
+	const start = host.start.bind(host);
+	host.start = (...args) => {
+		const home = memoryHome(base);
+		writeThread(home, applyVerb(readThread(home, id), 'drop', { side: 'asker', by: 'work', at: new Date().toISOString(), text: 'Not needed.' }), 'drop');
+		return start(...args);
+	};
+	const started = await request(infra, main, workerArgs(id), '', host);
+	assert.match(started.out, /^Started worker session new2 of Agent infra in .* on Task feat-bigger, but the thread does not note it: 'a-bigger-change' is dropped; note needs it taken or question\.$/m);
+	const thread = readThread(memoryHome(base), id);
+	assert.deepEqual([thread.status, thread.messages.at(-1)?.verb], ['dropped', 'drop']);
+});
+
 /** What a worker that is done reads at its Task close. */
 const CLOSES = 'This worker session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.';
 
@@ -598,7 +632,7 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 
 	assert.match(DELEGATE_LINE, /do no implementation, not even a small one\. Give each repository change to a worker session \(kalfa worker; [^)]*\), separate pieces to parallel workers, then end your turn/);
-	assert.match(DELEGATE_LINE, /The result of each worker comes as a prompt of its own \("kalfa worker result …"\) once this session is free: check its proof with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
+	assert.match(DELEGATE_LINE, /Each result, of a worker, of an orchestrator or of a request sent from here, comes as a prompt of its own \("kalfa … result <id>: …"\) once this session is free: check the proof of a closed Task with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
 	assert.doesNotMatch(mainSessionLine('infra'), /small piece/);
 });
 

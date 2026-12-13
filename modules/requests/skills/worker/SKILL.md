@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in the repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
+description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in the repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:", "kalfa worker result" or "kalfa orchestrator result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
 ---
 
 # Worker sessions
@@ -69,7 +69,7 @@ its starter, and a session there that starts the parts: workers, and requests to
 other Agents. The goal says what the whole is for and what the Operator decided;
 the parts and their order are the orchestrator's to choose. Tell the Operator in
 one line which one runs, then end the turn. It asks the Operator in its own
-session, and the result of its Task comes here with the Operator's next prompt.
+session, and the result of its Task comes here as a worker's does (below).
 
 A booster older than the role refuses the start, and the command says so. The
 Task stays, and the same command runs again with it once a newer booster runs.
@@ -78,10 +78,11 @@ those that depend on nothing now, the others when a result has come.
 
 ## The result
 
-A worker's result comes by itself, as a prompt "kalfa worker result <id>: Task
-<task> closed, Done when …", once this session is free: booster holds it while a
-turn runs or unsent text stands in the input. The Operator did not start that
-turn and waits while it runs, so keep it short:
+The result of a worker or an orchestrator comes by itself, as a prompt "kalfa
+worker result <id>: Task <task> closed, Done when …" or "kalfa orchestrator
+result <id>: …", once this session is free: booster holds it while a turn runs
+or unsent text stands in the input. The Operator did not start that turn and
+waits while it runs, so keep it short:
 
 1. Read the Task's Handoff and check its proof yourself with read-only commands
    (the commit is on the default branch, the live object holds the change).
@@ -92,11 +93,11 @@ turn and waits while it runs, so keep it short:
 
 A result comes once. When the Operator writes before that prompt, theirs brings
 the result as background ("Work that ended while this session waited …"): act on
-their prompt first, then do the same three steps. The result of an orchestrator
-and the end of a request always come that way, and so does a worker's when no
-session lived to take the prompt; booster tells the Operator that they wait. All
-of it outlives a `/clear`, and when this session has ended, the Agent's main
-session gets it.
+their prompt first, then do the same three steps. A result also comes that way
+when no session lived to take its prompt; booster tells the Operator that it
+waits. All of it outlives a `/clear`, and when this session has ended, the
+Agent's main session gets it. The end of a request that this session sent comes
+in the same way, as "kalfa request result <id>: …" (the request skill).
 
 An orchestrator session gets a worker's result as the prompt "kalfa worker
 result: Task <task> closed (Done when …)"; the orchestrator skill says how it
