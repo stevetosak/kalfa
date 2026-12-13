@@ -7,6 +7,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
+import { UNFINISHED } from '../../src/core/memory/home.ts';
 import { markersIn } from '../../src/core/memory/home-conflict.ts';
 import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
 import { type Fault, faultsOf } from './home-files.ts';
@@ -148,7 +149,7 @@ export function finishMerge(home: string, stop: Stop): Finished {
 		clearMerge(home);
 		return 'gone';
 	}
-	there.run(['add', '--all']);
+	there.run(['add', '--all', '--', '.', UNFINISHED]);
 	const { faults, own } = check(there, stop.ours, stop.theirs);
 	const left = leftMarkers(there, stop.ours, stop.theirs);
 	const marked = new Set(left.map(({ path }) => path));

@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { readRegistry } from '../../src/core/agents.ts';
 import { commitHome, projectLayerOfKey, recordPath } from '../../src/core/memory/home.ts';
 import { homesWith, memoryHome, twoHomes } from '../../src/core/memory/homes.ts';
+import { copyToShared, planShare, removeFromLocal } from '../../src/core/memory/share.ts';
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { filledOneHome, LOCAL, type Machine, machine, SHARED } from '../../test/homes-fixtures.ts';
 import { tempDir } from '../../test/helpers.ts';
@@ -165,6 +166,39 @@ test('a file that cannot be read stops init before anything moves; a folder of a
 	rmSync(join(layer, 'broken.md'));
 	await world.ok(world.outside, initArgs(bare, '--yes'));
 	assert.ok(tree(bare).includes(`projects/github.com/o/${SHARED}/data/a-run/README.md`));
+});
+
+const notesOf = (home: string) => join(projectLayerOfKey(home, `github.com/o/${SHARED}`).dir, 'notes');
+
+test('the notes of a listed project go along, finished ones only; those of no project stay', async () => {
+	const world = await filledOneHome();
+	const bare = bareRemote();
+	for (const dir of [notesOf(world.memory), join(world.memory, 'notes')]) {
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, 'n1.json'), '{}');
+		writeFileSync(join(dir, '.n2.json'), '{');
+	}
+	await world.ok(world.outside, initArgs(bare, '--yes'));
+	assert.deepEqual(tree(bare).filter((path) => path.includes('notes/')), [`projects/github.com/o/${SHARED}/notes/n1.json`]);
+	const { local } = homesOf(world);
+	assert.deepEqual(readdirSync(join(local, 'notes')).sort(), ['.n2.json', 'n1.json']);
+	assert.deepEqual(readdirSync(notesOf(local)), ['.n2.json']);
+});
+
+test('a note that changes between its copy and the commit that takes it out of the Local home stays there; one that the Shared home had before goes', async () => {
+	const world = await filledOneHome();
+	const homes = homesOf(world);
+	mkdirSync(notesOf(homes.local), { recursive: true });
+	const note = (home: string, name: string) => join(notesOf(home), name);
+	for (const name of ['still.json', 'changed.json', 'old.json']) writeFileSync(note(homes.local, name), '{"text":"first"}');
+	for (const text of ['{"text":"first"}', '{"text":"newer"}']) commitHome(homes.shared, { write: [{ path: note(homes.shared, 'old.json'), text }] }, 'a note');
+	const share = planShare(homes, { keys: [`github.com/o/${SHARED}`], threads: [] });
+	copyToShared(homes, share, 'import');
+	writeFileSync(note(homes.local, 'changed.json'), '{"text":"second"}');
+	removeFromLocal(homes, share, 'a project');
+	assert.deepEqual(readdirSync(notesOf(homes.local)), ['changed.json']);
+	assert.equal(readFileSync(note(homes.local, 'changed.json'), 'utf8'), '{"text":"second"}');
+	assert.deepEqual(Object.fromEntries(readdirSync(notesOf(homes.shared)).map((name) => [name, readFileSync(note(homes.shared, name), 'utf8')])), { 'changed.json': '{"text":"first"}', 'old.json': '{"text":"newer"}', 'still.json': '{"text":"first"}' });
 });
 
 test('a listed project with a live request to one that stays stops init with the names', async () => {

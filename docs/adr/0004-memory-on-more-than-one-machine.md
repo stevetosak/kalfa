@@ -80,6 +80,17 @@ shared one is an explicit command that shows the text first. Letting the agent
 judge which finding is confidential was rejected, because one wrong answer
 cannot be taken back.
 
+That command is `kalfa memory promote`. It runs where the Local home is read, so
+in a Local project or outside every repository, and takes a record of the local
+Personal layer or of the project around it to the shared Personal layer. It shows
+the whole file and the links in it that would break there, because their records
+stay, and moves it with `--yes`, byte for byte and in one commit on each side.
+Records that stay and link to it have their links put right in the same commit.
+The commit in the Shared home does not say which project the record is from. For
+the same reason its older history, whose lines name that project, is shown only
+where the Local home is read. An id that one of the Personal layers has is
+refused, since a session that reads both knows a record by its id alone.
+
 The Agent registry and the request threads follow the same line. Each home has a
 registry of the Agents whose repositories it holds, so the name of a Local
 project is not in the shared one. Two Agents with one name, or an entry in the
@@ -363,15 +374,39 @@ choice, 2026-12-13) because every machine would carry the code and a fault in it
 would reach sessions that never sync.
 
 **booster's notes travel through the Shared home.** booster keeps the Operator's
-notes in one file of its state folder. It will write each note as a file of its
-own in the layer of its Project, at the place a kalfa command names, and kalfa
-carries it without reading it. So there is one remote, one key and one boundary:
-the notes of a Local project stay local by the same rule, and a note changed on
-both machines stops the sync like any other file. The price is that booster
-depends on kalfa for its notes. A sync of booster's own was rejected because the
-remote, the key, the conflicts and the boundary between projects would all be
-built a second time, and leaving the notes where they were written because an
-idea noted on one machine would be missing on the other.
+notes in its state folder, as cards of its board. It will write each one as a
+file of its own in the layer of its Project, at the place a kalfa command names,
+and kalfa carries it without reading it. So there is one remote, one key and one
+boundary: the notes of a Local project stay local by the same rule, and a note
+changed on both machines stops the sync like any other file. The price is that
+booster depends on kalfa for its notes. A sync of booster's own was rejected
+because the remote, the key, the conflicts and the boundary between projects
+would all be built a second time, and leaving the notes where they were written
+because an idea noted on one machine would be missing on the other.
+
+`kalfa notes <folder>` names the place: the folder `notes/` in the layer of the
+repository around that folder, with or without a `kalfa.yaml`, and whether it is
+in the Shared home. A folder in no repository, one that is gone and a note with
+no Project have a place at the root of the Local home. It is in no layer, because
+the Local home's Personal layer goes to the Shared home when a machine starts to
+sync, and a note from such a folder must not go with it. A folder that is gone
+gets it even below a repository, since nothing says that the note belonged to
+that one. `--all` names every place that holds notes, also of a project that has
+no checkout on this machine.
+
+booster writes, changes and removes these files itself, while kalfa commits and
+moves them, and it does not take the home's lock. Four rules make that safe. A
+file is written whole under a name that starts with a dot and then renamed, and
+kalfa takes no file with such a name into a commit or a move. What booster
+changed is committed by the next write of kalfa in that home, or by the next
+sync, like a hand edit. A note that changes while git reads it is read again, and
+one that does not hold still waits for the next commit, so a note never stops a
+write of kalfa. And a note cannot look like a merge that stopped, since it is
+JSON, where a string holds no line of its own. In the other direction a sync can
+bring, change and remove notes while booster runs, so booster has to watch the
+folder. A command of kalfa for each write, with its lock, was rejected: every
+change of a note would start a process, and kalfa would own a form that only
+booster uses.
 
 booster's Project list does not travel, since the path of a checkout differs per
 machine and the Agent registry, which travels, already names every repository.

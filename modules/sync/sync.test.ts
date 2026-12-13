@@ -298,6 +298,59 @@ test('the live files move only from the commit they were looked at, and an edit 
 	assert.equal(two.read(A), recordText('A fact', 'first line\nsecond line\nthird line'));
 });
 
+/** A note of booster, which it writes without the home's lock. */
+const NOTE = inProject('notes/n1.json');
+
+/** Keeps git from staging any note of a home, as one that changes all the time does: git adds no repository without a commit. Gives back how to end it. */
+function holdNotes(m: Machine): () => void {
+	const held = join(m.home, inProject('notes/held'));
+	git(m.home, 'init', '-q', held);
+	return () => rmSync(held, { recursive: true });
+}
+
+test('a note that changes after the commit of hand edits is never written over: the sync leaves it, and the next one takes it', async () => {
+	const { one, two } = await twoMachines();
+	one.write({ [NOTE]: '{"text":"first"}' });
+	await one.synced();
+	await two.synced();
+	one.write({ [NOTE]: '{"text":"of one"}' });
+	await one.synced();
+	const release = holdNotes(two);
+	writeFileSync(join(two.home, NOTE), '{"text":"of two"}');
+	const held = await two.sync();
+	assert.equal(held.outcome, 'failed');
+	assert.match(held.reason!, /the Shared home was written to during each try; the next sync goes on/);
+	assert.equal(two.read(NOTE), '{"text":"of two"}');
+	assert.equal(git(two.home, 'show', `HEAD:${NOTE}`), '{"text":"first"}');
+	release();
+	const { outcome, stop } = await two.sync();
+	assert.equal(outcome, 'stopped');
+	assert.deepEqual(stop?.files.map(({ path }) => path), [NOTE]);
+	assert.equal(two.read(NOTE), '{"text":"of two"}');
+});
+
+test('a note that came without a commit in the place of one from the other machine stays too', async () => {
+	const { one, two } = await twoMachines();
+	one.write({ [NOTE]: '{"text":"of one"}' });
+	await one.synced();
+	holdNotes(two);
+	writeFileSync(join(two.home, NOTE), '{"text":"of two"}');
+	assert.equal((await two.sync()).outcome, 'failed');
+	assert.equal(two.read(NOTE), '{"text":"of two"}');
+});
+
+test('a note that does not hold still holds up no sync of the rest, and what is in a note or left of one is not looked at', async () => {
+	const { one, two } = await twoMachines();
+	one.write({ [NOTE]: 'no JSON, as booster alone can say', [inProject('notes/about.md')]: 'no record' });
+	writeFileSync(join(one.home, inProject('notes/.n2.json')), 'half');
+	const release = holdNotes(one);
+	one.write({ [one.path('new')]: recordText('New') });
+	await one.synced();
+	release();
+	assert.deepEqual((await two.synced()).changed, [NOTE, inProject('notes/about.md'), one.path('new')].sort((a, b) => (a < b ? -1 : 1)));
+	assert.ok(!existsSync(join(two.home, inProject('notes/.n2.json'))));
+});
+
 test('a sync that was killed while it moved the live files loses nothing: the next one brings both machines in step', async () => {
 	const { one, two } = await twoMachines();
 	one.write({ [A]: recordText('From one'), [one.path('one')]: recordText('New from one') });

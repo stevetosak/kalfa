@@ -33,6 +33,9 @@ export interface LintInput {
 function recordFindings(layer: Layer, records: readonly MemoryRecord[], input: LintInput): Finding[] {
 	const findings: Finding[] = [];
 	const ids = new Set(records.map((r) => r.id));
+	// The successor of a record that stayed in the Local home can have gone to the shared Personal layer (kalfa memory promote).
+	const shared = input.scans.find((s) => s.layer.name === 'personal' && s.layer.home !== layer.home && reaches(layer, s.layer));
+	for (const r of shared?.scan.records ?? []) ids.add(r.id);
 	for (const record of records) {
 		const { header } = record;
 		const next = header['superseded-by'];

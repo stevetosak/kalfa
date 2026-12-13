@@ -25,13 +25,27 @@ export const stoppedIn = (gitDir: string): string | undefined => STOPPED.find(([
 
 /** git's letters for a file it could not merge. */
 const UNMERGED = /^(?:DD|AA|.U|U.)$/;
-/** A line git puts around two texts; its middle line alone is a Markdown heading's underline. */
-const MARKER = /^(?:<{7}|>{7})(?:\s|$)/gm;
+/**
+ * A line git puts around two texts; its middle line alone is a Markdown
+ * heading's underline. Only a line feed starts a line here, as for git: a JSON
+ * string holds none, so nothing that a note of booster says is taken for a
+ * marker.
+ */
+const MARKER = /(?:^|\n)(?:<{7}|>{7})(?=\s|$)/g;
 
 /** How many such lines a text has. */
 export const markersIn = (text: string): number => text.match(MARKER)?.length ?? 0;
 
-const hasMarker = (path: string): boolean => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isFile()) && markersIn(readFileSync(path, 'utf8')) > 0;
+/** booster removes a note without the home's lock, so a file can go between the two reads. */
+function hasMarker(path: string): boolean {
+	if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
+	try {
+		return markersIn(readFileSync(path, 'utf8')) > 0;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+		throw error;
+	}
+}
 const names = (files: readonly ChangedFile[]) => files.map((f) => f.path).join(', ');
 
 /**

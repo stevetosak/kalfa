@@ -4,7 +4,7 @@
 // the files behind that.
 import { changeWithin } from '../../src/core/memory/home-lock.ts';
 import { commitHandEdits, replaceFile } from '../../src/core/memory/home.ts';
-import { chmodSync, existsSync, readdirSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type Git, gitIn } from './git-run.ts';
 
@@ -46,6 +46,8 @@ export interface Change {
 	/** git's mode of it, and its blob; a file that was removed has neither. */
 	mode?: string;
 	blob?: string;
+	/** Its blob in the earlier one; none for a new file. */
+	was?: string;
 }
 
 /** The change of every file between two commits or trees; from nothing without `from`. */
@@ -54,8 +56,8 @@ export function changesBetween(git: Git, from: string | undefined, to: string): 
 	const parts = git.run(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', start, to]).split('\0');
 	const changes: Change[] = [];
 	for (let i = 0; i + 1 < parts.length; i += 2) {
-		const [, mode, , blob, kind] = parts[i]!.slice(1).split(' ');
-		changes.push({ path: parts[i + 1]!, ...(kind !== 'D' && { mode, blob }) });
+		const [, mode, was, blob, kind] = parts[i]!.slice(1).split(' ');
+		changes.push({ path: parts[i + 1]!, ...(kind !== 'D' && { mode, blob }), ...(kind !== 'A' && { was }) });
 	}
 	return changes;
 }
@@ -80,21 +82,32 @@ export function readBlobs(git: Git, names: Iterable<string>): Map<string, Buffer
  * Moves the live files of `home` from the commit `from` to `to`, which has all
  * that led to `from`. Under the home's lock, for at most `waitMs` of waiting for
  * it. False when the home is not at `from` any more: a write, or an edit by hand
- * that is committed here, came first. Each file is replaced whole, as a write
+ * that is committed here, came first. booster writes its notes without the lock,
+ * so each file is looked at once more right before it is replaced, and one that
+ * is not what `from` has ends the move. Each file is replaced whole, as a write
  * does it, since a read beside this takes no lock; git would write them in place.
- * A kalfa that is killed half-way leaves files that the next write commits as
- * they are, and that are the same on the other side.
+ * A move that ends half-way, also with a kill, leaves files that the next write
+ * commits as they are, and that are the same on the other side.
  */
 export function moveLiveFiles(home: string, git: Git, from: string, to: string, waitMs: number): boolean {
 	const changes = changesBetween(git, from, to);
-	const content = readBlobs(git, changes.flatMap(({ blob }) => blob ?? []));
+	const content = readBlobs(git, changes.flatMap(({ blob, was }) => [blob, was].filter((name) => name !== undefined)));
+	const isAsBefore = ({ path, was }: Change): boolean => {
+		const live = liveText(join(home, path));
+		return was === undefined ? live === undefined : live !== undefined && live.equals(content.get(was)!);
+	};
 	return changeWithin(home, waitMs, () => {
 		commitHandEdits(home);
 		if (commitOf(git, 'HEAD') !== from) return false;
+		if (!changes.every(isAsBefore)) return false;
 		// Removed files first: a folder can take the place of one.
-		for (const { path, blob } of changes) if (!blob) removeFile(home, join(home, path));
-		for (const { path, mode, blob } of changes) {
-			if (!blob) continue;
+		for (const change of [...changes.filter(({ blob }) => !blob), ...changes.filter(({ blob }) => blob)]) {
+			const { path, mode, blob } = change;
+			if (!isAsBefore(change)) return false;
+			if (!blob) {
+				removeFile(home, join(home, path));
+				continue;
+			}
 			replaceFile(home, join(home, path), (whole) => {
 				writeFileSync(whole, content.get(blob)!);
 				chmodSync(whole, mode === '100755' ? 0o755 : 0o644);
@@ -103,6 +116,16 @@ export function moveLiveFiles(home: string, git: Git, from: string, to: string, 
 		git.run(['reset', '--quiet', '--mixed', to]);
 		return true;
 	});
+}
+
+/** What is in the file at `path`; none when there is no file, or a folder in its place. */
+function liveText(path: string): Buffer | undefined {
+	try {
+		return readFileSync(path);
+	} catch (error) {
+		if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes((error as NodeJS.ErrnoException).code!)) return undefined;
+		throw error;
+	}
 }
 
 /** Removes a file and the folders that are empty without it, as git does: an empty one would still count as a layer. */

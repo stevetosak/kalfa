@@ -92,18 +92,37 @@ export function projectLayerOfKey(home: string, key: string): Layer {
 	return { name: 'project', home, dir: join(home, 'projects', ...key.split('/')), label: key };
 }
 
-/** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
-export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills']);
+/** The folder of booster's notes in a project's layer (notes.ts). kalfa carries what is in it and never reads what it says. */
+export const NOTES_FOLDER = 'notes';
 
-/** The fewest parts of a key that starts with `first`: `local/<folder>`, or `host/owner/repo`. What stands before them is no layer, also when a repository has the name of one of these folders. */
-export const fewestKeyParts = (first: string | undefined): number => (first === 'local' ? 2 : 3);
+/**
+ * A note that its writer has not finished: booster writes one under a name with
+ * a dot and then renames it. No commit and no move takes such a file.
+ */
+export function isUnfinishedNote(path: string): boolean {
+	const folders = path.split('/');
+	return folders.pop()!.startsWith('.') && folders.includes(NOTES_FOLDER);
+}
+
+/** The same for git, over the whole home; and the notes alone, and all but the notes. */
+export const UNFINISHED = `:(exclude,glob)**/${NOTES_FOLDER}/**/.*`;
+const NOTES = [`:(glob)**/${NOTES_FOLDER}/**`, UNFINISHED];
+const NO_NOTES = ['.', `:(exclude,glob)**/${NOTES_FOLDER}/**`];
+
+export const isNote = (path: string): boolean => dirname(path).split('/').includes(NOTES_FOLDER);
+
+/** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
+export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills', NOTES_FOLDER]);
+
+/** The parts of the shortest project key: `local/<folder>`, or a host, an owner and a repository, which can have the name of a layer's folder. */
+export const shortestKey = (host: string | undefined): number => (host === 'local' ? 2 : 3);
 
 /** Every layer of the Memory home: the Personal layer, then each project's layer in key order. */
 export function allLayers(home: string): Layer[] {
 	const layers = [personalLayer(home)];
 	const walk = (dir: string, key: string[]) => {
 		const entries = readdirSync(dir, { withFileTypes: true });
-		if (key.length >= fewestKeyParts(key[0]) && entries.some((e) => (e.isFile() && e.name.endsWith('.md')) || (e.isDirectory() && LAYER_FOLDERS.has(e.name)))) {
+		if (key.length >= shortestKey(key[0]) && entries.some((e) => (e.isFile() && e.name.endsWith('.md')) || (e.isDirectory() && LAYER_FOLDERS.has(e.name)))) {
 			layers.push(projectLayerOfKey(home, key.join('/')));
 			return;
 		}
@@ -212,7 +231,7 @@ function ensureHome(home: string): void {
 
 /** Every file of the home that differs from its last commit, the new ones too. */
 function changedFiles(home: string): ChangedFile[] {
-	return git(home, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'])
+	return git(home, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--', '.', UNFINISHED])
 		.split('\0')
 		.filter(Boolean)
 		.map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
@@ -242,6 +261,36 @@ export function replaceFile(home: string, path: string, make: (whole: string) =>
 	renameSync(whole, path);
 }
 
+/** How often git reads the notes when one changes meanwhile. Each time holds the home's lock some 15 ms longer, and others wait for it (LOCK_WAIT_MS). */
+const NOTES_TRIES = 2;
+
+/**
+ * Stages the notes that booster changed. It writes them without the home's
+ * lock, so one can change or go while git reads it: git then gives up, or keeps
+ * the new text cut to the length of the old one. What git has is compared with
+ * the files once more, and notes that do not hold still wait for the next
+ * commit, so they never stop a write of kalfa.
+ */
+function stageNotes(home: string): void {
+	for (let left = NOTES_TRIES; left > 0; left--) {
+		try {
+			git(home, ['add', '-A', '--', ...NOTES]);
+			if (!git(home, ['diff', '--name-only', '--', ...NOTES])) return;
+		} catch (error) {
+			if (!(error instanceof KalfaError)) throw error;
+		}
+	}
+	git(home, ['reset', '-q', '--', NOTES[0]!]);
+}
+
+/** Commits what changed since the last write without kalfa: by hand, or the notes of booster. */
+function commitEdits(home: string, changed: readonly ChangedFile[]): void {
+	if (!changed.length) return;
+	if (changed.some(({ path }) => !isNote(path))) git(home, ['add', '-A', '--', ...NO_NOTES]);
+	if (changed.some(({ path }) => isNote(path))) stageNotes(home);
+	if (git(home, ['diff', '--cached', '--name-only'])) git(home, ['commit', '-q', '-m', 'hand edits']);
+}
+
 export interface HomeChange {
 	/** Files to write: absolute paths inside the home, with their text. */
 	write?: { path: string; text: string }[];
@@ -249,7 +298,12 @@ export interface HomeChange {
 	copy?: { path: string; from: string }[];
 	/** Files to remove: absolute paths inside the home. */
 	remove?: string[];
+	/** Files that were copied to another home, where they are at `to`: removed, but for one that is no longer the same there, since booster writes its notes without the home's lock. */
+	moved?: { path: string; to: string }[];
 }
+
+/** Whether the file at `copy` holds what the one at `path` does. */
+export const isCopied = (path: string, copy: string): boolean => existsSync(copy) && readFileSync(copy).equals(readFileSync(path));
 
 /**
  * Writes and removes files in the Memory home and commits them as one change
@@ -274,13 +328,7 @@ function handEdits(home: string): ChangedFile[] {
 	return changed;
 }
 
-function commitEdits(home: string, changed: readonly ChangedFile[]): void {
-	if (!changed.length) return;
-	git(home, ['add', '-A']);
-	git(home, ['commit', '-q', '-m', 'hand edits']);
-}
-
-/** Commits what was changed by hand in a home since its last write, as each write does first. Refused as a write is, after `waitMs` at the latest. */
+/** Commits what was changed by hand in a home since its last write, as each write does first. Refused as a write is, after `waitMs` at the latest. A note that does not hold still can differ from the commit afterwards. */
 export function commitHandEdits(home: string, waitMs = LOCK_WAIT_MS): void {
 	changeWithin(home, waitMs, () => commitEdits(home, handEdits(home)));
 }
@@ -304,9 +352,10 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		replaceFile(home, path, make);
 		return rel;
 	});
-	const removed = (change.remove ?? []).flatMap((path) => {
+	const gone = [...(change.remove ?? []).map((path) => ({ path, to: undefined })), ...(change.moved ?? [])];
+	const removed = gone.flatMap(({ path, to }) => {
 		const rel = inside(path);
-		if (!existsSync(path)) return [];
+		if (!existsSync(path) || (to !== undefined && !isCopied(path, to))) return [];
 		rmSync(path);
 		return [rel];
 	});
@@ -341,22 +390,31 @@ export function writeRecords(writes: { layer: Layer; record: Pick<MemoryRecord, 
 	return records.map((r) => r.path);
 }
 
-/**
- * The history of the file at `path`, newest first: one `date message` line per
- * commit that changed it, or that confirmed the record `id` (a confirm on an
- * unchanged file is an empty commit, which a path filter does not show).
- */
-export function fileHistory(home: string, path: string, id?: string): string[] {
+/** One commit of a home: its `date message` line, its message, and the files it changed, by their path in the home. */
+export interface HomeCommit {
+	line: string;
+	message: string;
+	files: string[];
+}
+
+/** The commits of a home, newest first; none in a home without a history. */
+export function homeLog(home: string): HomeCommit[] {
 	if (!existsSync(join(home, '.git'))) return [];
-	const file = relative(home, path);
 	const out = spawnSync('git', ['log', '--format=%x00%as %s', '--name-only'], { cwd: home, encoding: 'utf8' });
 	if (out.status !== 0) return [];
 	return out.stdout
 		.split('\0')
 		.filter(Boolean)
-		.flatMap((entry) => {
+		.map((entry) => {
 			const [line = '', ...files] = entry.split('\n').filter(Boolean);
-			const subject = line.slice(11);
-			return files.includes(file) || (id !== undefined && subject.startsWith(`confirm ${id}:`)) ? [line] : [];
+			return { line, message: line.slice(11), files };
 		});
 }
+
+/**
+ * The history of `file` (its path in the home) in these commits: the ones that
+ * changed it, or that confirmed the record `id` (a confirm on an unchanged file
+ * is an empty commit, which a path filter does not show).
+ */
+export const commitsOf = (commits: readonly HomeCommit[], file: string, id?: string): HomeCommit[] =>
+	commits.filter(({ message, files }) => files.includes(file) || (id !== undefined && message.startsWith(`confirm ${id}:`)));

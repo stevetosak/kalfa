@@ -36,6 +36,10 @@ export function parseLinks(body: string): Link[] {
 	return links;
 }
 
+/** The body with its links to `id` of its own layer as links to the Personal layer, for a record that stays when that one moves there. A link inside code stays as it is. */
+export const linkToPersonal = (body: string, id: string): string =>
+	body.replace(new RegExp(`${CODE.source}|\\[\\[${id}\\]\\]`, 'g'), (text) => (text === linkText({ id }) ? linkText({ prefix: PERSONAL_PREFIX, id }) : text));
+
 export interface LayerRecords {
 	layer: Layer;
 	records: readonly MemoryRecord[];
@@ -86,7 +90,7 @@ export class LinkGraph {
 	}
 
 	/** The record a link written in a record of `from` names: its own layer without a prefix, a Personal layer it can reach with `personal:`. */
-	private resolve(from: Layer, link: Link): LinkNode | undefined {
+	resolve(from: Layer, link: Link): LinkNode | undefined {
 		if (link.prefix === undefined) return this.find(from, link.id);
 		if (link.prefix !== PERSONAL_PREFIX) return undefined;
 		return this.personal.filter((layer) => reaches(from, layer)).map((layer) => this.find(layer, link.id)).find((node) => node !== undefined);

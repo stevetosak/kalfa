@@ -3,7 +3,7 @@
 // made without a conflict, but that gives a file nobody can read, stops too.
 import { registryFormat } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { fewestKeyParts, LAYER_FOLDERS } from '../../src/core/memory/home.ts';
+import { LAYER_FOLDERS, shortestKey } from '../../src/core/memory/home.ts';
 import { parseFormat } from '../../src/core/memory/home-format.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import { parseRule } from '../../src/core/module-source.ts';
@@ -37,7 +37,7 @@ function layerOf(paths: Iterable<string>): (path: string) => string | undefined 
 	for (const path of paths) {
 		const parts = path.split('/');
 		if (parts[0] !== 'projects') continue;
-		for (let i = 1 + fewestKeyParts(parts[1]); i < parts.length; i++) if (i === parts.length - 1 ? path.endsWith('.md') : LAYER_FOLDERS.has(parts[i]!)) layers.add(parts.slice(0, i).join('/'));
+		for (let i = 1 + shortestKey(parts[1]); i < parts.length; i++) if (i === parts.length - 1 ? path.endsWith('.md') : LAYER_FOLDERS.has(parts[i]!)) layers.add(parts.slice(0, i).join('/'));
 	}
 	return (path) => {
 		const parts = path.split('/');

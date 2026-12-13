@@ -18,12 +18,15 @@ import { commitHome } from '../src/core/memory/home.ts';
 import { memoryHome, twoHomes } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
 import { machineSteps } from '../src/modules/index.ts';
+import { writeNote } from './home-writer.ts';
 import { captureIo, tempDir } from './helpers.ts';
 
 export const LOCAL = 'quokka';
 export const SHARED = 'heron';
 /** A word in every text of both sides, to search for. */
 export const COMMON = 'migration';
+/** A word that only booster's notes hold, which kalfa never reads out. */
+export const NOTE_WORD = 'pangolin';
 
 const BOOSTER = `#!/bin/sh
 case "$1 $2" in
@@ -144,8 +147,18 @@ export const registry = (agents: Record<string, string>): string =>
 		.map(([name, store]) => `  ${name}:\n    store: github.com/o/${store}\n`)
 		.join('')}`;
 
-/** Fills one side from its first project: records, a rule and a deferred item in its Personal and its Project layer, a request to the other Agent of that side, and an open Task. */
-async function fill({ ok }: Machine, word: string, repo: string): Promise<void> {
+/** A note as booster writes it in the place that `kalfa notes` names for `folder`; returns its path. */
+export async function boosterNote({ ok, outside }: Machine, folder: string, id: string, text = `The ${COMMON} ${NOTE_WORD}`): Promise<string> {
+	const { places } = JSON.parse((await ok(outside, ['notes', folder, '--json'])).out);
+	const path = join(places[0].dir, `${id}.json`);
+	writeNote(path, `${JSON.stringify({ id, text }, null, 2)}\n`);
+	return path;
+}
+
+/** Fills one side from its first project: a note of booster, records, a rule and a deferred item in its Personal and its Project layer, a request to the other Agent of that side, and an open Task. */
+async function fill(world: Machine, word: string, repo: string): Promise<void> {
+	const { ok } = world;
+	await boosterNote(world, repo, `${word}-note`);
 	const session = as(word, 'main');
 	const text = (what: string) => `The ${word} ${COMMON} ${what}`;
 	for (const layer of ['personal', 'project']) {
@@ -183,6 +196,7 @@ async function fillTemplate(): Promise<string> {
 		commitHome(home, { write: [{ path: registryPath(home), text: registry({ [word]: word, [`${word}-two`]: `${word}-two` }) }] }, 'the Agents');
 	}
 	await fill(world, SHARED, world.shared);
+	await boosterNote(world, world.outside, `${LOCAL}-no-project`);
 	await fill(world, LOCAL, world.local);
 	return world.root;
 }
