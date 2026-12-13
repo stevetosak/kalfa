@@ -67,8 +67,8 @@ function uniqueId(pack: readonly PackRule[], wanted: string): string {
 /**
  * Writes the Instruction files of the layers that changed: the Personal
  * layer's for each harness `kalfa install` recorded them for, this
- * repository's and its Agent's by `kalfa build`; another repository's at its
- * own build. A failure here leaves the rule saved and says what to run.
+ * repository's by `kalfa build`; another repository's at its own build. A
+ * failure here leaves the rule saved and says what to run.
  */
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
 	if (layers.some((layer) => layer.name === 'personal')) {
@@ -85,7 +85,7 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 	const agent = layers.find((layer) => layer.agent);
 	if (agent) io.out(`The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa build; until then it loads from the session report there`);
 	const project = loadProject(io.cwd);
-	if (!project || !layers.some((layer) => layer.name === 'project' && (layer.agent || layer.label === projectKey(project.root)))) return;
+	if (!project || !layers.some((layer) => layer.name === 'project' && layer.label === projectKey(project.root))) return;
 	if (!project.file) {
 		io.out("Project rules: this repository has no kalfa.yaml, so they load from the session report (kalfa init, then kalfa build, writes them as files)");
 		return;

@@ -366,8 +366,7 @@ test("several results share the room the others leave of the harness's cap; what
 
 test("a long goal is cut in a result, so one worker's page of a goal does not fill the cap", async () => {
 	const setup = ownMachine();
-	const args = ownArgs();
-	args[4] = `Make ${'a very long goal '.repeat(300)}`;
+	const args = ownArgs().map((arg) => (arg === 'Make' ? `Make ${'a very long goal '.repeat(300)}` : arg));
 	assert.equal((await worker(setup.infra, setup.main, args, setup.host)).error, undefined);
 	const record = readRecord(setup.repo.main, 'feat-own')!;
 	writeRecord(setup.worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', `holds — ${'proof '.repeat(300)}`]]) });
@@ -574,7 +573,7 @@ test('a thread the main session took for the Operator goes on in a request sessi
 	end(sessions, readThread(memoryHome(base), 'by-hand').sessions!.receiver!.id);
 	const main = mainOf(base, 'i1');
 	await request(infra, main, ['take', 'by-hand'], '', host);
-	const given = await request(infra, main, ['worker', 'by-hand', '--repo', 'github.com/o/infra', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);
+	const given = await request(infra, main, ['worker', 'by-hand', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);
 	assert.match(given.out, /^Its Task close writes the result in the thread, and a request session checks it and answers: do not wait in this turn\.$/m);
 	const record = readRecord(repo.main, 'feat-own')!;
 	writeRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) });

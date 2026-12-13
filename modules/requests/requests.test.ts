@@ -365,7 +365,7 @@ async function takenByMain(summary: string, id: string) {
 	return { base, app, infra, tools, repo, main, ...fake };
 }
 
-const workerArgs = (id: string, repo = 'github.com/o/infra', branch = 'feat/bigger') => ['worker', id, '--repo', repo, '--branch', branch, 'Make the bigger change', '--done-when', 'the change is merged'];
+const workerArgs = (id: string, branch = 'feat/bigger') => ['worker', id, '--branch', branch, 'Make the bigger change', '--done-when', 'the change is merged'];
 
 test('a request session gives a taken thread to a worker: its own worktree, its Task naming the thread, its line of work, a note', async () => {
 	const id = 'a-bigger-change';
@@ -409,15 +409,15 @@ test("a worker start is refused where its close could not report, or where the w
 	const cases: [string, NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
 		[app, base, workerArgs(id), host, /only the receiving Agent, infra, gives 'work-here' to a worker/],
 		[infra, { ...main, KALFA_AGENT_ROLE: 'worker' }, workerArgs(id), host, /a worker session starts no workers: its Task is its work/],
-		[infra, main, workerArgs(id, 'github.com/o/app'), host, /Agent infra does not own github\.com\/o\/app \(it owns github\.com\/o\/infra\); work in another Agent's repository is a request to that Agent/],
+		[infra, main, [...workerArgs(id), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app; work in another Agent's repository is a request to that Agent \(kalfa request new\)/],
 		[infra, main, workerArgs(id), fakeHost().host, /github\.com\/o\/infra is not in booster's Project list/],
 		[infra, main, workerArgs(id), undefined, /a worker session needs a session host with Agents \(booster\)/],
-		[infra, main, ['worker', id, '--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --repo <key> --branch <name>/],
+		[infra, main, ['worker', id, 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --branch <name>/],
 	];
 	for (const [cwd, env, args, h, says] of cases) assert.match((await request(cwd, env, args, '', h)).error ?? '', says, says.source);
 
 	writeRecord(repo.main, { id: 'feat-taken', header: { schema: 1, goal: 'Other work', status: 'open', started: '2026-12-11' }, sections: [] });
-	assert.match((await request(infra, main, workerArgs(id, undefined, 'feat/taken'), '', host)).error ?? '', /Task 'feat-taken' exists \(open\); name another branch/);
+	assert.match((await request(infra, main, workerArgs(id, 'feat/taken'), '', host)).error ?? '', /Task 'feat-taken' exists \(open\); name another branch/);
 
 });
 
@@ -558,19 +558,34 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	assert.equal(readLine(base, { host: 'booster', id: 'new3' })?.task, 'feat-own', "the worker's Resets go on with its Task");
 });
 
+test('a session that loaded the skills before --repo went still starts a worker with it, and is told that nothing needs it', async () => {
+	const old = ['--repo', 'github.com/o/infra'];
+	const own = ownMachine();
+	const started = await worker(own.infra, own.main, [...old, ...ownArgs()], own.host);
+	assert.equal(started.error, undefined);
+	assert.match(started.out, /^--repo is not needed any more: a worker works in the repository of this session's Agent\.$/m);
+	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
+	assert.doesNotMatch((await worker(own.infra, own.main, ownArgs('feat/new'), own.host)).out, /--repo/);
+
+	const { infra, main, host } = await takenByMain('Old skill', 'old-skill');
+	const given = await request(infra, main, [...workerArgs('old-skill'), ...old], '', host);
+	assert.equal(given.error, undefined);
+	assert.match(given.out, /^--repo is not needed any more/m);
+});
+
 test('kalfa worker is refused where the work or its report has no place', async () => {
 	const { base, infra, repo, host, main } = ownMachine();
 	const cases: [NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
 		[{ ...main, KALFA_AGENT_ROLE: 'worker' }, ownArgs(), host, /a worker session starts no workers: its Task is its work/],
 		[{ ...main, KALFA_AGENT_ROLE: 'request' }, ownArgs(), host, /a request session gives its thread's work to a worker: kalfa request worker <id>/],
-		[main, ownArgs('feat/own', 'github.com/o/app'), host, /Agent infra does not own github\.com\/o\/app/],
+		[main, [...ownArgs(), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app/],
 		[main, ownArgs(), undefined, /a worker session needs a session host with Agents \(booster\)/],
 		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the result of the worker's Task is for the session that starts it/],
-		[main, ['--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give --repo <key> --branch <name>/],
+		[main, ['No branch', '--done-when', 'x'], host, /give --branch <name>/],
 	];
 	for (const [env, args, h, says] of cases) assert.match((await worker(infra, env, args, h)).error ?? '', says, says.source);
 	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
-	assert.match((await worker(free, { ...main, KALFA_AGENT: 'new' }, ownArgs(), host)).error ?? '', /Agent new does not own github\.com\/o\/infra \(it owns no repository\)/, 'an Agent with no store');
+	assert.match((await worker(free, { ...main, KALFA_AGENT: 'new' }, ownArgs(), host)).error ?? '', /Agent new has no store, so a worker has no repository to work in/);
 
 	writeRecord(repo.main, { id: 'feat-mine', header: { schema: 1, goal: 'My own Task', status: 'open', started: '2026-12-12' }, sections: [] });
 	assert.match((await worker(infra, main, ownArgs('feat/mine'), host)).error ?? '', /Task 'feat-mine' exists \(open\); name another branch/, "a worker takes over no other session's Task");

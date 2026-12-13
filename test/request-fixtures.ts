@@ -96,7 +96,7 @@ const starts = (command: typeof workerCommand) => async (cwd: string, env: NodeJ
 export const worker = starts(workerCommand);
 export const orchestrator = starts(orchestratorCommand);
 
-export const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['--repo', repo, '--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
+export const ownArgs = (branch = 'feat/own') => ['--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
 
 /** The main session of Agent infra, i1, beside another session of it and a shell, with its repository on disk. */
 export function ownMachine() {

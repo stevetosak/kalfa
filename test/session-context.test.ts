@@ -7,13 +7,14 @@ import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
 import { doctorCommand } from '../src/cli/commands/doctor.ts';
 import { hookCommand } from '../src/cli/commands/hook.ts';
 import { installCommand, uninstallCommand } from '../src/cli/commands/install.ts';
-import { taskCommand } from '../src/cli/commands/task.ts';
+import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { contextSizeLine, contextSizes, recordContextSize } from '../src/core/context-size.ts';
 import { memoryHome, personalLayer, projectLayer } from '../src/core/memory/home.ts';
 import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { recordPath } from '../src/core/task-record.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { modules } from '../src/modules/index.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, legacyRecord, seedRecord, tempDir, tempRepo } from './helpers.ts';
 
@@ -190,6 +191,47 @@ test('the hook warns from 90% of the cap and above it, and records the size', as
 	assert.equal(await notice(800), '');
 	assert.match(await notice(950), /950 characters, near the fake cap of 1000; close finished Tasks/);
 	assert.match(await notice(1200), /1200 characters, over the fake cap of 1000; the agent sees only its start/);
+});
+
+test('a session start with goals, finish lines and Next steps of 5,000 characters stays under the cap, and the Handoff has them whole', async () => {
+	const { repo, env } = machine();
+	writeFileSync(join(repo, '.gitignore'), '.kalfa/\n');
+	execFileSync('git', ['-C', repo, 'checkout', '-q', '-b', 'feat/own']);
+	const harnesses = new Map([['claude', claudeAdapter]]);
+	writeFileSync(join(env.HOME, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [memory]\n');
+	const long = (what: string) => `${what} ${'of a long text '.repeat(400)}`.slice(0, 4995) + ' END.';
+	const task = taskCommand(harnesses, modules);
+	const section = sectionCommand(harnesses, modules);
+	for (const id of ['feat-own', 'other-1', 'other-2', 'other-3', 'other-4']) {
+		await task.run(['start', '--task', id, '--done-when', long(`finish ${id}`), long(`goal ${id}`)], captureIo(repo, env));
+		await section.run(['close', 'first', '--task', id], captureIo(repo, env, `**Done:** d\n**Decisions:** c\n**Next:** ${long(`next ${id}`)}\n`));
+	}
+	const startOf = async (source: string) => {
+		const io = captureIo(repo, env, JSON.stringify({ session_id: 's1', cwd: repo, hook_event_name: 'SessionStart', source }));
+		assert.equal(await hookCommand(harnesses, modules).run(['claude', 'session.start'], io), 0);
+		const out = JSON.parse(io.stdout.join('')) as { systemMessage: string; hookSpecificOutput: { additionalContext: string } };
+		return { context: out.hookSpecificOutput.additionalContext, notice: out.systemMessage };
+	};
+	const cap = claudeAdapter.contextCap!;
+	const startup = await startOf('startup');
+	assert.ok(startup.context.length < cap, `${startup.context.length} characters`);
+	assert.match(startup.context, /^Open Tasks in this repository \(a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole\):\n- feat-own: goal feat-own .{500,}… \(1 Section\(s\)\)\n {2}Done when: finish feat-own .{500,}…\n {2}Next: next feat-own .{500,}…\n- other-\d: goal other-\d .{150,250}…\n {2}Next: next other-\d .{150,250}…\n/m);
+	assert.match(startup.context, /^- … and 1 more open \(kalfa task list\)$/m);
+	assert.doesNotMatch(startup.context, /END\./);
+	const clear = await startOf('clear');
+	assert.ok(clear.context.length < cap && clear.notice.length < cap, `${clear.context.length} and ${clear.notice.length} characters`);
+	assert.match(clear.notice, /Task feat-own: goal feat-own .{500,}…\n {2}Done when: finish feat-own .*…\n/);
+
+	const old = new Date(Date.now() - 10 * 24 * 60 * 60_000);
+	for (const id of ['feat-own', 'other-1', 'other-2', 'other-3', 'other-4']) utimesSync(recordPath(repo, id), old, old);
+	utimesSync(join(repo, '.kalfa', 'last-session'), old, old);
+	const recap = await startOf('startup');
+	assert.ok(recap.context.length < cap && recap.notice.length < cap, `${recap.context.length} and ${recap.notice.length} characters`);
+	assert.match(recap.context, /^The Operator comes back to this repository after 10 days[^]*Goal: goal feat-own .{500,}…\n {2}Done when: finish feat-own .*…\n/);
+
+	const handoff = captureIo(repo, env);
+	await task.run(['show', '--handoff', '--task', 'feat-own'], handoff);
+	for (const text of [long('goal feat-own'), long('finish feat-own'), long('next feat-own')]) assert.ok(handoff.stdout.join('\n').includes(text), `the Handoff lacks ${text.slice(0, 20)}`);
 });
 
 test('the session report shows the branch Task in full and only the three most recent others, in one line each', async () => {

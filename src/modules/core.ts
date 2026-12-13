@@ -49,7 +49,7 @@ import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
-import { briefView, compactFocus, listRecords, nextLine, nextStep, readRecord, type TaskRecord } from '../core/task-record.ts';
+import { briefView, compactFocus, LISTED_MAX, listRecords, nextLine, readRecord, taskInShort, type TaskRecord } from '../core/task-record.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
 import { handoffOf } from './parts.ts';
 
@@ -155,6 +155,17 @@ function lineWake(env: NodeJS.ProcessEnv, source: SessionStartSource): HandlerRe
 	return { event: 'prompt.submit', data: line ? { task: line.record.id, repo: line.repo } : LIST_LINES };
 }
 
+/** The session's own Task, at more length than the others, since the session works on it. */
+function ownTaskLines(record: TaskRecord): string {
+	const { goal, doneWhen, next } = taskInShort(record);
+	return [`- ${record.id}: ${goal} (${record.sections.length} Section(s))`, ...(doneWhen ? [`  Done when: ${doneWhen}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
+}
+
+function otherTaskLines(record: TaskRecord): string {
+	const { goal, next } = taskInShort(record, LISTED_MAX);
+	return [`- ${record.id}: ${goal}`, ...(next ? [`  Next: ${next}`] : [])].join('\n');
+}
+
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
 	const next = event.source === 'clear' ? continuation(project, env) : undefined;
 	if (next) return clearReport(next, project.root, env);
@@ -165,19 +176,19 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	const own = open.find((r) => r.id === id);
 	if (own && RELOAD_SOURCES.has(event.source)) return { context: handoffContext(own, project.root, env), summary: `Handoff of Task ${own.id} loaded again` };
 
-	// The session's own Task in full; of the others only the most recently written, in one line each.
+	// The session's own Task, and of the others only the most recently written.
 	const others = open.filter((r) => r !== own).sort((a, b) => statSync(b.path).mtimeMs - statSync(a.path).mtimeMs);
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
 	const lines = [
-		...(own ? [`- ${own.id}: ${own.header.goal} (${own.sections.length} Section(s))${own.header['done-when'] ? `\n  Done when: ${own.header['done-when']}` : ''}${nextStep(own) ? `\n  Next: ${nextStep(own)}` : ''}`] : []),
-		...shown.map((r) => `- ${r.id}: ${r.header.goal}${nextStep(r) ? `\n  Next: ${nextStep(r)}` : ''}`),
+		...(own ? [ownTaskLines(own)] : []),
+		...shown.map(otherTaskLines),
 		...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : []),
 	];
 	const hint = 'Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.';
 	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
-	return { context: [`Open Tasks in this repository (kalfa task show --task <id>):`, ...lines, hint].join('\n'), summary };
+	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), summary };
 }
 
 /**

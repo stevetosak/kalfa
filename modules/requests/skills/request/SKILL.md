@@ -67,10 +67,9 @@ Agent, in a request session started for it.
 4. Choose who does the work. Do it in this session when it is small: a
    lookup, a decision from this Agent's context, or a change of a few steps
    that you finish and prove here. Give it to a worker session when it is
-   larger: a branch with tests, a pull request, work in another of the Agent's
-   repositories, or work that would fill this session's context. This session
-   runs in the store's checkout, which another request session may share:
-   check the checkout before a change there.
+   larger: a branch with tests, a pull request, or work that would fill this
+   session's context. This session runs in the store's checkout, which another
+   request session may share: check the checkout before a change there.
 5. Note each step in the thread: `kalfa request note <id>` with the step on
    stdin (what you found, the worker you started, what waits for the
    Operator). A note nudges no one; the asker and booster read it there.
@@ -87,16 +86,15 @@ Work that is not this Agent's: drop it with the owner's name,
 ## Give the work to a worker
 
 ```sh
-kalfa request worker <id> --repo <project key> --branch <type>/<name> "<goal>" \
+kalfa request worker <id> --branch <type>/<name> "<goal>" \
   --done-when "<what is true when the worker's Task is done, and its proof>"
 ```
 
-`--repo` is this Agent's repository, its store (`kalfa agent list`). The command
-makes a worktree next to it on the new branch (from origin's default branch;
-`--base <ref>` for another start), starts the worker's Task there with the
-thread in its record, starts the worker session through booster with the Task
-as its first prompt, and notes the worker in the thread. Do not wait in the
-turn. Write the Done when line so that the answer to the asker can rest on
+The worker works in this Agent's repository. The command makes a worktree next
+to its main checkout on the new branch (from origin's default branch; `--base
+<ref>` for another start), starts the worker's Task there with the thread in its
+record, starts the worker session through booster with the Task as its first
+prompt, and notes the worker in the thread. Do not wait in the turn. Write the Done when line so that the answer to the asker can rest on
 it; the worker's own rules still hold (the worker skill says how it works).
 
 When the worker's Task closes, its result is noted in the thread and a prompt

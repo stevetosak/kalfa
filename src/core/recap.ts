@@ -11,7 +11,7 @@ import { checkpointsDir, lastCheckpoint } from './checkpoint.ts';
 import { commitsSince, currentBranch, headTime } from './git.ts';
 import { findPlans, isOpenPlan, openAnywhere, parsePlan, planSummary, progressOf } from './plans.ts';
 import { stateDir, statePath } from './private-dir.ts';
-import { listRecords, recentDecisions, type TaskRecord, taskIdOf } from './task-record.ts';
+import { LISTED_MAX, listRecords, recentDecisions, taskInShort, type TaskRecord, taskIdOf } from './task-record.ts';
 
 /** The Decisions of at most this many Sections, within DECISIONS_MAX characters. */
 const DECISION_SECTIONS = 3;
@@ -94,8 +94,9 @@ function planLines(root: string, path: string): string[] {
 
 function taskLines(record: TaskRecord): string[] {
 	const { header, sections } = record;
-	const lines = [`Task ${record.id} (${header.status}, started ${header.started}${header.closed ? `, closed ${header.closed}` : ''}; ${record.path})`, `  Goal: ${header.goal}`];
-	if (header['done-when']) lines.push(`  Done when: ${header['done-when']}`);
+	const { goal, doneWhen } = taskInShort(record);
+	const lines = [`Task ${record.id} (${header.status}, started ${header.started}${header.closed ? `, closed ${header.closed}` : ''}; ${record.path})`, `  Goal: ${goal}`];
+	if (doneWhen) lines.push(`  Done when: ${doneWhen}`);
 	const answer = firstLine(record.close?.get('Done when'));
 	if (answer) lines.push(`  At close: ${answer}`);
 	lines.push(`  Sections: ${sections.length ? sections.map((s) => s.title).join('; ') : 'none closed yet'}`);
@@ -143,8 +144,8 @@ export function recapView(root: string, plans: readonly string[], options: { tas
 		blocks.push([
 			'Other open Tasks:',
 			...others.map((r) => {
-				const next = firstLine(r.sections.at(-1)?.parts.get('Next'));
-				return `  - ${r.id}: ${r.header.goal}${next ? `\n    Next: ${next}` : ''}`;
+				const { goal, next } = taskInShort(r, LISTED_MAX);
+				return `  - ${r.id}: ${goal}${next ? `\n    Next: ${next}` : ''}`;
 			}),
 		]);
 	}
