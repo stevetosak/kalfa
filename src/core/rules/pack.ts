@@ -67,7 +67,12 @@ const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
 function readSkill(dir: string, id: string): PackRule {
 	const path = join(dir, SKILL_FILE);
 	if (!existsSync(path)) throw new KalfaError(`${dir}: a skill-form rule needs ${SKILL_FILE}`);
-	const text = readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+	return parseSkill(readFileSync(path, 'utf8'), path, id);
+}
+
+/** The skill-form rule `id` from the text of its file. */
+export function parseSkill(raw: string, path: string, id: string): PackRule {
+	const text = raw.replace(/\r\n/g, '\n');
 	const match = FRONTMATTER.exec(text);
 	const header = skillHeader.safeParse(match ? (parse(match[1]!) ?? {}) : {});
 	if (!header.success) throw new KalfaError(`${path}: a skill starts with a --- header --- that has name and description`);

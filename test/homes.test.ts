@@ -15,7 +15,7 @@ import { commonPersonalLayer, homeOfKey, isShared, memoryHome, placeOf, twoHomes
 import { loadSettings, settingsPath } from '../src/core/settings.ts';
 import { listShares, syncListProblems } from '../src/core/sync-list.ts';
 import { as, COMMON, filled, git, LOCAL, machine, registry, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
-import { tempRepo } from './helpers.ts';
+import { tempDir, tempRepo } from './helpers.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HOMES = join('src', 'core', 'memory', 'homes.ts');
@@ -43,6 +43,13 @@ test('a pattern of the sync list reads a project key: an owner, every project, a
 	assert.ok(!shares(['!github.com/o/client', 'github.com/o/*'], 'github.com/o/client'), 'the exclude comes first');
 	assert.ok(!shares(['github.com/o/*', '!github.com/o/client'], 'github.com/o/client'), 'the exclude comes last');
 	assert.ok(shares(['github.com/o/*', '!github.com/o/client'], 'github.com/o/app'), 'an exclude shares nothing by itself');
+});
+
+test('a repository with the name of a folder of a layer is a layer of its own, not one of its owner', () => {
+	const home = memoryHome({ HOME: tempDir() });
+	const keys = ['github.com/o/skills', 'github.com/o/tasks', 'gitlab.com/o/group/app', 'local/rules'];
+	for (const key of keys) commitHome(home, { write: [{ path: recordPath(projectLayerOfKey(home, key), 'a'), text: 'x' }] }, key);
+	assert.deepEqual(allLayers(home).map(({ label }) => label), ['personal', ...keys]);
 });
 
 test('a sync list that is empty or only excludes is refused, as is a pattern that is none, with the setting named', () => {

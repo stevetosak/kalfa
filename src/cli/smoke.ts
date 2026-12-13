@@ -441,6 +441,35 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		},
 	},
 	{
+		name: 'sync: a machine starts a Shared home on a remote, with the code that only these commands load, and a second one takes it from there',
+		run(world) {
+			cpSync(join(world.packageRoot, 'modules', 'sync'), join(world.root, 'modules', 'sync'), { recursive: true });
+			const remote = join(world.root, 'remote.git');
+			const made = exec(world, 'git', ['init', '-q', '--bare', remote]);
+			expect(made.status === 0, `git init --bare failed: ${made.stderr.trim()}`);
+			// Machines of their own, since the smoke's own one has to be clean at the end.
+			const machine = (name: string) => {
+				const home = join(world.root, name);
+				writeFiles(home, { '.config/kalfa/config.yaml': 'schema: 1\nmodules: []\n' });
+				return (...args: string[]) => {
+					const out = exec(world, 'kalfa', args, { env: { HOME: home } });
+					expect(out.status === 0, `kalfa ${args.join(' ')} on ${name} exited ${out.status}: ${out.stderr.trim()}`);
+					return out.stdout;
+				};
+			};
+			const init = ['sync', 'init', '--remote', remote, '--share', 'local/*', '--yes'];
+			const [first, second] = [machine('first-machine'), machine('second-machine')];
+			first('memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', PROJECT_FACT);
+			expect(first(...init).includes('1 commit went to the remote'), 'the first machine sent nothing');
+			second(...init);
+			expect(second('memory', 'list').includes(PROJECT_FACT), 'the second machine does not have the record of the first');
+			second('memory', 'confirm', 'smoke-project-fact', 'seen on the second machine');
+			second('sync');
+			first('sync');
+			expect(first('memory', 'show', 'smoke-project-fact').includes('seen on the second machine'), 'what the second machine wrote did not come to the first');
+		},
+	},
+	{
 		name: 'uninstall: no Modules, kalfa uninstall, then kalfa unlink, leave nothing behind',
 		run(world) {
 			changeProject(world, { modules: [] });

@@ -137,6 +137,13 @@ fast-forward. In the spike a conflict handled this way left the live files
 untouched and kalfa went on reading and writing. `git merge-tree --write-tree`
 was rejected because it needs git 2.38, and Ubuntu 22.04 has 2.34.
 
+kalfa moves the live files itself, each one replaced whole, and moves the branch
+after them. `git merge --ff-only` removes a file and writes it again in its place,
+so a session that reads beside it, which takes no lock, could miss a record or get
+half of one. A sync that is killed between the files and the branch loses nothing:
+what it wrote is what the remote has, so the next sync joins the two without a
+conflict.
+
 A merge that someone starts by hand in the live home does no harm of that kind
 any more. While a merge or a rebase is unfinished there, or a changed file holds
 conflict markers, every write to that home is refused with the file and the way
@@ -243,7 +250,10 @@ its key. It usually has no passphrase, so whoever reads that machine's disk can
 read and write the Shared home until the key is deleted. A test on 2026-12-13
 pushed, fetched and replaced a machine's ref with such a key, and GitHub refused
 it at the owner's other repositories. kalfa refuses a remote that it cannot show
-to be private: a read of it without any login has to fail. The branch is
+to be private: a read of it without any login has to fail. Only a host that
+answers such a read by asking for a login shows it. No answer, a fault of the
+network or the page of a hotel's login proves nothing, and nothing is pushed
+before there was one proof; it is asked again once a day. The branch is
 `memory`, so the rule against a push to a protected branch holds for kalfa's own
 pushes too.
 
@@ -358,7 +368,7 @@ network code in its hooks, and the part can be tested and replaced as a whole,
 the reason ADR 0002 gave for the memory Module. The price is one new place in the
 Core: Modules run after the Core's own handlers, but the sync must come before
 the Core reads the rules. `kalfa sync init` turns the Module on and writes the
-sync list in one step. A sync in the Core, switched on by the sync list alone,
+sync list in one command. A sync in the Core, switched on by the sync list alone,
 would need neither the place nor a second switch. It was rejected (the Operator's
 choice, 2026-12-13) because every machine would carry the code and a fault in it
 would reach sessions that never sync.

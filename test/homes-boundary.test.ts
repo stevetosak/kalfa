@@ -160,6 +160,15 @@ const NO_HOME: Record<string, string> = {
 	'meter reset': "the session's own state",
 };
 
+/** The commands that carry the Shared home between machines, in an order that gives each its work. They write it from anywhere, but only with what the Shared homes hold. REMOTE is a bare repository, BUNDLE a file. */
+const CARRIES: Record<string, string[][]> = {
+	sync: [['sync']],
+	'sync export': [['sync', 'export', 'BUNDLE']],
+	'sync import': [['sync', 'import', 'BUNDLE']],
+	'sync drop': [['sync', 'drop']],
+	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync']],
+};
+
 /** Every `<command>` or `<command> <subcommand>` of the usage texts. */
 function everyCommand(): string[] {
 	const names = Object.entries(commands).flatMap(([name, { usage }]) =>
@@ -173,10 +182,10 @@ function everyCommand(): string[] {
 }
 
 test('every command of kalfa is in a table of this file, so none is without a check of the boundary', () => {
-	const known = new Set([WRITES, WRITES_SOMETIMES, CROSSES, READS, NO_HOME].flatMap(Object.keys));
+	const known = new Set([WRITES, WRITES_SOMETIMES, CROSSES, READS, CARRIES, NO_HOME].flatMap(Object.keys));
 	const all = everyCommand();
 	for (const name of Object.keys(commands)) assert.ok(all.some((c) => c === name || c.startsWith(`${name} `)), `the usage of kalfa ${name} names it`);
-	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS or NO_HOME; only the Operator adds a way across to CROSSES');
+	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS, CARRIES or NO_HOME; only the Operator adds a way across to CROSSES');
 	assert.deepEqual([...known].filter((name) => !all.includes(name)), [], 'a command that is gone');
 });
 
@@ -295,6 +304,23 @@ for (const [name, reads] of Object.entries(READS)) {
 		}
 	});
 }
+
+test('the commands that carry the Shared home take nothing of the Local one along, and say nothing of it in a Shared project', async () => {
+	for (const where of ['local', 'shared'] as const) {
+		const world = await filled();
+		const remote = join(world.root, 'remote.git');
+		git(world.root, 'init', '-q', '--bare', remote);
+		const local = stateOf(world.localHome);
+		for (const args of Object.values(CARRIES).flat()) {
+			const run = await world.kalfa(world[where], args.map((arg) => arg.replace('BUNDLE', join(world.root, 'bundle')).replace('REMOTE', remote)));
+			assert.equal(run.code, 0, `kalfa ${args.join(' ')}: ${run.all}`);
+			if (where === 'shared') assert.ok(!run.all.toLowerCase().includes(LOCAL) && !run.all.includes(`${world.localHome}/`), `kalfa ${args.join(' ')}: ${run.all}`);
+		}
+		assert.equal(stateOf(world.localHome), local);
+		for (const repo of [world.sharedHome, remote]) assert.doesNotMatch(git(repo, 'log', '--all', '-p'), new RegExp(LOCAL, 'i'));
+		assert.equal(git(remote, 'rev-parse', 'memory'), git(world.sharedHome, 'rev-parse', 'HEAD'));
+	}
+});
 
 test('a session in a Shared project cannot name what the Local home holds: each id is one that does not exist', async () => {
 	const world = await filled();

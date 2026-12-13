@@ -86,10 +86,12 @@ test('a broken pack file is left out of a scan and refused by a read', () => {
 	mkdirSync(join(layer.dir, 'skills/other'), { recursive: true });
 	writeFileSync(join(layer.dir, 'rules/good.md'), 'A rule.\n');
 	writeFileSync(join(layer.dir, 'rules/bad.md'), '---\nscope: all\n---\nA rule.\n');
+	writeFileSync(join(layer.dir, 'rules/no-yaml.md'), '---\npaths: [\n---\nA rule.\n');
 	writeFileSync(join(layer.dir, 'skills/other/SKILL.md'), '---\nname: different\ndescription: x\n---\nSteps.\n');
 	const scan = scanPack(layer);
 	assert.deepEqual(scan.rules.map((r) => r.id), ['good']);
-	assert.equal(scan.problems.length, 2);
+	assert.equal(scan.problems.length, 3);
+	assert.match(scan.problems.join('\n'), /no-yaml\.md: the frontmatter is not valid YAML/);
 	assert.throws(() => readPack(layer), /only `paths:`/);
 });
 

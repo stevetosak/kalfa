@@ -31,13 +31,16 @@ const UNMERGED = /^(?:DD|AA|.U|U.)$/;
  * string holds none, so nothing that a note of booster says is taken for a
  * marker.
  */
-const MARKER = /(?:^|\n)(?:<{7}|>{7})(?:\s|$)/;
+const MARKER = /(?:^|\n)(?:<{7}|>{7})(?=\s|$)/g;
+
+/** How many such lines a text has. */
+export const markersIn = (text: string): number => text.match(MARKER)?.length ?? 0;
 
 /** booster removes a note without the home's lock, so a file can go between the two reads. */
 function hasMarker(path: string): boolean {
 	if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false;
 	try {
-		return MARKER.test(readFileSync(path, 'utf8'));
+		return markersIn(readFileSync(path, 'utf8')) > 0;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
 		throw error;

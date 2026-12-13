@@ -123,15 +123,22 @@ second way into the session.
 
 **Done when:** on two homes and one remote, tests cover: changes to different files on both sides that merge; a record superseded on both sides, an id made twice, one Task Record with a Section from each side and one thread with a message from each side, which all stop the sync, leave the live files byte for byte as they were and are named at the session start; a repair that keeps both Sections and takes in what was written meanwhile; a clean merge whose result does not parse, which stops the same way; a remote that does not answer, a refused key, a remote that is not private, an interrupted push that the next sync completes, several turn ends at the same moment, a turn end that changed nothing and pushes nothing, and a remote with a newer format number, to which the live files do not move; a second session start within the window that does not fetch; with the Module off, no event reaches the remote; the session start stays within its limit in each case; local checks pass.
 
-- [ ] The Module, which a machine turns on in its settings, and the place in the Core that runs its sync before the rules are read. `kalfa sync init` turns it on and writes the sync list.
-- [ ] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file. The fast-forward runs inside `withHomeLock`, so it is synchronous and short; the fetch and the merge stay outside, and the sync compares the home's HEAD again once it has the lock. It moves to no commit that `newerFormat` refuses, and not at all while `commitHome` would refuse a write.
-- [ ] The stop: what git cannot merge leaves the live files alone, and the worktree stays for the repair. `kalfa sync` shows both texts and finishes a repaired merge. No resolver.
+- [x] The Module (`modules/sync`), which a machine turns on in its settings. `kalfa sync init` turns it on and writes the sync list, the remote and the key. Without `--yes` it shows what would move, every personal record by id and summary, with what the secret scan says; `--copy-to` makes the Shared home as a copy to read. On the first machine the new home is made whole beside the old one, scanned, and put in place before the sync list names it and before the Local home loses anything, so a stop at any point leaves every session with its memory and the same command goes on. `kalfa sync` is a command of the Core that loads the Module's code only when one of its commands runs, so the hooks start as before.
+- [ ] The place in the Core that runs the sync before the rules are read. What it calls is `syncHome` in `modules/sync/sync.ts`: one function that takes a limit, the window of the last try and whether to push, and gives back what happened as data.
+- [x] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file. The fast-forward runs inside `withHomeLock`, so it is synchronous and short; the fetch and the merge stay outside, and the sync compares the home's HEAD again once it has the lock. It moves to no commit that `newerFormat` refuses, and not at all while `commitHome` would refuse a write. Two things differ from what was planned. git's default strategy ignores the wish for no renames before git 2.50, so the merge names `recursive`. And kalfa puts the changed files in place itself, since git writes them where they lie and a read takes no lock.
+- [x] The stop: what git cannot merge leaves the live files alone, and the worktree stays for the repair. `kalfa sync` shows both texts and finishes a repaired merge, once `git add` has named each file as joined, and `kalfa sync drop` starts again from both texts. The line at the session start and in `kalfa doctor` comes with the step for them below. No resolver.
 - [ ] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes; one push for the writes of a turn. One sync at a time on a machine, held by a lock of its own, since a sync takes longer than a write waits for the home's. At the session start, the limit and the window from above.
-- [ ] Its own key, no prompt, no hook, no signing; refuse a remote that is not private.
+- [x] Its own key, no prompt, no hook, no signing; refuse a remote that is not private. kalfa makes no key and says how to. The tests have a stand-in for ssh and a web server on the machine, so that a real host refuses the read without a login and takes the key is proved only in Part 10.
 - [ ] A changed rule or skill reaches the session that synced it.
 - [ ] The sync line in the session report and in `kalfa doctor`.
 - [ ] `kalfa away`, and the missing branches in the list of open Tasks.
-- [ ] Export and import as a `git bundle`.
+- [x] Export and import as a `git bundle`, with `kalfa sync export` and `kalfa sync import`, also on a machine without a remote.
+
+**A sync takes**, on a copy of a home with 2,000 files and a remote on the same
+disk, 0.15 s with nothing new, 0.2 s with one commit to push, 0.26 s with one that
+came in, and 0.7 s with a merge. Over ssh the 2 s of Part 1 for a fetch come on
+top, and as much again for a push. The first machine's `kalfa sync init` took 4 s
+there with the scan of all it shares, the second one's 1.2 s.
 
 ## 6. The machine in use, and work on the other one
 
@@ -173,8 +180,10 @@ none is waived with `secretlint-disable-line` in a comment on its line.
 commits, and 0.15 s in one of 700; with nothing unfinished it is 0.3 s and 0.1 s.
 An ordinary one has 1 to 8 KB. In the one file that esbuild makes of kalfa today
 the scanner adds about 15 ms to the start of every hook, also when it is loaded
-only where it is used; with esbuild's `splitting` no difference was left. The step that
-first calls the library from kalfa turns that on.
+only where it is used; with esbuild's `splitting` no difference was left. Part 5
+turned that on: the build gives `dist/chunks/` beside the one file, and a hook
+starts as fast as before. The entry file is replaced last, and the chunks of the
+build before stay for an hour, for a process that started with it.
 
 ## 8. Records that belong to one machine
 

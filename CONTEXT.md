@@ -214,7 +214,7 @@ The one private place, with its own history, that holds the Personal layer and e
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). That it syncs through a private remote, and holds the open Task Records, is not built yet.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). `kalfa sync` carries it through one branch of a private remote. That the sessions sync it by themselves, and that it holds the open Task Records, is not built yet.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:

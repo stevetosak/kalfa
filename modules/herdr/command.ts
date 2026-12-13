@@ -18,7 +18,7 @@ import { checkLimits, type LimitVerdict, limitsPath } from '../../src/core/usage
 import { type GitRun, gitRun } from '../../src/core/worktree.ts';
 import { cleanWorkspaces, diskLookups, finishedWorkspaces, readSnapshot, renderBoard, type Snapshot } from './board.ts';
 import { errorText, type HerdrExec, herdrCli } from './launcher.ts';
-import { inquirerPrompter, type Prompter } from './prompter.ts';
+import { inquirerPrompter, type Prompter } from '../../src/cli/prompter.ts';
 import { type FirstPrompt, type ModelChoice, openSpace, resolveRepo, type SpaceContext, type SpaceRequest, spaceSettings } from './space.ts';
 import { openPopup, PLUGIN_PANES } from './plugin.ts';
 import { askSpace, FORM_STARTS, type FormStart, spaceOpenCommand } from './space-form.ts';

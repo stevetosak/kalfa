@@ -1,0 +1,5 @@
+schema: 1
+description: The Shared home on more than one machine (ADR 0004), through one branch of a private repository of the Operator. kalfa sync init starts a machine, on the first one from its Memory home and on another one from the remote, and turns this Module on; kalfa sync add shares one more project; kalfa sync commits what was changed by hand, merges what the other machines sent beside the live files, checks every file of the result, moves the live files to it under the home's lock and pushes. A merge that git cannot make, or that gives a file nobody can read, leaves the live files as they were and waits for the agent and the Operator, with both texts in kalfa sync. The remote is reached with a key of its own and no prompt, and nothing is pushed to one that did not refuse a read without a login. kalfa sync export and import carry the home in a git bundle instead. It also holds the Code bundle of a Task's unfinished code and the secret scanner, which no command uses yet.
+commands:
+  allow:
+    - kalfa sync

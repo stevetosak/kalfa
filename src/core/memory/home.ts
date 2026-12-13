@@ -11,7 +11,7 @@ import { KalfaError } from '../errors.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
-import { withHomeLock } from './home-lock.ts';
+import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
 export type LayerName = 'personal' | 'project';
@@ -105,17 +105,17 @@ export function isUnfinishedNote(path: string): boolean {
 }
 
 /** The same for git, over the whole home; and the notes alone, and all but the notes. */
-const UNFINISHED = `:(exclude,glob)**/${NOTES_FOLDER}/**/.*`;
+export const UNFINISHED = `:(exclude,glob)**/${NOTES_FOLDER}/**/.*`;
 const NOTES = [`:(glob)**/${NOTES_FOLDER}/**`, UNFINISHED];
 const NO_NOTES = ['.', `:(exclude,glob)**/${NOTES_FOLDER}/**`];
 
-const isNote = (path: string): boolean => dirname(path).split('/').includes(NOTES_FOLDER);
+export const isNote = (path: string): boolean => dirname(path).split('/').includes(NOTES_FOLDER);
 
 /** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
-const LAYER_FOLDERS = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills', NOTES_FOLDER]);
+export const LAYER_FOLDERS: ReadonlySet<string> = new Set(['tasks', 'checkpoints', 'deferred', 'rules', 'skills', NOTES_FOLDER]);
 
 /** The parts of the shortest project key: `local/<folder>`, or a host, an owner and a repository, which can have the name of a layer's folder. */
-const shortestKey = (host: string | undefined): number => (host === 'local' ? 2 : 3);
+export const shortestKey = (host: string | undefined): number => (host === 'local' ? 2 : 3);
 
 /** Every layer of the Memory home: the Personal layer, then each project's layer in key order. */
 export function allLayers(home: string): Layer[] {
@@ -209,8 +209,11 @@ function freeIndex(home: string): void {
 	}
 }
 
-function git(home: string, args: string[]): string {
-	const run = () => spawnSync('git', [...GIT_OPTIONS, ...args], { cwd: home, encoding: 'utf8' });
+/** The most a command may print: a log of a home with years of writes. */
+const MAX_OUTPUT = 256 * 1024 * 1024;
+
+function git(home: string, args: string[], input?: string): string {
+	const run = () => spawnSync('git', [...GIT_OPTIONS, ...args], { cwd: home, encoding: 'utf8', input, maxBuffer: MAX_OUTPUT });
 	let out = run();
 	if (out.status !== 0 && out.stderr?.includes('index.lock')) {
 		freeIndex(home);
@@ -249,8 +252,8 @@ export function homeProblems(home: string): string[] {
 	return [conflict && `nothing can be written: ${conflict}`, format].filter((problem) => problem !== undefined);
 }
 
-/** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
-function replaceFile(home: string, path: string, make: (whole: string) => void): void {
+/** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. The caller holds the home's lock. */
+export function replaceFile(home: string, path: string, make: (whole: string) => void): void {
 	const whole = join(home, '.git', 'kalfa-write');
 	rmSync(whole, { force: true });
 	make(whole);
@@ -281,7 +284,8 @@ function stageNotes(home: string): void {
 }
 
 /** Commits what changed since the last write without kalfa: by hand, or the notes of booster. */
-function commitHandEdits(home: string, changed: readonly ChangedFile[]): void {
+function commitEdits(home: string, changed: readonly ChangedFile[]): void {
+	if (!changed.length) return;
 	if (changed.some(({ path }) => !isNote(path))) git(home, ['add', '-A', '--', ...NO_NOTES]);
 	if (changed.some(({ path }) => isNote(path))) stageNotes(home);
 	if (git(home, ['diff', '--cached', '--name-only'])) git(home, ['commit', '-q', '-m', 'hand edits']);
@@ -315,19 +319,30 @@ export function commitHome(home: string, change: HomeChange, message: string): v
 	withHomeLock(home, () => commitLocked(home, change, message));
 }
 
+/** What was changed by hand since the last write; refused when a person has to end something there first. */
+function handEdits(home: string): ChangedFile[] {
+	freeIndex(home);
+	const changed = changedFiles(home);
+	const conflict = conflictIn(home, changed);
+	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	return changed;
+}
+
+/** Commits what was changed by hand in a home since its last write, as each write does first. Refused as a write is, after `waitMs` at the latest. A note that does not hold still can differ from the commit afterwards. */
+export function commitHandEdits(home: string, waitMs = LOCK_WAIT_MS): void {
+	changeWithin(home, waitMs, () => commitEdits(home, handEdits(home)));
+}
+
 function commitLocked(home: string, change: HomeChange, message: string): void {
 	ensureHome(home);
-	freeIndex(home);
 	const inside = (path: string) => {
 		const rel = relative(home, path);
 		if (!rel || rel.startsWith('..')) throw new KalfaError(`Memory home: ${path} is outside ${home}`);
 		return rel;
 	};
-	const changed = changedFiles(home);
-	const conflict = conflictIn(home, changed);
-	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	const changed = handEdits(home);
 	const format = formatWrites(home);
-	if (changed.length) commitHandEdits(home, changed);
+	commitEdits(home, changed);
 	const made = [
 		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),
 		...(change.copy ?? []).map(({ path, from }) => ({ path, make: (whole: string) => copyFileSync(from, whole) })),
@@ -348,6 +363,15 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	if (paths.length) git(home, ['add', '-A', '--', ...paths]);
 	// A confirm on the day of the last one changes no byte, but its proof still goes into the history.
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
+}
+
+/** Which of `files` the home holds, or held at some time, at `path` (inside it) with the same bytes as the file `from`. What was only fetched into it does not count. */
+export function heldBefore(home: string, files: readonly { path: string; from: string }[]): Set<string> {
+	if (!files.length || !existsSync(join(home, '.git')) || !git(home, ['for-each-ref', '--count=1', 'refs/heads'])) return new Set();
+	const log = git(home, ['log', 'HEAD', '--format=', '--raw', '--no-abbrev', '--no-renames', '-m', '-z']);
+	const held = new Set([...log.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0/g)].map(([, blob, path]) => `${blob} ${path}`));
+	const blobs = git(home, ['hash-object', '--no-filters', '--stdin-paths'], files.map(({ from }) => `${from}\n`).join('')).split('\n');
+	return new Set(files.flatMap(({ path }, i) => (held.has(`${blobs[i]} ${path}`) ? [path] : [])));
 }
 
 /** The home of the layers that one change writes; one commit is in one home. Refused for a layer that the session only reads. */

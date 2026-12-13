@@ -15,7 +15,7 @@ import { installCommand } from '../src/cli/commands/install.ts';
 import { main } from '../src/cli/main.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { commitHome } from '../src/core/memory/home.ts';
-import { twoHomes } from '../src/core/memory/homes.ts';
+import { memoryHome, twoHomes } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
 import { machineSteps } from '../src/modules/index.ts';
 import { writeNote } from './home-writer.ts';
@@ -198,6 +198,39 @@ async function fillTemplate(): Promise<string> {
 	await fill(world, SHARED, world.shared);
 	await boosterNote(world, world.outside, `${LOCAL}-no-project`);
 	await fill(world, LOCAL, world.local);
+	return world.root;
+}
+
+let oneHome: Promise<string> | undefined;
+
+/**
+ * The machine before it syncs: one home with a project of each word, what the
+ * two projects hold named by their word, and a Personal layer that names
+ * neither. `home` is the one Memory home.
+ */
+export async function filledOneHome(): Promise<Machine & { memory: string }> {
+	const from = await (oneHome ??= fillOneHome());
+	const root = tempDir();
+	cpSync(from, root, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+	const world = open(root);
+	return { ...world, memory: memoryHome(world.env) };
+}
+
+async function fillOneHome(): Promise<string> {
+	const world = machine('');
+	const home = memoryHome(world.env);
+	commitHome(home, { write: [{ path: registryPath(home), text: registry(Object.fromEntries([SHARED, LOCAL].flatMap((word) => [word, `${word}-two`].map((name) => [name, name])))) }] }, `the Agents of ${SHARED} and ${LOCAL}`);
+	for (const [word, repo] of [[SHARED, world.shared], [LOCAL, world.local]] as const) {
+		const session = as(word, 'main');
+		const add = (id: string, body: string, layer = 'project') => world.ok(repo, ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', id, '--summary', `The ${id}`], { stdin: body, session });
+		await add(`${word}-fact`, `What ${word} knows`);
+		await world.ok(repo, ['rule', 'add', '--layer', 'project', '--id', `${word}-rule`, '--summary', `A rule of ${word}`], { session });
+		await world.ok(repo, ['defer', 'add', '--layer', 'project', '--id', `${word}-item`, '--summary', `Later in ${word}`], { session });
+		await world.ok(repo, ['request', 'new', '--to', `${word}-two`, '--summary', `A request of ${word}`], { stdin: 'Please.', session });
+		if (word === SHARED) await add('personal-fact', 'What holds everywhere', 'personal');
+	}
+	await world.ok(world.shared, ['memory', 'supersede', 'personal-fact', '--id', 'personal-fact-2', '--summary', 'The personal fact, as it is now'], { stdin: 'It changed.' });
+	await world.ok(world.shared, ['rule', 'add', '--layer', 'personal', '--id', 'personal-rule', '--summary', 'A rule for every project']);
 	return world.root;
 }
 

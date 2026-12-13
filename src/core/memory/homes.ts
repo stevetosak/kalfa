@@ -55,6 +55,9 @@ export function twoHomes(env: NodeJS.ProcessEnv): TwoHomes | undefined {
 	return list && { shared: sharedHome(env), local: memoryHome(env), list };
 }
 
+/** The two homes as they are, or will be, with the sync list `list`: for the command that starts them. */
+export const homesWith = (env: NodeJS.ProcessEnv, list: readonly string[]): TwoHomes => ({ shared: sharedHome(env), local: memoryHome(env), list });
+
 /** Whether the memory of the project `key` is in the Shared home. */
 export function isShared(env: NodeJS.ProcessEnv, key: string): boolean {
 	const homes = twoHomes(env);

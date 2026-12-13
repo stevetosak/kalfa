@@ -41,9 +41,14 @@ const held = new Set<string>();
  * starts. The second parameter refuses an async `change` at compile time: it
  * would give the lock back at its first `await`.
  */
-export function withHomeLock<T>(home: string, change: () => T, ..._sync: T extends PromiseLike<unknown> ? [never] : []): T {
+export function withHomeLock<T>(home: string, change: () => T, ...sync: T extends PromiseLike<unknown> ? [never] : []): T {
+	return changeWithin<T>(home, LOCK_WAIT_MS, change, ...sync);
+}
+
+/** The same, refused after `waitMs`: for a change that has less time than a write, such as the sync of a session start. */
+export function changeWithin<T>(home: string, waitMs: number, change: () => T, ..._sync: T extends PromiseLike<unknown> ? [never] : []): T {
 	if (held.has(home)) return change();
-	const lock = takeLock(homeLockPath(home));
+	const lock = takeLock(homeLockPath(home), waitMs);
 	held.add(home);
 	try {
 		return change();
@@ -53,18 +58,40 @@ export function withHomeLock<T>(home: string, change: () => T, ..._sync: T exten
 	}
 }
 
-/** Holds the lock file until the returned connection closes; nothing is ever written to it. */
-function takeLock(path: string): DatabaseSync {
+/** Opens the lock file at `path`; nothing is ever written to it. */
+function openLock(path: string): DatabaseSync {
 	// Loaded here: only a write needs it, and Node 22 prints a warning when it loads.
 	const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite') | undefined;
-	if (!sqlite) throw new KalfaError(`Memory home: a write needs Node 22.13 or later (this is ${process.version}), so this change was not written`);
-	const end = Date.now() + LOCK_WAIT_MS;
+	if (!sqlite) throw new Error(`a lock needs Node 22.13 or later (this is ${process.version})`);
+	mkdirSync(dirname(path), { recursive: true });
+	return new sqlite.DatabaseSync(path);
+}
+
+/**
+ * Takes a lock of this kind on a file of the caller's own, without a wait;
+ * `undefined` while another process holds it. For work that takes longer than a
+ * write waits, which leaves the work to the one that has it.
+ */
+export function tryFileLock(path: string): { release(): void } | undefined {
+	const lock = openLock(path);
+	try {
+		if (tryLock(lock)) return { release: () => lock.close() };
+	} catch (error) {
+		lock.close();
+		throw error;
+	}
+	lock.close();
+	return undefined;
+}
+
+/** Holds the lock of a home until the returned connection closes. */
+function takeLock(path: string, waitMs: number): DatabaseSync {
+	const end = Date.now() + waitMs;
 	let lock: DatabaseSync | undefined;
 	try {
-		mkdirSync(dirname(path), { recursive: true });
-		lock = new sqlite.DatabaseSync(path);
+		lock = openLock(path);
 		while (!tryLock(lock)) {
-			if (Date.now() >= end) throw new Error(`another kalfa process has held it for ${LOCK_WAIT_MS / 1000} s`);
+			if (Date.now() >= end) throw new Error(`another kalfa process has held it for ${waitMs / 1000} s`);
 			sleepSync(1 + Math.random() * POLL_MS);
 		}
 		return lock;
