@@ -98,7 +98,8 @@ export function leaveFor(left: Left, receiver: Receiver, host: AgentHost | undef
 	const failure = noticeFailure(left, host);
 	const whom = waitsFor(asked, agent, receiver);
 	if (!failure) return whom;
-	return `${whom}; the Operator gets no notice of it${failure === receiver.failed ? '' : ` (${failure})`}`;
+	// A host that could not be asked has its reason in `whom` already.
+	return `${whom}; the Operator gets no notice of it${receiver.failed ? '' : ` (${failure})`}`;
 }
 
 /** Whether `session` gets typed prompts: the Operator does not talk to it, and an agent listens there. */

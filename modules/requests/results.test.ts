@@ -94,10 +94,10 @@ test('a worker\'s close tells the host once, after the result is kept, under the
 test('a host that takes no notice fails no close and loses no result, and the close says so', async () => {
 	const fails = (status: number, stderr: string) => Object.assign(new Error(`Command failed: booster result …\n${stderr}`), { status, stderr });
 	const cases: [Error, string][] = [
-		[fails(2, 'booster: unknown command "result"\n\nUsage: booster [command] [arguments]\n'), 'this booster does not know the command result'],
-		[fails(1, 'booster: no booster core is running (no listener on /run/booster.sock)\n'), 'booster: no booster core is running (no listener on /run/booster.sock)'],
-		[fails(1, 'booster: invalid result: it names no Agent\n'), 'booster: invalid result: it names no Agent'],
-		[Object.assign(new Error('spawnSync booster ENOENT'), { code: 'ENOENT' }), 'spawnSync booster ENOENT'],
+		[fails(2, 'booster: unknown command "result"\n\nUsage: booster [command] [arguments]\n'), "booster does not know the command 'result'"],
+		[fails(1, '2026/12/13 11:49:39 no booster core is running (no listener on /run/booster.sock)\n'), 'booster result: no booster core is running (no listener on /run/booster.sock)'],
+		[fails(1, '2026/12/13 11:49:39 invalid result: it has no text\n'), 'booster result: invalid result: it has no text'],
+		[Object.assign(new Error('spawnSync booster ENOENT'), { code: 'ENOENT' }), 'booster result: spawnSync booster ENOENT'],
 	];
 	for (const [error, why] of cases) {
 		const setup = ownMachine();

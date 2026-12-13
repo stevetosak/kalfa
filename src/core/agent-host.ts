@@ -50,11 +50,15 @@ export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|w
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
-/** Why `booster result` failed, in a few words: booster's status 2 is a command it does not know, with its whole usage text on stderr. */
-function resultFailure(error: unknown): string {
+/** booster's status for a wrong command line, also for a command it does not know; its whole usage text is on stderr then. */
+const BOOSTER_USAGE = 2;
+
+/** Why a run of booster's `command` failed, on one line: the first one on its stderr, without the time its log writes before it. */
+function boosterFailure(command: string, error: unknown): string {
 	const { status, stderr, message } = error as { status?: number; stderr?: string; message: string };
-	if (status === 2) return 'this booster does not know the command result';
-	return (stderr?.trim() || message).split('\n', 1)[0]!;
+	if (status === BOOSTER_USAGE) return `booster does not know the command '${command}'`;
+	const [first = ''] = (stderr?.trim() || message).split('\n', 1);
+	return `booster ${command}: ${first.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d /, '')}`;
 }
 
 /** booster through its command line: `list -json`, `project list -json`, `new`, `prompt`, `close -idle` and `result`. */
@@ -66,7 +70,7 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 			try {
 				data = JSON.parse(exec(['list', '-json']));
 			} catch (error) {
-				throw new KalfaError(`booster list -json: ${(error as Error).message}`);
+				throw new KalfaError(boosterFailure('list -json', error));
 			}
 			if (!Array.isArray(data)) throw new KalfaError('booster list -json printed no list');
 			return data.flatMap((s: { id?: unknown; dir?: unknown; kind?: unknown; kalfaAgent?: unknown; kalfaRole?: unknown }) =>
@@ -83,7 +87,7 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 			try {
 				exec(['result', '-agent', agent, ...(session ? ['-session', session] : []), line]);
 			} catch (error) {
-				throw new KalfaError(resultFailure(error));
+				throw new KalfaError(boosterFailure('result', error));
 			}
 		},
 	};
