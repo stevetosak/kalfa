@@ -19,7 +19,7 @@ import { waitingResults } from '../../src/core/waiting-results.ts';
 import { coreModule } from '../../src/modules/core.ts';
 import { partsOf } from '../../src/modules/parts.ts';
 import { fakeAdapter, registry } from '../../test/fakes.ts';
-import { captureIo, gitRepo } from '../../test/helpers.ts';
+import { captureIo, gitRepo, otherNames } from '../../test/helpers.ts';
 import { end, handlerContext, inSession, orchestrator, ownArgs, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { git } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, orchestratorSessionLine, sessionStartHandler, taskCloseHandler } from './handlers.ts';
@@ -99,6 +99,18 @@ test('any other session is refused, and so is a start whose close could not repo
 	for (const [cwd, env, argv, h, says] of cases) assert.match((await orchestrator(cwd, env, argv, h)).error ?? '', says, says.source);
 	assert.deepEqual(calls, []);
 	assert.equal(existsSync(join(repo.main, '.kalfa/tasks')), false, 'a refused start leaves no Task');
+});
+
+test('an orchestrator finds its Task when the Project list has the repository by another name', async () => {
+	for (const nameOf of otherNames) {
+		const { base, infra, main, repo, host, calls } = ownMachine();
+		const named = nameOf(repo.main);
+		assert.equal((await orchestrator(infra, main, args(), { ...host, folderOf: () => named })).error, undefined);
+		assert.equal(calls[0]?.[1], repo.main, named);
+		const { out, error } = await cli(host, repo.main, agentEnv(base, 'new3', 'orchestrator'), ['task', 'show', '--handoff']);
+		assert.equal(error, undefined, named);
+		assert.match(out, /^Task both-tools: Change both tools /m);
+	}
 });
 
 test('a Plan page goes in the Task; a main session outside every repository starts it in the store', async () => {
