@@ -1,8 +1,9 @@
 // The session host as the host of Agents (ADR 0005): it lists its live
 // sessions with the Agent and role each was started with, starts a session for
 // an Agent with its first prompt, types a prompt into a live session, and
-// closes a session once its turn has ended. The nudge of a request thread and
-// the close of its request sessions go through it. booster is the only such host:
+// closes a session once its turn has ended. It also tells the Operator that a
+// result waits for a session (waiting-results.ts). The nudge of a request thread
+// and the close of its request sessions go through it. booster is the only such host:
 // Herdr knows no Agents, so a session in Herdr gets its threads at its session
 // start instead.
 import { type Role, ROLES } from './agents.ts';
@@ -36,6 +37,12 @@ export interface AgentHost {
 	prompt(id: string, text: string): void;
 	/** Ends the session `id` once its agent's turn has ended, after the prompts that wait in it; so a session may close itself. */
 	closeWhenIdle(id: string): void;
+	/**
+	 * Tells the Operator that a result waits: for the session `session`, or for the
+	 * main session of `agent` when that one does not live or none is given. `line`
+	 * says what ended. Throws why, in a few words, when the host tells no one.
+	 */
+	resultWaits(agent: string, session: string | undefined, line: string): void;
 }
 
 /** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, a worker's first prompt, or its result where the Operator does not talk to the session. Another session's work waits on it. */
@@ -43,7 +50,18 @@ export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|w
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
-/** booster through its command line: `list -json`, `project list -json`, `new`, `prompt` and `close -idle`. */
+/** booster's status for a wrong command line, also for a command it does not know; its whole usage text is on stderr then. */
+const BOOSTER_USAGE = 2;
+
+/** Why a run of booster's `command` failed, on one line: the first one on its stderr, without the time its log writes before it. */
+function boosterFailure(command: string, error: unknown): string {
+	const { status, stderr, message } = error as { status?: number; stderr?: string; message: string };
+	if (status === BOOSTER_USAGE) return `booster does not know the command '${command}'`;
+	const [first = ''] = (stderr?.trim() || message).split('\n', 1);
+	return `booster ${command}: ${first.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d /, '')}`;
+}
+
+/** booster through its command line: `list -json`, `project list -json`, `new`, `prompt`, `close -idle` and `result`. */
 export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 	return {
 		name: 'booster',
@@ -52,7 +70,7 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 			try {
 				data = JSON.parse(exec(['list', '-json']));
 			} catch (error) {
-				throw new KalfaError(`booster list -json: ${(error as Error).message}`);
+				throw new KalfaError(boosterFailure('list -json', error));
 			}
 			if (!Array.isArray(data)) throw new KalfaError('booster list -json printed no list');
 			return data.flatMap((s: { id?: unknown; dir?: unknown; kind?: unknown; kalfaAgent?: unknown; kalfaRole?: unknown }) =>
@@ -65,6 +83,13 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 		start: (dir, agent, role, prompt) => exec(['new', '-kind', 'claude', '-dir', dir, '-agent', agent, '-role', role, '-prompt', prompt]).trim(),
 		prompt: (id, text) => void exec(['prompt', id, text]),
 		closeWhenIdle: (id) => void exec(['close', '-idle', id]),
+		resultWaits(agent, session, line) {
+			try {
+				exec(['result', '-agent', agent, ...(session ? ['-session', session] : []), line]);
+			} catch (error) {
+				throw new KalfaError(boosterFailure('result', error));
+			}
+		},
 	};
 }
 

@@ -160,12 +160,16 @@ export function recordDeliveries(home: string, thread: Thread, deliveries: reado
 /** The most characters of a thread's summary in a result that waits. */
 const SUMMARY_MAX = 200;
 
-/** How a thread that ended reads to a session on it. */
-function endText(thread: Thread, side: NudgeSide): string {
-	const what = side === 'asker' ? `Request ${thread.id} of this Agent to Agent ${thread.to}` : `Request ${thread.id} from Agent ${thread.from.agent}, which this session took,`;
+/** How a thread that ended reads to a session on it (`text`), and to the Operator in the notice of it (`line`). */
+function endOf(thread: Thread, side: NudgeSide): { text: string; line: string } {
+	const [what, other] = side === 'asker' ? [`of this Agent to Agent ${thread.to}`, `to Agent ${thread.to}`] : [`from Agent ${thread.from.agent}, which this session took,`, `from Agent ${thread.from.agent}`];
 	const by = thread.messages.at(-1)?.by;
 	const how = thread.status === 'done' ? 'is done, its answer checked' : `was dropped by ${by === 'operator' ? 'the Operator' : `Agent ${by}`}${side === 'receiver' ? ', so its work stops' : ''}`;
-	return [`${what} ${how}: ${oneLine(thread.summary, SUMMARY_MAX)}`, `  The thread: kalfa request show ${thread.id}`].join('\n');
+	const summary = oneLine(thread.summary, SUMMARY_MAX);
+	return {
+		text: [`Request ${thread.id} ${what} ${how}: ${summary}`, `  The thread: kalfa request show ${thread.id}`].join('\n'),
+		line: `Request ${thread.id} ${other} ${how}: ${summary}`,
+	};
 }
 
 /** For whom the end of a thread waits on one side; none where a prompt reaches that side, or where its session ended the thread itself. */
@@ -178,7 +182,7 @@ function leaveEnd(thread: Thread, side: NudgeSide, actor: SessionRef | undefined
 	// Only the session that took the thread has work to stop; its Agent's main session has none.
 	if (side === 'receiver' && (!session || session.id !== asked?.id)) return undefined;
 	if (host && session && (takesPrompts(session, env) || sameSession({ host: host.name, id: session.id }, actor))) return undefined;
-	return leaveFor({ asked, agent, text: endText(thread, side) }, receiver, env);
+	return leaveFor({ asked, agent, ...endOf(thread, side) }, receiver, host, env);
 }
 
 /**

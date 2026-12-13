@@ -51,14 +51,15 @@ when is "not met", and its Next names the worker's Task.
 
 ## The result
 
-The result waits for this session, and nothing is typed here. It comes once, as
-background with the Operator's next prompt ("Work that ended while this session
-waited …: Task <task> closed by its worker …"), also after a `/clear`; when this
-session has ended, the Agent's main session gets it. Answer the prompt first.
-Then read the Task's Handoff, check its proof yourself with read-only commands
-(the commit is on the default branch, the live object holds the change), and
-tell the Operator in a few lines. When its Done when did not hold, start another
-worker for what is left, or ask the Operator.
+The result waits for this session, and nothing is typed here; booster tells the
+Operator with a notice that it waits. It comes once, as background with the
+Operator's next prompt ("Work that ended while this session waited …: Task
+<task> closed by its worker …"), also after a `/clear`; when this session has
+ended, the Agent's main session gets it. Answer the prompt first. Then read the
+Task's Handoff, check its proof yourself with read-only commands (the commit is
+on the default branch, the live object holds the change), and tell the Operator
+in a few lines. When its Done when did not hold, start another worker for what
+is left, or ask the Operator.
 
 Only a session the Operator does not talk to gets the result as a prompt of its
 own, "kalfa worker result: Task <task> closed (Done when …)".

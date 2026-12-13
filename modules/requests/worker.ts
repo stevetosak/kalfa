@@ -177,6 +177,9 @@ export function resultText(record: TaskRecord, root: string): string {
 	].join('\n');
 }
 
+/** The same result in the notice the Operator gets of it. */
+export const resultLine = (record: TaskRecord): string => `Task ${record.id} closed, Done when ${verdictOf(record)}: ${oneLine(record.header.goal, GOAL_MAX)}`;
+
 /**
  * Reports a worker's closed Task to the session that started it: the result
  * waits for that session, or for the Agent's main session when that one has
@@ -191,7 +194,7 @@ export function reportResult(record: TaskRecord, starter: HostSession, agent: st
 			host.prompt(receiver.session.id, resultPrompt(record, root));
 			return { reached: true, line: `told session ${receiver.session.id}, which started this worker, of the result` };
 		}
-		return { reached: true, line: `the result of Task ${record.id} waits for ${leaveFor({ asked: starter, agent, text: resultText(record, root) }, receiver, env)}` };
+		return { reached: true, line: `the result of Task ${record.id} waits for ${leaveFor({ asked: starter, agent, text: resultText(record, root), line: resultLine(record) }, receiver, host, env)}` };
 	} catch (error) {
 		return { reached: false, line: `the result of Task ${record.id} reached no session (${(error as Error).message}); its Task Record holds it` };
 	}
