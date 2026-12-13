@@ -1,6 +1,6 @@
 ---
 name: request
-description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); each thread has its own request session, which answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>", when the session start lists request threads or names a request or main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
+description: Asks another Agent for work it owns, and works the requests of this session's Agent, through kalfa request threads (ADR 0005); each thread has its own request session, which answers a small request itself and gives a larger one to a worker session. Use when a prompt starts with "kalfa request <id>" or "kalfa request result", when the session start lists request threads or names a request or main session, or when the work needs a change in a repository or live system that another Agent owns, or a decision that needs its context.
 ---
 
 # Request threads
@@ -27,12 +27,11 @@ Do not wait in the turn: the answer arrives as a later prompt. Go on with other
 work, or end the turn. In a session the Operator talks to (a main session, or
 one with no role) no question and no answer is typed: a request session of this
 Agent answers the questions and checks the answer, and it has only the thread,
-so write down what it needs for that. The end of the thread, done or dropped,
-comes here as background with the Operator's next prompt. A request made while
-this session works on a taken thread is one hop further in its chain; if the
-session works on more than one, name the one it serves with `--for <id>`. The
-fourth request in a chain waits for the Operator; tell the Operator its id,
-never release it.
+so write down what it needs for that. Only the end of the thread comes here (the
+end of a request, below). A request made while this session works on a taken
+thread is one hop further in its chain; if the session works on more than one,
+name the one it serves with `--for <id>`. The fourth request in a chain waits for
+the Operator; tell the Operator its id, never release it.
 
 An orchestrator session asks for the parts of its work that other Agents own.
 Each request becomes a part of its Task and is the first of its chain, and the
@@ -118,4 +117,22 @@ talks to; the thread holds what was asked and why.
 A prompt "kalfa request <id>: Agent … answered …": read the answer, then check
 its proof yourself (the commit is on the default branch, the live object holds
 the change). Then `kalfa request done <id>`, or `kalfa request reply <id>` with
-what is still missing. A question: `kalfa request reply <id>` with the answer.
+what is still missing. The done tells the session that asked, where the Operator
+talks to it, and that session checks no more. A question: `kalfa request reply
+<id>` with the answer.
+
+## The end of a request
+
+In a session the Operator talks to, the end of a request it sent, done or
+dropped, comes as a prompt "kalfa request result <id>: Request <thread> to Agent
+… is done …" once the session is free. The Operator did not start that turn and
+waits while it runs, so keep it short: read the thread (`kalfa request show
+<thread>`) and tell the Operator the outcome in a few lines, or the reason of a
+drop. A done request needs no second check, since the request session of this
+Agent checked its proof. Start the next step only where the Operator already
+approved it; otherwise ask, and end the turn. A session that took a thread for
+the Operator learns of a drop in the same way, and stops its work first.
+
+It comes once. When the Operator writes before that prompt, or no session lived
+to take it, their next prompt brings it as background: act on their prompt
+first. A session that marks a thread done or drops it itself is told nothing.

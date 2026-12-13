@@ -98,47 +98,47 @@ implementation the Operator could not start a new task in it. A small change
 costs a worktree and a new session more than before; what it buys is a session
 that answers at once.
 
-What the work reports reaches the main session in one of two ways. A worker's
-result comes as a prompt of its own, which the session host types once the
-session is free: its agent is idle, its input is empty and nobody has typed for
-a moment, so the prompt never joins or sends a text the Operator is writing.
-Everything else waits and comes as background with the Operator's next prompt:
-the end of an orchestrator's work, and the outcome of a request that the main
-session sent itself, whose questions and answers go to a request session of the
-asking side. No nudge is typed into the main session. Auto mode still resets it,
-since that is the session's own upkeep.
+The result of work that the main session started reaches it as a prompt of its
+own: a worker's, an orchestrator's, and the end of a request it sent, done or
+dropped. The session host types that prompt once the session is free: its agent
+is idle, its input is empty and nobody has typed for a moment, so the prompt
+never joins or sends a text the Operator is writing. Nothing else is typed into
+the main session. The questions and answers of its request go to a request
+session of the asking side. Auto mode still resets it, since that is the
+session's own upkeep.
 
 This was decided three times, each time by the Operator. At first a worker's
 result was typed, which started a turn they had not asked for and took the
 session from them while it ran. Since 2026-12-12 nothing was typed, and every
 result waited for their next prompt. On the next day a worker was done for a
 while before the Operator came back and asked whether it had finished, and they
-wanted the session to go on by itself instead of waiting to be asked. So a
-worker's result is typed again (amended 2026-12-13), now only into a free
-session, and its turn is kept short: the session checks the proof with read-only
-commands, tells the Operator in a few lines, and starts the next step only where
-they approved it already; otherwise it asks. The price is a turn that starts
-without the Operator. A message they send during it waits until it ends, and a
-main session past the prompt cache reads its whole context again for it. The
-choice was made for a worker's result only. Which kinds are typed stands in one
-place in the code (`TYPED` in `modules/requests/results.ts`), so another kind
-can follow when the Operator wants it.
+wanted the session to go on by itself instead of waiting to be asked. So results
+are typed again (amended 2026-12-13), a worker's first and the other two a few
+hours later, since the reason is the same for all three. Now they come only into
+a free session, and the turn is kept short: the session tells the Operator in a
+few lines and starts the next step only where they approved it already;
+otherwise it asks. Before that it checks the proof of a closed Task with
+read-only commands. A done request was checked by the asking side already, and a
+dropped one gives its reason. The price is a turn that starts without the
+Operator. A message they send during it waits until it ends, and a main session
+past the prompt cache reads its whole context again for it. A session that ends
+the work itself gets no prompt for it, since it knows the result.
 
 Each result is a file of its own in the machine's cache, named by the Agent and
 by the session host's id of the session that started the work (built
 2026-12-13). That id outlives a `/clear` and a restart of booster's core, and a
 closing worker knows no other; a wake marker, which makes the prompt hook run
-once, was rejected as the place because its name holds the harness's id. Who
-gets the result is decided when a prompt comes and not when the work ends: the
-session it names, or the Agent's main session when that one no longer lives, so
-a session that ends in between loses nothing. Only a prompt brings it. What a
-session start gives is gone when the session is cleared before its first turn,
-and the session report already takes most of what Claude Code reads of one hook,
-so the start only tells the Operator that results wait. A result is removed once
-the harness has the hook's output: a prompt that the idle guard holds does not
-use it up, and what finds no room comes with the prompt after. A harness without
-a hook for prompts brings none, and the Task Record or the thread still holds
-the work.
+once, was rejected as the place because its name holds the harness's id. A
+result goes to the session it names, or to the Agent's main session when that
+one no longer lives. For one that waits this is decided when a prompt comes and
+not when the work ends, so a session that ends in between loses nothing. Only a
+prompt brings a result. What a session start gives is gone when the session is
+cleared before its first turn, and the session report already takes most of what
+Claude Code reads of one hook, so the start only tells the Operator that results
+wait. A result is removed once the harness has the hook's output: a prompt that
+the idle guard holds does not use it up, and what finds no room comes with the
+prompt after. A harness without a hook for prompts brings none that waits, and
+the Task Record or the thread still holds the work.
 
 The file is also what makes a typed result come once. It is left before the
 prompt is sent, and the prompt names it. When the Operator writes first, their
@@ -152,7 +152,7 @@ conversation with the reason, and the next one follows. To leave the result out
 of the Operator's prompt and let only its own prompt bring it would need no such
 step, but it was rejected because it costs a second turn for what the first one
 can say. When no session lives to take the prompt, or booster refuses it, the
-result waits as the others do.
+result waits and comes as background with the next prompt.
 
 The main session also checks the proof of a single worker, in the turn its
 result starts. A short session that kalfa starts at each close would check with
@@ -373,14 +373,12 @@ the two.
 The amendments of 2026-12-12 on the Agent per repository, the main sessions and
 the orchestrator are built in steps by the Plan [An Agent per
 repository](../plan-agent-per-repository.md). Since 2026-12-13 booster starts a
-main session when the Operator opens its Agent and keeps only those live, a
-worker's result comes to a main session as a prompt once it is free, every other
-result waits for the Operator's next prompt while booster tells them of it, and
-the practices of the apps are in the Personal layer. The orchestrator is built
-in kalfa since the same day (`kalfa orchestrator`), but booster does not know
-its role yet, so none can start and it has not been proven with live sessions:
-the command says so and keeps the Task for a later start. The registry holds one
-Agent per repository since the same day too. Decided and not built yet is the
-rest of what goes with the first model: a layer of the store apart from the
-repository's own, an Agent's Rule pack in other repositories, and the `--repo`
-of `kalfa worker`.
+main session when the Operator opens its Agent and keeps only those live, each
+result comes to a main session as a prompt once it is free, booster tells the
+Operator of one that no session took, and the practices of the apps are in the
+Personal layer. The orchestrator is built in kalfa and booster since the same
+day: one has run with live sessions up to its result in the main session, but
+not yet with a worker or over a Reset. The registry holds one Agent per
+repository since the same day too. Decided and not built yet is the rest of what
+goes with the first model: a layer of the store apart from the repository's own,
+an Agent's Rule pack in other repositories, and the `--repo` of `kalfa worker`.
