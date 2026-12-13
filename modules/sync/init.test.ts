@@ -93,7 +93,9 @@ test('on the first machine init shows what leaves it and changes nothing; with -
 	assert.match((await world.ok(world.shared, ['memory', 'show', `${SHARED}-fact`])).out, new RegExp(`add fact ${SHARED}-fact`), 'the history goes on before the move');
 	assert.match((await world.ok(world.shared, ['rule', 'list'])).out, /personal-rule/);
 	const doctor = (await world.kalfa(world.outside, ['doctor'])).out;
-	assert.deepEqual([...doctor.matchAll(/problem: (.*)/g)].map(([, what]) => what!.slice(0, 12)), ['not recorded'], 'only that this world has no Node recorded');
+	assert.match(doctor, /^machine settings: .*Modules: .*sync$/m);
+	assert.doesNotMatch(doctor, /unknown Module/);
+	assert.doesNotMatch(doctor.slice(doctor.indexOf('\nsync:')), /problem: /, 'nothing is wrong with the homes, the Agents and the rules');
 
 	assert.match((await world.ok(world.outside, initArgs(bare))).out, /This machine is set up for .*To sync now: kalfa sync$/m);
 	await world.ok(world.outside, initArgs(bare, '--yes'));
