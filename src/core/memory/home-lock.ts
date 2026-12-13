@@ -70,7 +70,7 @@ function takeLock(path: string): DatabaseSync {
 		return lock;
 	} catch (error) {
 		lock?.close();
-		throw new KalfaError(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}; run the command again`);
+		throw new KalfaError(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}`);
 	}
 }
 

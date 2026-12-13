@@ -185,7 +185,7 @@ function freeIndex(home: string): void {
 		const since = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
 		if (since === undefined) return;
 		if (Date.now() - since > INDEX_STALE_MS) return rmSync(lock, { force: true });
-		if (Date.now() >= end) throw new KalfaError(`Memory home: another git command works in it (${lock}), so this change was not written; run the command again when that one has ended`);
+		if (Date.now() >= end) throw new KalfaError(`Memory home: another git command works in it (${lock}), so this change was not written`);
 		sleepSync(20);
 	}
 }

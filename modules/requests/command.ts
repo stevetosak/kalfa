@@ -26,7 +26,7 @@ import { type Command, parseCommandArgs, UsageError } from '../../src/cli/comman
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
-import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, leaveEnds, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
+import { closeSessions, type DeliveryDeps, deliverAll, leaveEnds, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
 import { applyVerb, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
@@ -122,8 +122,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return 0;
 	}
 	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.delivery());
-	for (const d of deliveries) io.out(deliveryLine(d));
-	recordDeliveries(ctx.home, thread, deliveries, true, now());
+	for (const line of recordDeliveries(ctx.home, thread, deliveries, true, now()).lines) io.out(line);
 	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here as a later prompt.` : 'Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
@@ -146,8 +145,8 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		});
 		io.out(`'${id}' is ${next.status} now.`);
 		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.delivery());
-		for (const d of deliveries) io.out(deliveryLine(d));
-		const written = recordDeliveries(ctx.home, next, deliveries, verb === 'release', now());
+		const { thread: written, lines } = recordDeliveries(ctx.home, next, deliveries, verb === 'release', now());
+		for (const line of lines) io.out(line);
 		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host())]) io.out(line);
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
 		return 0;
@@ -259,8 +258,7 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	}
 	for (const thread of due) {
 		const deliveries = deliverAll([nudgeTo(thread, 'receiver', takeText(thread))], ctx.delivery());
-		for (const d of deliveries) io.out(`${thread.id}: ${deliveryLine(d)}`);
-		recordDeliveries(ctx.home, thread, deliveries, true, now());
+		for (const line of recordDeliveries(ctx.home, thread, deliveries, true, now()).lines) io.out(`${thread.id}: ${line}`);
 	}
 	return 0;
 }

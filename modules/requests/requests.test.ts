@@ -8,6 +8,7 @@ import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
+import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo } from '../../test/helpers.ts';
@@ -448,6 +449,22 @@ test('a request session that takes its thread while the asker still starts it ke
 	const thread = readThread(memoryHome(base), 'a-database');
 	assert.deepEqual([thread.status, thread.messages.map((m) => m.verb)], ['taken', ['request', 'take']]);
 	assert.equal(thread.sessions?.receiver?.id, 'new0');
+});
+
+test('a request whose nudge cannot be noted in the thread is told as sent, with the reason, so nobody sends it again', async () => {
+	const { base, app, infra } = machine();
+	const { host } = fakeHost([], { 'github.com/o/infra': infra });
+	const start = host.start.bind(host);
+	const lock = homeLockPath(memoryHome(base));
+	host.start = (...args) => {
+		rmSync(lock);
+		mkdirSync(lock);
+		return start(...args);
+	};
+	const asked = await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
+	assert.deepEqual([asked.code, asked.error], [0, undefined]);
+	assert.match(asked.out, /^started request session new0 of Agent infra for the thread, with the nudge$/m);
+	assert.match(asked.out, /^the thread does not note this: Memory home: this change was not written, because the lock .* cannot be taken: /m);
 });
 
 test('a thread that is dropped while its worker starts stays dropped, and the start is told with the reason it is not noted', async () => {

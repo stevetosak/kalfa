@@ -23,7 +23,7 @@ import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
 import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
-import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
+import { deliverAll, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
 import { isLive, isOn, noteStep, readThread, scanThreads, type Thread } from './threads.ts';
 import { threadLine } from './view.ts';
@@ -133,8 +133,8 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 		}
 		const next = noteStep(home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
 		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistry(home), env: context.env });
-		recordDeliveries(home, next, deliveries, false, new Date().toISOString());
-		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...deliveries.map(deliveryLine)].join('\n') };
+		const { lines } = recordDeliveries(home, next, deliveries, false, new Date().toISOString());
+		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...lines].join('\n') };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
 		return { reported: false, notice: `kalfa requests: the close of Task ${record.id} is not noted in request thread ${id}: ${error.message}` };
