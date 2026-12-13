@@ -145,11 +145,34 @@ second way into the session.
 
 **Done when:** on two clones and one remote, tests prove that a Code bundle carries the branch's unpushed commits and its changed tracked files and leaves the checkout and its index unchanged; two worktrees with unfinished code give two bundles, and the end of a turn in one keeps the other's; untracked and ignored files are named and not sent; a secret finding stops the bundle; the ref is replaced, not added to; `kalfa pickup` applies a bundle in the Task's worktree and refuses a branch that went on and a worktree with changes of its own; the turn end with a bundle stays within a measured limit on the largest Shared project; local checks pass.
 
-- [ ] Choose the secret scanner and its options; it also serves Part 10.
-- [ ] The Code bundle of one checkout: the unpushed commits and a commit from a copy of the index; the names of the untracked files.
+- [x] Choose the secret scanner and its options; it also serves Part 10. It is secretlint's rules as a library, with a few of kalfa's own for a value that only its name makes a secret (`modules/sync/secret-scan.ts`); the numbers are below.
+- [x] The Code bundle of one checkout: the unpushed commits and a commit from a copy of the index; the names of the untracked files. `makeCodeBundle` writes it as a folder of two files, `code.bundle` and the manifest `bundle.yaml`; `readCodeBundle` reads the manifest alone, and `applyCodeBundle` puts the code on a worktree. Nothing calls them yet. The manifest has a schema number of its own and counts for the format number of the machine's ref. The same unfinished code gives the same commits, so the turn end can tell that nothing changed.
 - [ ] The bundles on the machine's ref, one per checkout with unfinished code; sent at the turn end and the idle run, for Shared projects only. One whose worktree is gone or whose work is pushed leaves the ref.
 - [ ] The other machines' bundles at session start, and `kalfa pickup`, which makes the worktree as the start of a worker does (`src/core/worktree.ts`).
 - [ ] Measure the turn end with a bundle.
+
+**The secret scanner** was chosen on 2026-12-13 from a set of made-up cases, 38
+with a secret and 21 without, the 3,600 tracked files of eleven
+repositories, and a text of 50 MB:
+
+| | Secrets found | False alarms, made-up | False alarms, repositories | Small change | 50 MB | On each machine |
+| --- | --- | --- | --- | --- | --- | --- |
+| secretlint 14.1 (MIT) with kalfa's rules | 38 | 0 | 2 | 0.1 s | 0.4 s | nothing |
+| secretlint 14.1 alone | 23 | 0 | not counted | as above | as above | nothing |
+| gitleaks 8.30 (MIT) | 34 | 1 | 11 | 0.7 s | 5 s | a program of 22 MB |
+| trufflehog 3.100 (AGPL) | 23 | 0 | not counted | 2.8 s | 4.5 s | a program of 38 MB |
+
+kalfa's rules were written against these cases, so the first row flatters them. On
+fresh made-up values they miss about one in twenty of 16 to 20 characters without
+quotes, and fewer than one in a hundred of the longer ones. A finding that is
+none is waived with `secretlint-disable-line` in a comment on its line.
+
+**A bundle takes** 0.5 s in a checkout of 32,000 files with a few edits and
+commits, and 0.15 s in one of 700; with nothing unfinished it is 0.3 s and 0.1 s.
+An ordinary one has 1 to 8 KB. In the one file that esbuild makes of kalfa today
+the scanner adds about 15 ms to the start of every hook, also when it is loaded
+only where it is used; with esbuild's `splitting` no difference was left. The step that
+first calls the library from kalfa turns that on.
 
 ## 8. Records that belong to one machine
 

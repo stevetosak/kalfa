@@ -20,6 +20,9 @@ const STOPPED = [
 	['REVERT_HEAD', 'revert'],
 ] as const;
 
+/** What waits for a person in the git folder `gitDir` (that of a worktree is its own): `merge`, `rebase`, `cherry-pick` or `revert`. */
+export const stoppedIn = (gitDir: string): string | undefined => STOPPED.find(([file]) => existsSync(join(gitDir, file)))?.[1];
+
 /** git's letters for a file it could not merge. */
 const UNMERGED = /^(?:DD|AA|.U|U.)$/;
 /** A line git puts around two texts; its middle line alone is a Markdown heading's underline. */
@@ -35,7 +38,7 @@ const names = (files: readonly ChangedFile[]) => files.map((f) => f.path).join('
  */
 export function conflictIn(home: string, changed: readonly ChangedFile[]): string | undefined {
 	const unmerged = changed.filter((f) => UNMERGED.test(f.code));
-	const stopped = STOPPED.find(([file]) => existsSync(join(home, '.git', file)))?.[1];
+	const stopped = stoppedIn(join(home, '.git'));
 	if (stopped) return `${home} has an unfinished ${stopped}${unmerged.length ? ` (in conflict: ${names(unmerged)})` : ''}; end it there with git ${stopped} --continue or git ${stopped} --abort`;
 	if (unmerged.length) return `${home} has files that git could not merge: ${names(unmerged)}; join the texts and git add each file there`;
 	const marked = changed.filter(({ path }) => hasMarker(join(home, path)));
