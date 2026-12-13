@@ -598,7 +598,7 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 
 	assert.match(DELEGATE_LINE, /do no implementation, not even a small one\. Give each repository change to a worker session \(kalfa worker; [^)]*\), separate pieces to parallel workers, then end your turn/);
-	assert.match(DELEGATE_LINE, /The result of each worker comes as a prompt of its own \("kalfa worker result …"\) once this session is free: check its proof with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
+	assert.match(DELEGATE_LINE, /Each result, of a worker, of an orchestrator or of a request sent from here, comes as a prompt of its own \("kalfa … result <id>: …"\) once this session is free: check the proof of a closed Task with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
 	assert.doesNotMatch(mainSessionLine('infra'), /small piece/);
 });
 

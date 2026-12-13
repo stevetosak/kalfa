@@ -3,8 +3,8 @@
 // answers; the asking Agent replies and marks it done; either side drops it.
 // Each write is one commit in the Memory home, then a nudge to the other side
 // (nudge.ts), which may start a request session for the thread; a done or a
-// drop closes the thread's request sessions and leaves the end of the thread
-// for the session the Operator talks to (results.ts). `release` is the
+// drop closes the thread's request sessions and brings the end of the thread
+// to the session the Operator talks to (results.ts). `release` is the
 // Operator's: the Module refuses it in an agent's shell (handlers.ts). `kalfa
 // request worker` gives a taken thread's work to a worker session, and `kalfa
 // worker` gives one the work the Operator asked of this session (worker.ts).
@@ -41,7 +41,7 @@ interface Context {
 	/** The session's role, as its session host named it. */
 	role?: Role;
 	session?: SessionRef;
-	/** The Operator talks to this session, so no nudge is typed into it, and the end of a request or of an orchestrator's work waits for their next prompt. */
+	/** The Operator talks to this session, so no nudge is typed into it, only the result of what it started, once it is free. */
 	withOperator: () => boolean;
 	host: () => AgentHost | undefined;
 	/** What a nudge, or the end of a thread, needs to reach the other sessions. */
@@ -126,7 +126,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.delivery());
 	recordDeliveries(ctx.home, thread, deliveries, true, now());
 	for (const d of deliveries) io.out(deliveryLine(d));
-	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here with a later prompt of the Operator.` : 'Do not wait in this turn: the answer comes as a later prompt.');
+	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here as a later prompt.` : 'Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
 
@@ -234,7 +234,7 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 	const started = startOrchestrator(ctx.session, agent, { repo: ctx.repo, name: values.name, goal, doneWhen, plan: values.plan }, deps);
 	io.out(started.note);
 	io.out(`Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
-	io.out('It asks the Operator in its own session. The result of its Task waits for this session and comes with a later prompt of the Operator: do not wait in this turn.');
+	io.out('It asks the Operator in its own session. Its Task close tells this session the result, as a later prompt: do not wait in this turn.');
 	return 0;
 }
 
@@ -333,7 +333,7 @@ export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 /** `kalfa orchestrator`: an orchestrator session for work with several parts that the Operator asked of this session. */
 export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result waits for this session and comes with a later prompt of the Operator",
+		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result comes to this session as a prompt of its own",
 		usage: 'kalfa orchestrator --name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; after a start the host refused, the same command runs again with the same Task)',
 		run: (args, io) => orchestrate(args, io, hostOf),
 	};

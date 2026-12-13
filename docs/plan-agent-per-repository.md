@@ -1,6 +1,6 @@
 ---
 title: "An Agent per repository: the main session as the way in, and an orchestrator for work with several parts"
-description: "The amendments of 2026-12-12 to ADR 0005 in steps: booster starts a main session when its Agent is opened, a worker's result comes to a free main session as a prompt while the other results wait for the Operator's next one, the app practices move to the Personal layer, the registry gets one Agent per repository, and an orchestrator session holds one change in kalfa and booster together."
+description: "The amendments of 2026-12-12 to ADR 0005 in steps: booster starts a main session when its Agent is opened, each result of work it started comes to a free main session as a prompt, the app practices move to the Personal layer, the registry gets one Agent per repository, and an orchestrator session holds one change in kalfa and booster together."
 type: plan
 status: active
 topics: [agents, tooling]
@@ -12,12 +12,12 @@ the amendments in kalfa, booster and the Agent registry.
 
 **Done when:** each repository in booster's Project list has an Agent of its own
 and no Agent has two, the Work Agent is gone and its store archived; another
-session types into a main session only a worker's result, and only when that
-session is free; one real change in kalfa and booster together has gone from one
-prompt of the Operator through an orchestrator to merged commits in both
-repositories, while the main session stayed free; and kalfa no longer holds code
-for an Agent with several repositories. Work found on the way that this line
-does not need becomes a Memory record or a new Plan, not a new step.
+session types into a main session only the result of work it started, and only
+when that session is free; one real change in kalfa and booster together has
+gone from one prompt of the Operator through an orchestrator to merged commits
+in both repositories, while the main session stayed free; and kalfa no longer
+holds code for an Agent with several repositories. Work found on the way that
+this line does not need becomes a Memory record or a new Plan, not a new step.
 
 ## What I Understood
 
@@ -35,13 +35,13 @@ hold it together but this one.
 Agent per repository needs no new mechanism, only another registry. What the
 common owner of the apps was for, the practices they share, goes to the Personal
 layer, which every session loads. A main session is free whatever the work does,
-because no work runs in it: a result waits for the Operator's next prompt, with
-a desktop notice before that, and only a worker's result starts a short turn of
-its own there (since 2026-12-13, part 2). The work that needs someone to act on
-each result gets a session of its own, the orchestrator, and only that work,
-since one worker in one repository needs none. The orchestrator is built last
-because it needs the rest: a change in kalfa and booster together is work over
-two Agents only when booster has its own.
+because no work runs in it: a result only starts a short turn there once the
+session is free (since 2026-12-13, part 2), and one that no session took waits
+for the Operator's next prompt, with a desktop notice before that. The work that
+needs someone to act on each result gets a session of its own, the orchestrator,
+and only that work, since one worker in one repository needs none. The
+orchestrator is built last because it needs the rest: a change in kalfa and
+booster together is work over two Agents only when booster has its own.
 
 ## 1. A main session starts when its Agent is opened
 
@@ -74,11 +74,12 @@ input (booster PR #51) therefore stays useful and is no part of this Plan.
 Changed on 2026-12-13, at the Operator's choice and after all steps below: a
 worker's result waited unseen until they asked for it, so it is typed into the
 session again, as a prompt of its own that booster holds until the session is
-free. Of the line above, the close of a worker now does start a turn there. The
-rest stands: no nudge is typed, and the end of a request or of an orchestrator's
-work waits for the Operator's next prompt. The file of the result stays the one
-record of it, and it still comes once, also when the Operator writes before the
-queued prompt. [ADR 0005](adr/0005-agents.md) has the reasons and the price.
+free. The end of a request and an orchestrator's result followed the same day.
+Of the line above, the close of a worker and the end of a request now do start a
+turn there. The rest stands: no question, no answer and no other nudge is typed.
+The file of the result stays the one record of it, and it still comes once, also
+when the Operator writes before the queued prompt. The steps below say what was
+built first. [ADR 0005](adr/0005-agents.md) has the reasons and the price.
 
 - [x] **kalfa: a waiting result has a place and a key.** It is kept by the host's session id, as the line of work is (`src/core/line-of-work.ts`), or by the Agent when that session has ended, and the shim runs the prompt hook when one waits for its session. The handler gives the result as background with the prompt, or at the session start when that comes first, and then takes it away. The text says to answer the prompt first, and then to check the proof with read-only commands and tell the Operator. Built as one file per result (`src/core/waiting-results.ts`, `modules/requests/results.ts`). Only a prompt brings it: a session start before a second `/clear` would lose it, so the start only tells the Operator that results wait.
 - [x] **kalfa: a worker's close leaves its result there.** `reportResult` (`modules/requests/worker.ts`) types nothing into a main session or one with no role. When the session that started the worker has ended, the result waits for the Agent's main session, or for the next one that starts. A result that waits counts as reported, so the worker still closes its own session. Whether the session has ended is decided when a prompt comes, so one that ends after the close loses no result.
@@ -143,9 +144,9 @@ reason.
 
 ## 7. The orchestrator in kalfa
 
-**Done when:** in scratch repositories with a test registry, a main session starts an orchestrator with a goal and a finish line and ends its turn; the orchestrator starts a worker in its own repository and sends a request to another Agent, gets both results as prompts, and its Task Record lists both parts with the state read from them; after a Reset it goes on from that record; it closes its Task, the result waits for the main session, and its session closes; a main session, a request session and a worker keep their ways of working; local checks pass.
+**Done when:** in scratch repositories with a test registry, a main session starts an orchestrator with a goal and a finish line and ends its turn; the orchestrator starts a worker in its own repository and sends a request to another Agent, gets both results as prompts, and its Task Record lists both parts with the state read from them; after a Reset it goes on from that record; it closes its Task, the result comes to the main session, and its session closes; a main session, a request session and a worker keep their ways of working; local checks pass.
 
-The steps are built, and one run of the built command line with a stand-in booster went from the start to the close. The booster that knows the role is installed since 2026-12-13 (part 6), so orchestrators can start; the proof with live sessions that the line above asks for is still open.
+The steps are built, and one run of the built command line with a stand-in booster went from the start to the close. The booster that knows the role is installed since 2026-12-13 (part 6), so orchestrators can start. On the same day one ran with live sessions in scratch repositories: the main session started it and ended its turn, it got the answer to its request as a prompt, its Task Record listed the thread, and its result came to the idle main session, after which its own session closed. Of the line above, its own worker and the go-on after a Reset are still open.
 
 - [x] **kalfa: the role and its text.** `orchestrator` in `ROLES` (`src/core/agents.ts`), and its own lines at the session start: what it starts, what it never does itself, where it asks the Operator. No result waits for it, since it gets its results as prompts (part 2). A main session's start does not name the orchestrator yet, because its booster may refuse the role; the worker skill does, and says what to do then.
 - [x] **kalfa: the parts in the Task Record.** One new field lists the Tasks of its workers and its request threads. `kalfa worker` and `kalfa request new` add to it when an orchestrator runs them, and the Handoff and `kalfa task show --json` give each part with the state read from its own record. Built as `parts:` (`src/core/task-record.ts`, read in `src/modules/parts.ts`). A part whose record cannot be read is named with the reason.

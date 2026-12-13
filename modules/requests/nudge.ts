@@ -6,18 +6,18 @@
 // side), and when none of them lives it starts a new request session in the
 // Agent's store and writes it in the thread. A session the Operator talks to is
 // passed over, also when it asked or took the thread: the request session
-// goes on with its side, and only the end of the thread waits for it (since
-// 2026-12-13, results.ts). So a request never lands in a session that works on
-// other work, the Agent's main session included. A
-// nudge that reaches no one loses nothing: the session start of the Agent
-// lists its threads, and `kalfa request nudge` sends again to a receiver that
-// has not taken its thread. When the thread is done or dropped, its request
+// goes on with its side, and only the end of the thread comes to it, as a prompt
+// of its own once it is free (since 2026-12-13, results.ts). So a request never
+// lands in a session that works on other work, the Agent's main session
+// included. A nudge that reaches no one loses nothing: the session start of the
+// Agent lists its threads, and `kalfa request nudge` sends again to a receiver
+// that has not taken its thread. When the thread is done or dropped, its request
 // sessions close once their turn has ended.
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
-import { type HostName, sameSession } from '../../src/core/host-session.ts';
+import type { HostName } from '../../src/core/host-session.ts';
 import { oneLine } from '../../src/core/one-line.ts';
-import { leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
+import { isActor, leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
 import { type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
 /** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */
@@ -158,11 +158,17 @@ export function recordDeliveries(home: string, thread: Thread, deliveries: reado
 	return next;
 }
 
-/** The most characters of a thread's summary in a result that waits. */
+/** The most characters of a thread's summary in a result. */
 const SUMMARY_MAX = 200;
 
-/** How a thread that ended reads to a session on it (`text`), and to the Operator in the notice of it (`line`). */
-function endOf(thread: Thread, side: NudgeSide): { text: string; line: string; show: string } {
+/** What the turn that the end of a thread starts does first: the asking side has checked the answer before it marks the thread done, and only the session that took a dropped thread has work to stop. */
+function turnOf(thread: Thread, side: NudgeSide): string {
+	if (thread.status === 'done') return `Its answer was checked already: read it (${show(thread.id)}) and tell the Operator the outcome in a few lines.`;
+	return `${side === 'receiver' ? 'Stop its work, read why' : 'Read why'} (${show(thread.id)}) and tell the Operator the reason in a few lines.`;
+}
+
+/** How a thread that ended reads to a session on it (`text`, and `turn` in a prompt of its own), and to the Operator in the notice of it (`line`). */
+function endOf(thread: Thread, side: NudgeSide): { text: string; line: string; turn: string } {
 	const [what, other] = side === 'asker' ? [`of this Agent to Agent ${thread.to}`, `to Agent ${thread.to}`] : [`from Agent ${thread.from.agent}, which this session took,`, `from Agent ${thread.from.agent}`];
 	const by = thread.messages.at(-1)?.by;
 	const how = thread.status === 'done' ? 'is done, its answer checked' : `was dropped by ${by === 'operator' ? 'the Operator' : `Agent ${by}`}${side === 'receiver' ? ', so its work stops' : ''}`;
@@ -170,11 +176,11 @@ function endOf(thread: Thread, side: NudgeSide): { text: string; line: string; s
 	return {
 		text: [`Request ${thread.id} ${what} ${how}: ${summary}`, `  The thread: ${show(thread.id)}`].join('\n'),
 		line: `Request ${thread.id} ${other} ${how}: ${summary}`,
-		show: show(thread.id),
+		turn: turnOf(thread, side),
 	};
 }
 
-/** For whom the end of a thread waits on one side; none where a prompt reaches that side, or where its session ended the thread itself. */
+/** For whom the end of a thread is left on one side; none where a nudge reaches that side, or where its session ended the thread itself. */
 function leaveEnd(thread: Thread, side: NudgeSide, actor: SessionRef | undefined, { host, env }: DeliveryDeps): string | undefined {
 	const [asked, agent] = side === 'asker' ? [thread.from.session, thread.from.agent] : [thread.taker, thread.to];
 	// Asked and ended outside the session host: whoever ends it there knows it.
@@ -183,7 +189,7 @@ function leaveEnd(thread: Thread, side: NudgeSide, actor: SessionRef | undefined
 	const { session } = receiver;
 	// Only the session that took the thread has work to stop; its Agent's main session has none.
 	if (side === 'receiver' && (!session || session.id !== asked?.id)) return undefined;
-	if (host && session && (takesPrompts(session, env) || sameSession({ host: host.name, id: session.id }, actor))) return undefined;
+	if (isActor(receiver, actor, host) || (session && takesPrompts(session, env))) return undefined;
 	return leaveFor({ kind: 'request', asked, agent, ...endOf(thread, side) }, receiver, host, env);
 }
 
