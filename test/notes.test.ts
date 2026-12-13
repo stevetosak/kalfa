@@ -12,6 +12,7 @@ import { programsOnPath } from '../src/core/path-lookup.ts';
 import { settingsPath } from '../src/core/settings.ts';
 import { as, boosterNote, COMMON, filled, git, LOCAL, type Machine, machine, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
 import { tempDir } from './helpers.ts';
+import { writeNote } from './home-writer.ts';
 
 type World = Awaited<ReturnType<typeof filled>>;
 interface Answer {
@@ -162,26 +163,42 @@ test('the next write of kalfa commits what booster wrote, changed and removed, a
 	assert.ok(existsSync(unfinished));
 });
 
-test('a note that booster changes while git reads it is in the commit as it is afterwards', () => {
-	const root = tempDir();
-	const home = join(root, 'memory');
-	const note = join(notesOf(home, LOCAL_KEY), 'n.json');
+/** Runs `work` with a git that does `then` in the shell each time it has read the notes, as a booster that writes at that moment. */
+function whileGitReadsNotes(then: string, work: () => void): void {
+	const bin = tempDir();
 	const [real] = programsOnPath(process.env, 'git');
-	// A git that has read the notes when the next text takes the place of the first one.
-	writeFileSync(join(root, 'git'), `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase "$*" in *"add -A -- :(glob)"*) [ ! -e "${root}/next" ] || mv "${root}/next" "${note}" ;; esac\nexit $code\n`, { mode: 0o755 });
-	mkdirSync(dirname(note), { recursive: true });
-	writeFileSync(note, '{"text": "first"}\n');
-	writeFileSync(join(root, 'next'), '{"text": "the next one"}\n');
+	writeFileSync(join(bin, 'git'), `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase "$*" in *"add -A -- :(glob)"*) ${then} ;; esac\nexit $code\n`, { mode: 0o755 });
 	const path = process.env.PATH;
-	process.env.PATH = `${root}:${path}`;
+	process.env.PATH = `${bin}:${path}`;
 	try {
-		commitHome(home, {}, 'a write');
+		work();
 	} finally {
 		process.env.PATH = path;
 	}
-	assert.ok(!existsSync(join(root, 'next')));
+}
+
+test('a note that booster changes while git reads it is in the commit as it is afterwards', () => {
+	const home = join(tempDir(), 'memory');
+	const note = join(notesOf(home, LOCAL_KEY), 'n.json');
+	const next = join(tempDir(), 'next');
+	writeNote(note, '{"text": "first"}\n');
+	writeFileSync(next, '{"text": "the next one"}\n');
+	whileGitReadsNotes(`[ ! -e "${next}" ] || mv "${next}" "${note}"`, () => commitHome(home, {}, 'a write'));
+	assert.ok(!existsSync(next));
 	assert.equal(git(home, 'show', `HEAD:projects/${LOCAL_KEY}/notes/n.json`), '{"text": "the next one"}');
 	assert.equal(git(home, 'status', '--porcelain'), '');
+});
+
+test('a note that does not hold still is in no commit until it does, and the write goes on', () => {
+	const home = join(tempDir(), 'memory');
+	const note = join(notesOf(home, LOCAL_KEY), 'n.json');
+	const record = join(home, 'record.md');
+	writeNote(note, '{"text": ""}\n');
+	whileGitReadsNotes(`echo '{"text": "'$$'"}' > "${note}"`, () => commitHome(home, { write: [{ path: record, text: 'a record\n' }] }, 'a write'));
+	assert.equal(git(home, 'show', 'HEAD:record.md'), 'a record');
+	assert.equal(git(home, 'log', '--format=%s', '--', `projects/${LOCAL_KEY}/notes`), '');
+	commitHome(home, {}, 'the next write');
+	assert.equal(`${git(home, 'show', `HEAD:projects/${LOCAL_KEY}/notes/n.json`)}\n`, readFileSync(note, 'utf8'));
 });
 
 test('a home that booster writes to before kalfa ever did takes both', async () => {

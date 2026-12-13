@@ -258,8 +258,8 @@ function replaceFile(home: string, path: string, make: (whole: string) => void):
 	renameSync(whole, path);
 }
 
-/** How often the notes are read again when one changed meanwhile. */
-const NOTES_TRIES = 5;
+/** How often git reads the notes when one changes meanwhile. Each time holds the home's lock some 15 ms longer, and others wait for it (LOCK_WAIT_MS). */
+const NOTES_TRIES = 2;
 
 /**
  * Stages the notes that booster changed. It writes them without the home's
@@ -276,7 +276,6 @@ function stageNotes(home: string): void {
 		} catch (error) {
 			if (!(error instanceof KalfaError)) throw error;
 		}
-		sleepSync(10);
 	}
 	git(home, ['reset', '-q', '--', NOTES[0]!]);
 }

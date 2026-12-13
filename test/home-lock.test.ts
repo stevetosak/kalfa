@@ -169,16 +169,20 @@ test("a write waits for another git in the home, removes the index lock a killed
 
 test('booster, which changes its notes without the lock, stops no write, and no half or unfinished note gets into a commit', async () => {
 	const on = machine();
+	const written = Array.from({ length: 60 }, (_, n) => `write ${n}`);
 	const ended = once(writer('booster', on, 'b', 1_000_000), 'close');
+	writeFileSync(on.start, '');
 	try {
-		await inParallel('commit', on);
+		while (!existsSync(join(on.home, NOTES))) await new Promise((done) => setTimeout(done, 5));
+		// One after the other: how long a queue waits for the lock is for the tests above.
+		for (const message of written) commitHome(on.home, { write: [{ path: on.file(`${message}.md`), text: message }] }, message);
 	} finally {
 		writeFileSync(`${on.start}.stop`, '');
 	}
 	assert.equal((await ended)[0], 0);
 	commitHome(on.home, {}, 'after it');
 	assertClean(on.home);
-	assert.deepEqual(subjects(on.home).filter((s) => s.startsWith('write ')).sort(), WRITTEN.map((id) => `write ${id}`).sort());
+	assert.deepEqual(subjects(on.home).filter((s) => s.startsWith('write ')).reverse(), written);
 	const notes = git(on.home, 'log', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', NOTES)
 		.split('\n')
 		.filter(Boolean)
