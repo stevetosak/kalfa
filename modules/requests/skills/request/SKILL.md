@@ -25,13 +25,14 @@ EOF
 
 Do not wait in the turn: the answer arrives as a later prompt. Go on with other
 work, or end the turn. In a session the Operator talks to (a main session, or
-one with no role) nothing is typed: a request session of this Agent answers the
-questions and checks the answer, and it has only the thread, so write down what
-it needs for that. The end of the thread, done or dropped, comes here as
-background with the Operator's next prompt. A request made while this session
-works on a taken thread is one hop further in its chain; if the session works on
-more than one, name the one it serves with `--for <id>`. The fourth request in a
-chain waits for the Operator; tell the Operator its id, never release it.
+one with no role) no question and no answer is typed: a request session of this
+Agent answers the questions and checks the answer, and it has only the thread,
+so write down what it needs for that. The end of the thread, done or dropped,
+comes here as background with the Operator's next prompt. A request made while
+this session works on a taken thread is one hop further in its chain; if the
+session works on more than one, name the one it serves with `--for <id>`. The
+fourth request in a chain waits for the Operator; tell the Operator its id,
+never release it.
 
 An orchestrator session asks for the parts of its work that other Agents own.
 Each request becomes a part of its Task and is the first of its chain, and the

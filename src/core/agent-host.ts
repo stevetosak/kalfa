@@ -12,6 +12,7 @@ import { KalfaError } from './errors.ts';
 import type { HostName } from './host-session.ts';
 import { projectKey } from './memory/home.ts';
 import { onPath } from './path-lookup.ts';
+import { resultOfPrompt } from './waiting-results.ts';
 
 /** One live session of the host. */
 export interface HostAgentSession {
@@ -36,7 +37,7 @@ export interface AgentHost {
 	folderOf(key: string): string | undefined;
 	/** Starts an agent session for `agent` in `dir` with `prompt` as its first; returns its id. Throws UnknownRole when the host is older than `role`. */
 	start(dir: string, agent: string, role: Role, prompt: string): string;
-	/** Sends `text` to the session `id` as its agent's next turn: booster keeps it while the agent works or asks. */
+	/** Sends `text` to the session `id` as its agent's next turn: booster keeps it while the agent works or asks, and while the Operator's unsent text stands in the input. Throws why, in a few words, when the host did not take it. */
 	prompt(id: string, text: string): void;
 	/** Ends the session `id` once its agent's turn has ended, after the prompts that wait in it; so a session may close itself. */
 	closeWhenIdle(id: string): void;
@@ -48,8 +49,8 @@ export interface AgentHost {
 	resultWaits(agent: string, session: string | undefined, line: string): void;
 }
 
-/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, the first prompt of a worker or an orchestrator, or a worker's result where the Operator does not talk to the session. Another session's work waits on it. */
-export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result|orchestrator): /.test(prompt);
+/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, the first prompt of a worker or an orchestrator, or a worker's result, with its id where the Operator talks to the session. Another session's work waits on it. */
+export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result|orchestrator): /.test(prompt) || !!resultOfPrompt(prompt);
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
@@ -94,7 +95,13 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 				throw REFUSED_ROLE.test(reason) ? new UnknownRole(reason) : new KalfaError(reason);
 			}
 		},
-		prompt: (id, text) => void exec(['prompt', id, text]),
+		prompt(id, text) {
+			try {
+				exec(['prompt', id, text]);
+			} catch (error) {
+				throw new KalfaError(boosterFailure('prompt', error));
+			}
+		},
 		closeWhenIdle: (id) => void exec(['close', '-idle', id]),
 		resultWaits(agent, session, line) {
 			try {

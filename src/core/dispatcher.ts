@@ -3,7 +3,8 @@
 // (core/wake.ts): it takes the session's wake for the event before the
 // handlers run, gives each Module its own data, and writes the wakes the
 // handlers ask for. Background context comes last, into the room the others
-// leave of the harness's cap, and not with an event that a handler blocks.
+// leave of the harness's cap, and not with an event that a handler blocks or
+// stops, since no turn reads it then.
 import type { Background, CoreEvent, DispatchResult, HandlerResult } from './events.ts';
 import { BLOCKING_EVENTS, contextText, STOPPING_EVENTS } from './events.ts';
 import { CORE_MODULE, type HandlerContext, handlesEvent, type ModuleDefinition } from './modules.ts';
@@ -61,10 +62,9 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 			} else result.notice.push(message);
 		}
 	}
-	if (!result.block.length) {
-		result.quiet = false;
-		for (const background of backgrounds) addBackground(result, event, background, context.contextCap);
-	}
+	if (!result.block.length) result.quiet = false;
+	const reads = !result.block.length && !result.stop.length;
+	for (const background of reads ? backgrounds : []) addBackground(result, event, background, context.contextCap);
 	return result;
 }
 

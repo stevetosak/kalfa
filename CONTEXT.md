@@ -144,7 +144,7 @@ The private file in the Memory home that names each Agent, its Store and its liv
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. No other session types into it: a result waits and reaches it as background with the Operator's next prompt, which it answers before it checks the result's proof, and each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
+The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. The only thing another session types into it is a worker's result, as a prompt of its own once the session is free, which starts a short turn: it checks the proof, tells the Operator and asks before a step they have not approved. Every other result waits for the Operator's next prompt, and each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
@@ -156,7 +156,7 @@ A session kalfa starts through the session host for one side of one request thre
 _Avoid_: thread session, receiver session (it may serve the asker)
 
 **Worker session**:
-A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces, and the result waits there for the Operator's next prompt; an orchestrator session starts it for a part of its work and gets the result as a prompt). Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
+A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces; an orchestrator session starts it for a part of its work), and the starting session gets the result as a prompt. Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
@@ -168,7 +168,7 @@ The one-line prompt that names a request thread, typed through the session host 
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
 
 **Waiting result**:
-What the closed Task of a worker or an orchestrator, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. The session host is told of it in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
+What the closed Task of a worker or an orchestrator, or the end of a request thread, leaves for a session the Operator talks to: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none. A worker's result also gets a prompt of its own, which the session host types once the session is free; when a prompt before it brought the result, the late one starts no turn. Of any other, and of a worker's that no session took as a prompt, the session host is told in one line, so the Operator learns that it waits from a notice and a mark on the Agent.
 _Avoid_: notification (the host's notice only tells of it), message, wake (a handler's own request for the next event)
 
 **Hop**:

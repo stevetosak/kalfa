@@ -13,6 +13,7 @@ import { dispatch } from '../src/core/dispatcher.ts';
 import { memoryHome } from '../src/core/memory/home.ts';
 import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
 import { wakePath } from '../src/core/wake.ts';
+import { promptOfResult } from '../src/core/waiting-results.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
@@ -247,6 +248,15 @@ test('the first prompt after /clear: any other prompt is a new task and uses up 
 	assert.deepEqual((await prompt('fix the login page', 's2')).context, [], "the other session's first prompt");
 	assert.equal(existsSync(wakePath(root, 'prompt.submit', 's1')), true, "it leaves this session's wake");
 	assert.match((await prompt('continue')).context.join('\n'), /^The Operator continues Task feat-monitoring/);
+});
+
+test("a worker's result that comes first after /clear leaves the wake for the Operator's continue word", async () => {
+	const { start, prompt } = await clearedTask();
+	await start('s1');
+	const result = promptOfResult('worker', '1a2b3c4d', 'Task feat-other closed, Done when holds: x.');
+	for (const _ of ['it comes', 'a second one']) assert.deepEqual((await prompt(result)).context, []);
+	assert.match((await prompt('continue')).context.join('\n'), /^The Operator continues Task feat-monitoring/);
+	assert.deepEqual((await prompt('continue')).context, [], 'once');
 });
 
 for (const source of ['compact', 'fork'] as const) {

@@ -41,7 +41,7 @@ interface Context {
 	/** The session's role, as its session host named it. */
 	role?: Role;
 	session?: SessionRef;
-	/** The Operator talks to this session, so nothing is typed into it: a result waits for their next prompt. */
+	/** The Operator talks to this session, so no nudge is typed into it, and the end of a request or of an orchestrator's work waits for their next prompt. */
 	withOperator: () => boolean;
 	host: () => AgentHost | undefined;
 	/** What a nudge, or the end of a thread, needs to reach the other sessions. */
@@ -211,7 +211,7 @@ async function ownWorker(args: string[], io: Io, hostOf: HostOf): Promise<number
 	const agent = agentNamed(ctx.agents, ctx.agent)!;
 	const own = partsList(io.env);
 	const started = startWorker({ starter: ctx.session }, agent, order, deps);
-	printStart(io, agent, started, '', ctx.withOperator() ? 'The result of its Task waits for this session and comes with a later prompt of the Operator' : 'Its Task close tells this session the result, as a later prompt');
+	printStart(io, agent, started, '', 'Its Task close tells this session the result, as a later prompt');
 	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.worktree.path))));
 	return 0;
 }
@@ -324,7 +324,7 @@ export function requestCommand(hostOf: HostOf = agentHostOf): Command {
 /** `kalfa worker`: a worker session for work the Operator asked of this session. */
 export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree of the repository of this session's Agent; its result waits for this session and comes with a later prompt",
+		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree of the repository of this session's Agent; its result comes to this session as a prompt of its own",
 		usage: 'kalfa worker --repo <key> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (from origin\'s default branch; a worker whose Done when holds closes its session)',
 		run: (args, io) => ownWorker(args, io, hostOf),
 	};
@@ -333,7 +333,7 @@ export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 /** `kalfa orchestrator`: an orchestrator session for work with several parts that the Operator asked of this session. */
 export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result waits for this session and comes with a later prompt",
+		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result waits for this session and comes with a later prompt of the Operator",
 		usage: 'kalfa orchestrator --name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; after a start the host refused, the same command runs again with the same Task)',
 		run: (args, io) => orchestrate(args, io, hostOf),
 	};

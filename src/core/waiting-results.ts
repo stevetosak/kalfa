@@ -1,10 +1,13 @@
-// A result that waits (ADR 0005, amended 2026-12-12): what ended while the
-// Operator did not look, kept for a session the Operator talks to. Nothing is
-// typed into such a session, so the result waits here until a prompt there
-// brings it (modules/requests/results.ts): a worker's closed Task, or the end
-// of a request thread. Each result is a file of its own, so two that are left
-// at the same moment both stay:
-// `<cache>/results/<agent>.<host session>.<time>-<random>.json`.
+// A result that waits (ADR 0005, amended 2026-12-12 and 2026-12-13): what ended
+// while the Operator did not look, kept for a session the Operator talks to
+// until a prompt there brings it (modules/requests/results.ts): the closed Task
+// of a worker or an orchestrator, or the end of a request thread. Each result is
+// a file of its own, so two that are left at the same moment both stay:
+// `<cache>/results/<agent>.<host session>.<time>-<id>.json`.
+// A worker's result also gets a prompt of its own, which the session host types
+// and which names the result by its id. The file is what makes it come once: a
+// prompt that names a result with no file comes too late, since a prompt before
+// it brought that result.
 // The host's id of a session (host-session.ts) is the key, since the one who
 // leaves the result knows no other and /clear does not change it. The shim
 // reads only the file names: it starts Node for a prompt when a file names this
@@ -30,6 +33,8 @@ const NO_SESSION = 'none';
 const resultSchema = z.object({
 	/** The Agent of the session; its main session gets the result when that session does not live. */
 	agent: z.string().regex(AGENT_NAME),
+	/** What a prompt names it by; none in one that an older kalfa left, which no prompt names. */
+	id: z.string().optional(),
 	/** The session it waits for; none when the work was started outside a session host. */
 	session: hostSessionSchema.optional(),
 	/** What the session reads: what ended, how, and the command that shows it. */
@@ -53,15 +58,16 @@ function prune(dir: string, now: number): void {
 	}
 }
 
-/** Leaves a result for its session; written whole under a hidden name first, so no reader sees half a file. */
-export function leaveResult(env: NodeJS.ProcessEnv, { agent, session, text }: Omit<Result, 'at'>, now = Date.now()): void {
+/** Leaves a result for its session and returns its id; written whole under a hidden name first, so no reader sees half a file. */
+export function leaveResult(env: NodeJS.ProcessEnv, { agent, session, text }: Omit<Result, 'at' | 'id'>, now = Date.now()): string {
 	const dir = resultsDir(env);
 	mkdirSync(dir, { recursive: true });
-	const id = randomUUID();
+	const id = randomUUID().slice(0, 8);
 	const hidden = join(dir, `.${id}`);
-	writeFileSync(hidden, `${JSON.stringify(resultSchema.parse({ agent, session, text, at: now }))}\n`);
-	renameSync(hidden, join(dir, `${agent}.${session ? hostTag(session) : NO_SESSION}.${now}-${id.slice(0, 8)}.json`));
+	writeFileSync(hidden, `${JSON.stringify(resultSchema.parse({ id, agent, session, text, at: now }))}\n`);
+	renameSync(hidden, join(dir, `${agent}.${session ? hostTag(session) : NO_SESSION}.${now}-${id}.json`));
 	prune(dir, now);
+	return id;
 }
 
 /** A broken result counts as none. */
@@ -88,4 +94,21 @@ export function waitingResults(env: NodeJS.ProcessEnv): WaitingResult[] {
 /** Removes the results that were given. */
 export function removeResults(results: readonly WaitingResult[]): void {
 	for (const { path } of results) rmSync(path, { force: true });
+}
+
+/** The start of a prompt that brings a result, after `kalfa `; a POSIX extended regex too, since the shim matches it. */
+const NAMES_RESULT = '[a-z]+ result ([0-9a-f]{8}): ';
+
+/** What the raw hook payload of such a prompt holds (`ModuleDefinition.filters`): a JSON text that starts with it. */
+export const RESULT_PROMPT_FILTER = `"kalfa ${NAMES_RESULT}`;
+
+const RESULT_PROMPT = new RegExp(`^kalfa ${NAMES_RESULT}([^,]*)`);
+
+/** The prompt that brings the result `id` of the work of a `kind` (a worker); `said` starts with what ended, up to the first comma. */
+export const promptOfResult = (kind: string, id: string, said: string): string => `kalfa ${kind} result ${id}: ${said}`;
+
+/** The result a prompt brings, and what ended; none for any other prompt, also one of an older kalfa, which names no id. */
+export function resultOfPrompt(prompt: string): { id: string; what: string } | undefined {
+	const [, id, what] = RESULT_PROMPT.exec(prompt) ?? [];
+	return id === undefined || what === undefined ? undefined : { id, what };
 }

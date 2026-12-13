@@ -1,6 +1,6 @@
 ---
 title: "An Agent per repository: the main session as the way in, and an orchestrator for work with several parts"
-description: "The amendments of 2026-12-12 to ADR 0005 in steps: booster starts a main session when its Agent is opened, results wait for the Operator's next prompt, the app practices move to the Personal layer, the registry gets one Agent per repository, and an orchestrator session holds one change in kalfa and booster together."
+description: "The amendments of 2026-12-12 to ADR 0005 in steps: booster starts a main session when its Agent is opened, a worker's result comes to a free main session as a prompt while the other results wait for the Operator's next one, the app practices move to the Personal layer, the registry gets one Agent per repository, and an orchestrator session holds one change in kalfa and booster together."
 type: plan
 status: active
 topics: [agents, tooling]
@@ -11,13 +11,13 @@ with the three Agents of the [Plan for Agents](plan-agents.md). This Plan builds
 the amendments in kalfa, booster and the Agent registry.
 
 **Done when:** each repository in booster's Project list has an Agent of its own
-and no Agent has two, the Work Agent is gone and its store archived; no other
-session types into a main session; one real change in kalfa and booster together
-has gone from one prompt of the Operator through an orchestrator to merged
-commits in both repositories, while the main session stayed free; and kalfa no
-longer holds code for an Agent with several repositories. Work found on the way
-that this line does not need becomes a Memory record or a new Plan, not a new
-step.
+and no Agent has two, the Work Agent is gone and its store archived; another
+session types into a main session only a worker's result, and only when that
+session is free; one real change in kalfa and booster together has gone from one
+prompt of the Operator through an orchestrator to merged commits in both
+repositories, while the main session stayed free; and kalfa no longer holds code
+for an Agent with several repositories. Work found on the way that this line
+does not need becomes a Memory record or a new Plan, not a new step.
 
 ## What I Understood
 
@@ -34,13 +34,14 @@ hold it together but this one.
 **Why this way.** The request threads already carry work between Agents, so one
 Agent per repository needs no new mechanism, only another registry. What the
 common owner of the apps was for, the practices they share, goes to the Personal
-layer, which every session loads. A main session that only the Operator types
-into is free whatever the work does, so a result waits for their next prompt,
-and a desktop notice tells them of it before that. The work that needs someone
-to act on each result gets a session of its own, the orchestrator, and only that
-work, since one worker in one repository needs none. The orchestrator is built
-last because it needs the rest: a change in kalfa and booster together is work
-over two Agents only when booster has its own.
+layer, which every session loads. A main session is free whatever the work does,
+because no work runs in it: a result waits for the Operator's next prompt, with
+a desktop notice before that, and only a worker's result starts a short turn of
+its own there (since 2026-12-13, part 2). The work that needs someone to act on
+each result gets a session of its own, the orchestrator, and only that work,
+since one worker in one repository needs none. The orchestrator is built last
+because it needs the rest: a change in kalfa and booster together is work over
+two Agents only when booster has its own.
 
 ## 1. A main session starts when its Agent is opened
 
@@ -69,6 +70,15 @@ rule that a typed prompt waits while the Operator's unsent text stands in the
 input (booster PR #51) therefore stays useful and is no part of this Plan.
 
 **Done when:** neither the close of a worker nor a question, an answer or the end of a request starts a turn in a session the Operator talks to; its next prompt brings each waiting result as background, once, also after a `/clear` or a Reset and when the session that started the work has ended; a request session gets its prompts as before; the tests cover each case with a fake host, and one worker's result has reached a main session this way in a scratch repository; local checks pass.
+
+Changed on 2026-12-13, at the Operator's choice and after all steps below: a
+worker's result waited unseen until they asked for it, so it is typed into the
+session again, as a prompt of its own that booster holds until the session is
+free. Of the line above, the close of a worker now does start a turn there. The
+rest stands: no nudge is typed, and the end of a request or of an orchestrator's
+work waits for the Operator's next prompt. The file of the result stays the one
+record of it, and it still comes once, also when the Operator writes before the
+queued prompt. [ADR 0005](adr/0005-agents.md) has the reasons and the price.
 
 - [x] **kalfa: a waiting result has a place and a key.** It is kept by the host's session id, as the line of work is (`src/core/line-of-work.ts`), or by the Agent when that session has ended, and the shim runs the prompt hook when one waits for its session. The handler gives the result as background with the prompt, or at the session start when that comes first, and then takes it away. The text says to answer the prompt first, and then to check the proof with read-only commands and tell the Operator. Built as one file per result (`src/core/waiting-results.ts`, `modules/requests/results.ts`). Only a prompt brings it: a session start before a second `/clear` would lose it, so the start only tells the Operator that results wait.
 - [x] **kalfa: a worker's close leaves its result there.** `reportResult` (`modules/requests/worker.ts`) types nothing into a main session or one with no role. When the session that started the worker has ended, the result waits for the Agent's main session, or for the next one that starts. A result that waits counts as reported, so the worker still closes its own session. Whether the session has ended is decided when a prompt comes, so one that ends after the close loses no result.

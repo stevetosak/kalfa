@@ -9,7 +9,7 @@ export const CAPABILITIES = {
 	'status-line': 'the harness runs a command for its status line',
 	'background-agent': 'a skill can start a background agent',
 	usage: 'kalfa can read the token use of each request, and so the size of the context',
-	'turn-stop': "a hook can end the agent's turn after a tool ran",
+	'turn-stop': "a hook can end the agent's turn after a tool ran, or let a prompt start none",
 	compaction: 'a hook can tell the harness what its context summary must keep, and reads the summary after',
 	'instruction-file': 'the harness loads files of rules (instructions) in full at every session start',
 	'path-rules': 'the harness loads a rule file only when the agent works on a file that its path patterns match',
