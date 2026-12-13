@@ -1,15 +1,20 @@
-// The Agent registry (ADR 0005): one private file in the Memory home, never in
-// a repository, since every project repository is public. It names each Agent,
+// The Agent registry (ADR 0005): one private file per Memory home, never in
+// a repository, since every project repository is public. With a Shared and a
+// Local home (ADR 0004) an Agent is in the registry of the home that holds its
+// repository's layer, so the name of a Local project is not in the shared one. It names each Agent,
 // its Store (by project key), which is the one repository it owns and holds its
 // context, and the live systems it owns. A repository has exactly one owner; a
 // folder that no Agent owns is free to any Agent. The Agent of a session is the
 // owner of the repository it runs in, else the Agent its session host names in
 // KALFA_AGENT; the host names the session's role in KALFA_AGENT_ROLE.
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isMap, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
 import { isProjectKey } from './memory/home.ts';
-import { readVersioned, type VersionedFormat } from './versioned-file.ts';
+import { homeOfKey, type Place, type TwoHomes } from './memory/homes.ts';
+import { parseVersioned, readVersioned, type VersionedFormat } from './versioned-file.ts';
 
 export const REGISTRY_FILE = 'agents.yaml';
 /** The Agent a session host names for a session in a folder that no Agent owns. */
@@ -83,8 +88,8 @@ export function readRegistry(home: string): Agent[] {
 /** The Agents of the registries of `homes`, in the order of the homes. */
 export const readRegistries = (homes: readonly string[]): Agent[] => homes.flatMap(readRegistry);
 
-/** The Agent named `name`, if the registry has one. */
-export const agentNamed = (agents: readonly Agent[], name: string): Agent | undefined => agents.find((agent) => agent.name === name);
+/** The Agent named `name`, if the registry has one; of the registry of `home` when the registries of two homes are read. */
+export const agentNamed = (agents: readonly Agent[], name: string, home?: string): Agent | undefined => agents.find((agent) => agent.name === name && (home === undefined || agent.home === home));
 
 /** The Agents that own the repository `key`. */
 export const ownersOf = (agents: readonly Agent[], key: string): Agent[] => agents.filter((agent) => agent.store === key);
@@ -96,6 +101,60 @@ export function registryProblems(agents: readonly Agent[]): string[] {
 		const owners = ownersOf(agents, key);
 		return owners.length > 1 ? [`${key} has ${owners.length} owners (${owners.map((a) => a.name).join(', ')}); a repository has one`] : [];
 	});
+}
+
+/**
+ * What is wrong between the registries of the two homes: a name in both, and an
+ * Agent in the registry of the home that does not hold its repository's layer.
+ * Only a session in a Local project hears of it, since each such problem names
+ * a Local project.
+ */
+export function placementProblems(env: NodeJS.ProcessEnv, place: Place, agents: readonly Agent[]): string[] {
+	if (place.kind !== 'local') return [];
+	const twice = [...new Set(agents.map((a) => a.name))].filter((name) => agents.filter((a) => a.name === name).length > 1);
+	const strays = agents.filter((agent) => agent.store && homeOfKey(env, agent.store) !== agent.home);
+	return [
+		...twice.map((name) => `Agent ${name} is in the registries of both homes; give one of the two another name`),
+		...strays.map(({ name, home, store }) =>
+			home === place.home
+				? `Agent ${name} is in the local registry, but the sync list shares its repository ${store}: kalfa sync add in that repository moves it`
+				: `Agent ${name} is in the shared registry, but its repository ${store} is a Local project: move its entry to ${registryPath(place.home)} by hand`,
+		),
+	];
+}
+
+/** The text of both registries after the Agents `names` moved from the Local home's to the Shared home's. */
+export interface RegistryMove {
+	names: string[];
+	shared: string;
+	local: string;
+}
+
+const registryText = (home: string): string => (existsSync(registryPath(home)) ? readFileSync(registryPath(home), 'utf8') : 'schema: 1\nagents: {}\n');
+
+/**
+ * Moves the Agents that own the repository `key` to the shared registry, with
+ * the comments and the order of both files kept; `undefined` when the local one
+ * names none. An Agent that is in both with the same repository only leaves the
+ * local one.
+ */
+export function registryMove(homes: Pick<TwoHomes, 'shared' | 'local'>, key: string): RegistryMove | undefined {
+	const names = ownersOf(readRegistry(homes.local), key).map((agent) => agent.name);
+	if (!names.length) return undefined;
+	const [shared, local] = [homes.shared, homes.local].map((home) => parseDocument(registryText(home)));
+	const known = readRegistry(homes.shared);
+	for (const name of names) {
+		const there = agentNamed(known, name);
+		if (there && there.store !== key) throw new KalfaError(`nothing was moved: the shared registry has another Agent ${name} (${there.store ?? 'no store'}); give one of the two another name first`);
+		if (!there) shared!.setIn(['agents', name], local!.getIn(['agents', name], true));
+		local!.deleteIn(['agents', name]);
+	}
+	// An empty `agents: {}` is written in the flow style, which the Agents put into it would keep.
+	const agents = shared!.get('agents', true);
+	if (isMap(agents)) agents.flow = false;
+	const move = { names, shared: shared!.toString({ lineWidth: 0 }), local: local!.toString({ lineWidth: 0 }) };
+	for (const [home, text] of [[homes.shared, move.shared], [homes.local, move.local]] as const) parseVersioned(text, registryPath(home), registryFormat);
+	return move;
 }
 
 /** The Agent of a session and how it was found. */

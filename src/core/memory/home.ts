@@ -5,7 +5,7 @@
 // memory is in, and where that home lies, is homes.ts's to say: everything here
 // takes a home, or a layer, which knows its own.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { KalfaError } from '../errors.ts';
 import { sleepSync } from '../sleep.ts';
@@ -22,8 +22,12 @@ export interface Layer {
 	home: string;
 	/** The folder of its records. */
 	dir: string;
-	/** How messages name it: `personal`, or the project key. */
+	/** How messages name it: `personal`, `local personal`, or the project key. */
 	label: string;
+	/** On the Personal layer of the Local home, which stands beside the shared one (homes.ts). */
+	local?: true;
+	/** Why the session that sees it does not write to it, with the way out: it is in a home the session only reads. Every write refuses such a layer. */
+	readOnly?: string;
 	/** The Agent's name, on the layer of an Agent that the session host named for a folder no Agent owns (session-layers.ts). */
 	agent?: string;
 }
@@ -36,7 +40,7 @@ export const layerChoiceOf = (layer: Layer): LayerChoice => (layer.agent ? 'agen
 
 /** How a message names a layer: `the Personal layer`, `the Project layer (key)` or `the layer of Agent work (key)`; a heading has no article. */
 export function layerTitle(layer: Layer, { heading = false } = {}): string {
-	const name = layer.name === 'personal' ? 'Personal layer' : layer.agent ? `layer of Agent ${layer.agent} (${layer.label})` : `Project layer (${layer.label})`;
+	const name = layer.name === 'personal' ? (layer.local ? 'local Personal layer' : 'Personal layer') : layer.agent ? `layer of Agent ${layer.agent} (${layer.label})` : `Project layer (${layer.label})`;
 	return heading ? `${name[0]!.toUpperCase()}${name.slice(1)}` : `the ${name}`;
 }
 
@@ -224,10 +228,11 @@ export function homeProblems(home: string): string[] {
 	return [conflict && `nothing can be written: ${conflict}`, format].filter((problem) => problem !== undefined);
 }
 
-/** Puts `text` at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
-function replaceFile(home: string, path: string, text: string): void {
+/** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
+function replaceFile(home: string, path: string, make: (whole: string) => void): void {
 	const whole = join(home, '.git', 'kalfa-write');
-	writeFileSync(whole, text);
+	rmSync(whole, { force: true });
+	make(whole);
 	mkdirSync(dirname(path), { recursive: true });
 	renameSync(whole, path);
 }
@@ -235,6 +240,8 @@ function replaceFile(home: string, path: string, text: string): void {
 export interface HomeChange {
 	/** Files to write: absolute paths inside the home, with their text. */
 	write?: { path: string; text: string }[];
+	/** Files to bring in from outside the home, byte for byte and with their mode; `path` is inside it. */
+	copy?: { path: string; from: string }[];
 	/** Files to remove: absolute paths inside the home. */
 	remove?: string[];
 }
@@ -269,9 +276,13 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		git(home, ['add', '-A']);
 		git(home, ['commit', '-q', '-m', 'hand edits']);
 	}
-	const written = [...format, ...(change.write ?? [])].map(({ path, text }) => {
+	const made = [
+		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),
+		...(change.copy ?? []).map(({ path, from }) => ({ path, make: (whole: string) => copyFileSync(from, whole) })),
+	];
+	const written = made.map(({ path, make }) => {
 		const rel = inside(path);
-		replaceFile(home, path, text);
+		replaceFile(home, path, make);
 		return rel;
 	});
 	const removed = (change.remove ?? []).flatMap((path) => {
@@ -286,8 +297,10 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
 }
 
-/** The home of the layers that one change writes; one commit is in one home. */
-export function homeOfLayers(layers: readonly Layer[]): string {
+/** The home of the layers that one change writes; one commit is in one home. Refused for a layer that the session only reads. */
+export function homeToWrite(layers: readonly Layer[]): string {
+	const refused = layers.find((layer) => layer.readOnly);
+	if (refused) throw new KalfaError(refused.readOnly!);
 	const [home, ...others] = new Set(layers.map((layer) => layer.home));
 	if (home === undefined || others.length) throw new Error('a change writes to the layers of one Memory home');
 	return home;
@@ -296,16 +309,16 @@ export function homeOfLayers(layers: readonly Layer[]): string {
 /** Writes records and commits them with `message`; returns the records' paths. */
 export function writeRecords(writes: { layer: Layer; record: Pick<MemoryRecord, 'id' | 'header' | 'body'> }[], message: string): string[] {
 	const records = writes.map(({ layer, record }) => ({ path: recordPath(layer, record.id), text: renderMemoryRecord(record) }));
-	commitHome(homeOfLayers(writes.map(({ layer }) => layer)), { write: records }, message);
+	commitHome(homeToWrite(writes.map(({ layer }) => layer)), { write: records }, message);
 	return records.map((r) => r.path);
 }
 
 /**
- * The record's history, newest first: one `date message` line per commit
- * that changed its file, or that confirmed it (a confirm on an unchanged
- * file is an empty commit, which a path filter does not show).
+ * The history of the file at `path`, newest first: one `date message` line per
+ * commit that changed it, or that confirmed the record `id` (a confirm on an
+ * unchanged file is an empty commit, which a path filter does not show).
  */
-export function recordHistory(home: string, path: string, id: string): string[] {
+export function fileHistory(home: string, path: string, id?: string): string[] {
 	if (!existsSync(join(home, '.git'))) return [];
 	const file = relative(home, path);
 	const out = spawnSync('git', ['log', '--format=%x00%as %s', '--name-only'], { cwd: home, encoding: 'utf8' });
@@ -316,6 +329,6 @@ export function recordHistory(home: string, path: string, id: string): string[] 
 		.flatMap((entry) => {
 			const [line = '', ...files] = entry.split('\n').filter(Boolean);
 			const subject = line.slice(11);
-			return files.includes(file) || subject.startsWith(`confirm ${id}:`) ? [line] : [];
+			return files.includes(file) || (id !== undefined && subject.startsWith(`confirm ${id}:`)) ? [line] : [];
 		});
 }

@@ -8,9 +8,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
-import { homeFor, layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
+import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type Layer, type LayerChoice, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
+import { type Layer, type LayerChoice, readLayer, recordPath, scanLayer, writeRecords } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import {
 	checkHeader,
@@ -24,6 +24,7 @@ import {
 	slugOf,
 } from '../../src/core/memory/record.ts';
 import { ROOT_HUB_ID } from '../../src/core/memory/root-hub.ts';
+import { recordHistory } from '../../src/core/memory/share.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { LinkGraph, neighbourLines } from './links.ts';
 
@@ -31,25 +32,27 @@ const today = () => new Date().toLocaleDateString('sv-SE');
 
 const layerOption = { layer: { type: 'string' } } as const;
 
-function findRecord(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; record: MemoryRecord; records: MemoryRecord[] } {
+function findRecord(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; record: MemoryRecord } {
 	const found = layersFor(io, name).flatMap((layer) => {
 		const records = readLayer(layer);
 		const record = records.find((r) => r.id === id);
-		return record ? [{ layer, record, records }] : [];
+		return record ? [{ layer, record }] : [];
 	});
 	if (!found.length) throw new KalfaError(`no Memory record '${id}'${name ? ` in the ${name} layer` : ''} (kalfa memory list)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
-	return found[0]!;
+	return onlyOne(found, id, name);
 }
+
+/** The ids that a new record of `layer` cannot have. */
+const takenIds = (io: Io, layer: Layer): Set<string> => new Set(idLayers(io, layer).flatMap((l) => scanLayer(l).records.map((r) => r.id)));
 
 /**
  * The id of a new record: the one asked for, else one from the summary that
  * no record has. The Root Hub's id is kept for a Hub, so the layer's map is
  * never a record of another type.
  */
-function newId(records: readonly MemoryRecord[], type: NewRecordType, summary: string, asked: string | undefined): string {
+function newId(ids: ReadonlySet<string>, type: NewRecordType, summary: string, asked: string | undefined): string {
 	if (asked === ROOT_HUB_ID && type !== 'hub') throw new UsageError(`the id '${ROOT_HUB_ID}' is kept for the layer's Root Hub: give --type hub, or another id`);
-	const taken = new Set(records.map((r) => r.id));
+	const taken = new Set(ids);
 	if (asked) return asked;
 	if (type !== 'hub') taken.add(ROOT_HUB_ID);
 	const wanted = slugOf(summary);
@@ -95,9 +98,11 @@ export function addRecord(io: Io, layer: Layer, input: NewRecord): MemoryRecord 
 	if (!input.summary?.trim()) throw new UsageError('give --summary "<one line>"');
 	const header = newRecordHeader({ type: input.type, summary: input.summary, source: input.source }, today());
 	return withHomeLock(layer.home, () => {
-		const records = readLayer(layer);
-		if (input.id && records.some((r) => r.id === input.id)) throw new KalfaError(`'${input.id}' already exists in the ${layer.label} layer`);
-		const record: MemoryRecord = { id: newId(records, input.type, header.summary, input.id), header, body: (input.body ?? '').trim() };
+		// A write must see the whole layer, so a file that is no record stops it.
+		readLayer(layer);
+		const taken = takenIds(io, layer);
+		if (input.id && taken.has(input.id)) throw new KalfaError(`'${input.id}' already exists in the ${layer.label} layer`);
+		const record: MemoryRecord = { id: newId(taken, input.type, header.summary, input.id), header, body: (input.body ?? '').trim() };
 		const [path] = writeRecords([{ layer, record }], `add ${input.type} ${record.id} (${layer.label})`);
 		return { ...record, layer, path: path! };
 	});
@@ -146,13 +151,14 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const name = layerName(values.layer);
 		const body = (await io.stdin()).trim();
 		const message = withHomeLock(homeFor(io), () => {
-			const { layer, record: old, records } = findRecord(io, oldId, name);
+			const { layer, record: old } = findRecord(io, oldId, name);
+			const taken = takenIds(io, layer);
 			refuseRetired(old, 'supersede');
 			const { type } = old.header;
 			if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rule migrate moves this one into its Rule pack`);
 			// The successor is active, also for a proposed record: the supersede decides it.
-			const next: MemoryRecord = { id: newId(records, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source }, today()), body };
-			if (records.some((r) => r.id === next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
+			const next: MemoryRecord = { id: newId(taken, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source }, today()), body };
+			if (taken.has(next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
 			const retired: MemoryRecord = { ...old, header: checkHeader({ ...old.header, status: 'superseded', 'superseded-by': next.id }) };
 			writeRecords([next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
 			return `${next.id} supersedes ${old.id} in the ${layer.label} layer`;
@@ -202,7 +208,8 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 	async activate(args, io) {
 		const { values, positionals } = parseCommandArgs(args, layerOption, true);
 		const ids: string[] = positionals;
-		const layers = layersFor(io, layerName(values.layer));
+		// The other home's proposed records wait for a session that writes there.
+		const layers = layersFor(io, layerName(values.layer)).filter((layer) => !layer.readOnly);
 		const lines = withHomeLock(homeFor(io), () => {
 			const plans = layers.map((layer) => ({ layer, chosen: readLayer(layer).filter((r) => r.header.status === 'proposed' && (!ids.length || ids.includes(r.id))) })).filter((p) => p.chosen.length);
 			const found = new Set(plans.flatMap((p) => p.chosen.map((r) => r.id)));
@@ -235,7 +242,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const graph = new LinkGraph(layersFor(io, undefined).map((l) => ({ layer: l, records: readLayer(l) })));
 		const node = graph.find(layer, id)!;
 		const links = neighbourLines(node, graph.neighbourhood(node, depth));
-		const history = recordHistory(layer.home, path, id);
+		const history = recordHistory(io.env, layer, id);
 		io.out(
 			[
 				`${path} (${layer.label})\n\n${readFileSync(path, 'utf8').trimEnd()}`,

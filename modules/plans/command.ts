@@ -2,7 +2,7 @@
 // `defer` skill adds an item at the Operator's word; the Operator takes an
 // item on (it becomes a Plan or a Task) or drops it. Each change is one
 // commit in the Memory home, so the history says when and why.
-import { homeFor, layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
+import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
@@ -21,8 +21,7 @@ function moduleHere(io: Io): void {
 	requireModule(loadProject(io.cwd), 'plans', io.env);
 }
 
-function uniqueId(items: readonly DeferredItem[], wanted: string): string {
-	const taken = new Set(items.map((i) => i.id));
+function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
 	if (!taken.has(wanted)) return wanted;
 	for (let n = 2; ; n++) if (!taken.has(`${wanted}-${n}`)) return `${wanted}-${n}`;
 }
@@ -30,8 +29,7 @@ function uniqueId(items: readonly DeferredItem[], wanted: string): string {
 function findItem(io: Io, id: string, layer: string | undefined): { layer: Layer; item: DeferredItem } {
 	const found = layersFor(io, layerName(layer)).flatMap((l) => scanDeferred(l).items.flatMap((item) => (item.id === id ? [{ layer: l, item }] : [])));
 	if (!found.length) throw new KalfaError(`no deferred item '${id}'${layer ? ` in the ${layer} layer` : ''} (kalfa defer list --all)`);
-	if (found.length > 1) throw new KalfaError(`'${id}' is in more than one layer; name one with --layer personal|project|agent`);
-	return found[0]!;
+	return onlyOne(found, id, layerName(layer));
 }
 
 const itemJson = (layer: Layer, { id, header }: DeferredItem): DeferredJson => ({
@@ -78,9 +76,9 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		const layer = layerFor(io, name);
 		const body = (await io.stdin()).trim();
 		const { id, path } = withHomeLock(layer.home, () => {
-			const { items } = scanDeferred(layer);
-			if (values.id !== undefined && items.some((i) => i.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer`);
-			const id = values.id ?? uniqueId(items, slugOf(summary));
+			const taken = new Set(idLayers(io, layer).flatMap((l) => scanDeferred(l).items.map((i) => i.id)));
+			if (values.id !== undefined && taken.has(values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer`);
+			const id = values.id ?? uniqueId(taken, slugOf(summary));
 			const header: DeferredItem['header'] = { schema: 1, status: 'open', summary, created: today(), ...(values.when?.trim() ? { condition: values.when.trim() } : {}) };
 			return { id, path: writeItem(layer, { id, header, body }, `defer add ${id} (${layer.label})`) };
 		});

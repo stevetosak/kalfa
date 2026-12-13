@@ -67,6 +67,7 @@ const item: Required<DeferredItem> = {
 const thread: Required<Thread> = {
 	id: 'a-request',
 	home: '/home',
+	readOnly: 'not in the file',
 	summary: 'A request.',
 	from: { agent: 'work', session },
 	to: 'infra',

@@ -87,11 +87,13 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const name = agent.agent.name;
 	if (agent.role === 'orchestrator') return { context: orchestratorSessionLine(name) };
 	const scan = scanThreads(place.reads);
-	if (agent.role === 'request') return requestSessionStart(name, scan.threads, context);
+	// The other home can have an Agent of the same name; its threads are not this one's.
+	const own = scan.threads.filter((thread) => thread.home === agent.agent.home);
+	if (agent.role === 'request') return requestSessionStart(name, own, context);
 	const lead = [...(agent.role === 'main' ? [mainSessionLine(name)] : []), ...(delegatesWork(context, hostOf) ? [DELEGATE_LINE] : [])];
 	// Without a host that starts request sessions (Herdr), this list is the delivery.
 	const hosted = !!hostOf(context.env);
-	const groups = waitingFor(scan.threads, name);
+	const groups = waitingFor(own, name);
 	const parts: [string, Thread[]][] = [
 		[hosted ? 'not taken yet (kalfa request nudge sends again to its request session)' : 'to take at once (kalfa request take <id>)', groups.take],
 		[`taken, in work or waiting for a reply`, groups.work],

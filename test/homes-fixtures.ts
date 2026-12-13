@@ -1,0 +1,191 @@
+// A machine with a sync list: two projects on it and two that are not, each
+// with an Agent, both homes filled through kalfa's own commands, and booster as
+// a program on PATH. Every text and name of the Local side holds LOCAL, every
+// one of the Shared side SHARED, so a test can tell whose text it reads. The
+// origins have the URLs of a forge, which give the projects their keys, but a
+// stand-in for ssh serves them from bare repositories here: no test leaves the
+// machine.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { adapters } from '../src/adapters/index.ts';
+import type { Command } from '../src/cli/command.ts';
+import { installCommand } from '../src/cli/commands/install.ts';
+import { main } from '../src/cli/main.ts';
+import { registryPath } from '../src/core/agents.ts';
+import { commitHome } from '../src/core/memory/home.ts';
+import { twoHomes } from '../src/core/memory/homes.ts';
+import { moduleDirs } from '../src/core/module-dirs.ts';
+import { machineSteps } from '../src/modules/index.ts';
+import { captureIo, tempDir } from './helpers.ts';
+
+export const LOCAL = 'quokka';
+export const SHARED = 'heron';
+/** A word in every text of both sides, to search for. */
+export const COMMON = 'migration';
+
+const BOOSTER = `#!/bin/sh
+case "$1 $2" in
+  "project list") cat "$KALFA_TEST_WORLD/projects.json" ;;
+  "list -json") cat "$KALFA_TEST_WORLD/sessions.json" ;;
+  "new "*) echo started ;;
+esac
+`;
+
+const SSH = `#!/bin/sh
+for command; do :; done
+cd "$KALFA_TEST_WORLD/remotes" && eval "$command"
+`;
+
+export const git = (dir: string, ...args: string[]): string =>
+	execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+
+export interface Run {
+	code: number;
+	out: string;
+	err: string;
+	/** Everything it printed. */
+	all: string;
+}
+
+/** The session of the Agent that owns a repository, as booster starts it. */
+export const as = (agent: string, role: string, session = `${agent}-${role}`): NodeJS.ProcessEnv => ({ KALFA_AGENT: agent, KALFA_AGENT_ROLE: role, BOOSTER_SESSION_ID: session, BOOSTER_SOCKET: '/run/booster.sock' });
+
+/** The repositories by the names the tests give them. */
+const REPOS = { shared: SHARED, shared2: `${SHARED}-two`, local: LOCAL, local2: `${LOCAL}-two` };
+
+const repoDir = (root: string, name: string) => join(root, 'repos', name);
+
+/** A repository of the world at `root`, and its bare origin. */
+function makeRepo(root: string, name: string): void {
+	const dir = repoDir(root, name);
+	const bare = join(root, 'remotes', 'o', `${name}.git`);
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'kalfa.yaml'), 'schema: 1\nmodules: []\n');
+	writeFileSync(join(dir, '.gitignore'), '.kalfa/\n.claude/\n');
+	git(dir, 'init', '-q');
+	git(dir, 'checkout', '-q', '-B', 'main');
+	git(dir, 'add', 'kalfa.yaml', '.gitignore');
+	git(dir, 'commit', '-q', '-m', 'first');
+	git(root, 'clone', '-q', '--bare', dir, bare);
+	git(dir, 'remote', 'add', 'origin', `git@github.com:o/${name}.git`);
+	git(dir, 'fetch', '-q', bare, 'main:refs/remotes/origin/main');
+}
+
+/** The program `name` with the text `script`, in the world's own bin folder. */
+function program(root: string, name: string, script: string): void {
+	const path = join(root, 'bin', name);
+	mkdirSync(join(root, 'bin'), { recursive: true });
+	writeFileSync(path, script);
+	chmodSync(path, 0o755);
+}
+
+/** The machine without its content. `list` is the sync list, '' for a machine with one home. */
+export function machine(list = `[github.com/o/${SHARED}*]`) {
+	const root = tempDir();
+	program(root, 'booster', BOOSTER);
+	program(root, 'stand-in-ssh', SSH);
+	for (const name of Object.values(REPOS)) makeRepo(root, name);
+	mkdirSync(join(root, 'outside'));
+	const settings = join(root, 'home', '.config', 'kalfa');
+	mkdirSync(settings, { recursive: true });
+	writeFileSync(join(settings, 'config.yaml'), `# the Operator's own line\nschema: 1\nmodules: [memory, plans, requests]\nmachine: box\n${list ? `sync-list: ${list}\n` : ''}`);
+	writeFileSync(join(root, 'sessions.json'), '[]');
+	return open(root);
+}
+
+const PATH = process.env.PATH;
+
+/** `kalfa install` needs a built kalfa, and the tests run before the build. */
+function installOf(root: string): Command {
+	const built = join(root, 'built');
+	for (const file of ['kalfa-hook', join('adapters', 'claude', 'status-tap')]) {
+		mkdirSync(dirname(join(built, 'dist', file)), { recursive: true });
+		writeFileSync(join(built, 'dist', file), '');
+	}
+	writeFileSync(join(built, 'package.json'), '{}\n');
+	return installCommand(adapters, moduleDirs, () => built, machineSteps);
+}
+
+/** The machine whose files are at `root`, as the one this process works on. */
+function open(root: string) {
+	const [shared, shared2, local, local2] = Object.values(REPOS).map((name) => repoDir(root, name)) as [string, string, string, string];
+	const repos = { shared, shared2, local, local2 };
+	const projects = Object.entries(repos).map(([name, dir]) => ({ name: name.startsWith('local') ? `${LOCAL}-${name}` : name, dir }));
+	writeFileSync(join(root, 'projects.json'), JSON.stringify({ projects }));
+	// kalfa starts booster and git with the environment of its own process.
+	Object.assign(process.env, { PATH: `${join(root, 'bin')}:${PATH}`, KALFA_TEST_WORLD: root, GIT_SSH_COMMAND: 'stand-in-ssh', GIT_SSH_VARIANT: 'simple' });
+	const home = join(root, 'home');
+	const outside = join(root, 'outside');
+	const env: NodeJS.ProcessEnv = { HOME: home, PATH: process.env.PATH };
+	const install = installOf(root);
+
+	const kalfa = async (cwd: string, args: string[], { stdin = '', session = {} }: { stdin?: string; session?: NodeJS.ProcessEnv } = {}): Promise<Run> => {
+		const io = captureIo(cwd, { ...env, ...session }, stdin);
+		const code = args[0] === 'install' ? await install.run(args.slice(1), io) : await main(args, io);
+		const [out, err] = [io.stdout.join('\n'), io.stderr.join('\n')];
+		return { code, out, err, all: `${out}\n${err}` };
+	};
+	/** The same, for a command that must succeed. */
+	const ok = async (...args: Parameters<typeof kalfa>): Promise<Run> => {
+		const run = await kalfa(...args);
+		assert.equal(run.code, 0, `kalfa ${args[1].join(' ')}: ${run.all}`);
+		return run;
+	};
+	return { root, home, env, ...repos, outside, kalfa, ok };
+}
+
+export type Machine = ReturnType<typeof machine>;
+
+/** A registry in which each Agent owns the repository of its name, as `<agent>: <repository>`. */
+export const registry = (agents: Record<string, string>): string =>
+	`schema: 1\nagents:\n${Object.entries(agents)
+		.map(([name, store]) => `  ${name}:\n    store: github.com/o/${store}\n`)
+		.join('')}`;
+
+/** Fills one side from its first project: records, a rule and a deferred item in its Personal and its Project layer, a request to the other Agent of that side, and an open Task. */
+async function fill({ ok }: Machine, word: string, repo: string): Promise<void> {
+	const session = as(word, 'main');
+	const text = (what: string) => `The ${word} ${COMMON} ${what}`;
+	for (const layer of ['personal', 'project']) {
+		await ok(repo, ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', `${word}-${layer}-fact`, '--summary', text(`${layer} fact`)], { stdin: text(`${layer} body`), session });
+		await ok(repo, ['memory', 'add', '--type', 'hub', '--layer', layer, '--id', `${word}-${layer}-hub`, '--summary', text(`${layer} hub`)], { stdin: `[[${word}-${layer}-fact]]`, session });
+		await ok(repo, ['rule', 'add', '--layer', layer, '--id', `${word}-${layer}-rule`, '--summary', text(`${layer} rule`)], { session });
+		await ok(repo, ['defer', 'add', '--layer', layer, '--id', `${word}-${layer}-item`, '--summary', text(`${layer} item`)], { session });
+	}
+	await ok(repo, ['request', 'new', '--to', `${word}-two`, '--summary', text('request')], { stdin: text('question'), session });
+	await ok(repo, ['task', 'start', text('goal'), '--done-when', text('finish line'), '--task', `${word}-task`], { session });
+}
+
+/** The id of the request that `filled` sends on each side. */
+export const threadOf = (word: string): string => `the-${word}-${COMMON}-request`;
+
+let template: Promise<string> | undefined;
+
+/** The machine with both sides filled: a copy of one that is made once, since each test changes its own. */
+export async function filled(): Promise<Machine & { sharedHome: string; localHome: string }> {
+	const from = await (template ??= fillTemplate());
+	const root = tempDir();
+	cpSync(from, root, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+	const world = open(root);
+	const homes = twoHomes(world.env)!;
+	return { ...world, sharedHome: homes.shared, localHome: homes.local };
+}
+
+async function fillTemplate(): Promise<string> {
+	const world = machine();
+	const homes = twoHomes(world.env)!;
+	for (const [home, word] of [
+		[homes.shared, SHARED],
+		[homes.local, LOCAL],
+	] as const) {
+		commitHome(home, { write: [{ path: registryPath(home), text: registry({ [word]: word, [`${word}-two`]: `${word}-two` }) }] }, 'the Agents');
+	}
+	await fill(world, SHARED, world.shared);
+	await fill(world, LOCAL, world.local);
+	return world.root;
+}
+
+/** The commit a home is at and what is not committed in it, to compare before and after. */
+export const stateOf = (home: string): string => `${git(home, 'rev-parse', 'HEAD')}\n${git(home, 'status', '--porcelain', '--untracked-files=all')}`;

@@ -87,18 +87,25 @@ export interface Thread extends Omit<ThreadFile, 'schema'> {
 	id: string;
 	/** The Memory home that holds it, the one of both its Agents; not in the file. */
 	home: string;
+	/** Why the session that read it does not write to it: it is in a home the session only reads. Not in the file. */
+	readOnly?: string;
 }
 
 export const requestsDir = (home: string): string => join(home, 'requests');
 export const threadPath = (home: string, id: string): string => join(requestsDir(home), `${id}.yaml`);
 
-function readThreadFile(home: string, id: string): Thread {
+/** Reads a thread for a session that reads `homes`, of which the last is the one it writes to (Place). */
+function readThreadFile(homes: readonly string[], home: string, id: string): Thread {
 	const path = threadPath(home, id);
 	const { schema: _, ...file } = parseVersioned(readFileSync(path, 'utf8'), path, threadFormat);
-	return { id, home, ...file };
+	const readOnly =
+		home === homes.at(-1)
+			? undefined
+			: `'${id}' is a thread of the Shared home, and nothing is written there from a Local project or from outside every repository (ADR 0004): run this in the repository of Agent ${file.from.agent} or Agent ${file.to}`;
+	return { id, home, ...(readOnly ? { readOnly } : {}), ...file };
 }
 
-export function renderThread({ id: _id, home: _home, ...thread }: Thread): string {
+export function renderThread({ id: _id, home: _home, readOnly: _readOnly, ...thread }: Thread): string {
 	const file: ThreadFile = { schema: 1, ...thread };
 	const checked = fileSchema.safeParse(file);
 	if (!checked.success) throw new KalfaError(`the request thread is not valid:\n${z.prettifyError(checked.error)}`);
@@ -119,7 +126,7 @@ export function scanThreads(homes: readonly string[]): ThreadScan {
 		if (!existsSync(dir)) continue;
 		for (const name of readdirSync(dir).filter((n) => n.endsWith('.yaml'))) {
 			try {
-				scan.threads.push(readThreadFile(home, basename(name, '.yaml')));
+				scan.threads.push(readThreadFile(homes, home, basename(name, '.yaml')));
 			} catch (error) {
 				scan.problems.push((error as Error).message);
 			}
@@ -134,11 +141,17 @@ export function readThread(homes: readonly string[], id: string): Thread {
 	if (!recordId.safeParse(id).success) throw new KalfaError(`'${id}' is not a thread id`);
 	const home = homes.findLast((home) => existsSync(threadPath(home, id)));
 	if (!home) throw new KalfaError(`no request thread '${id}' (kalfa request list --all)`);
-	return readThreadFile(home, id);
+	return readThreadFile(homes, home, id);
 }
 
-/** Writes the thread and commits it in its Memory home with `message`. Whoever changes a thread holds the home's lock from its read on (withHomeLock). */
+/** Refuses a thread of a home that the session only reads, before a step that cannot be taken back. */
+export function checkWritable(thread: Thread): void {
+	if (thread.readOnly) throw new KalfaError(thread.readOnly);
+}
+
+/** Writes the thread and commits it in its Memory home with `message`; refused in a home the session only reads. Whoever changes a thread holds the home's lock from its read on (withHomeLock). */
 export function writeThread(thread: Thread, message: string): void {
+	checkWritable(thread);
 	commitHome(thread.home, { write: [{ path: threadPath(thread.home, thread.id), text: renderThread(thread) }] }, message);
 }
 

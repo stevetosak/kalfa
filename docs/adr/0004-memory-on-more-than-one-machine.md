@@ -38,6 +38,17 @@ machine. A project that no pattern matches is a Local project, and its session
 start says that its memory stays on this machine and how to share it. Without a
 sync list there is one home, as today.
 
+The home from before the list is the Local one, with its place and its history,
+and the Shared home is a new one beside it. `kalfa sync add` shares the project
+it runs in: it shows what moves, and with `--yes` it puts the project key on the
+list and then moves the layer, the project's Agent and the threads between
+Agents whose projects are then all shared, in one commit on each side. A move
+that stops half-way, or a list that was edited by hand, leaves a project on the
+list with its memory still in the Local home. A session there does not fall back
+to it; its start and `kalfa doctor` say so, and the same command finishes the
+move. A text that the Shared home already has in another form stops it, since
+nothing joins two texts.
+
 Sharing every project by default, with an exclude list, was rejected: the list
 would have to name projects that do not exist yet, and a project shared by
 mistake stays in the history of the remote, while one kept local by mistake is
@@ -51,25 +62,33 @@ line was added to the list is enough to publish it.
 **The boundary holds in both directions.** In a Local project, a write to the
 Personal layer, whether a record, a rule or a deferred item, goes to the Local
 home's own Personal layer, which a session there reads beside the shared one. A
-session in a Shared project does not read the Local home at all, because what it
-reads can end up in a record of the Shared home. The local personal rules are for
-that reason not written to the user's Instruction files, which load in every
-project; they come with the Instruction files or the session report of the Local
-projects. A session outside any repository has no project key, so no pattern
-matches it and it counts as a Local project. When its session host names an
-Agent, it still reads that Agent's layer, but `--layer agent` writes nothing
-there if the layer is in the Shared home. Moving a record from the Local home to
-the shared one is an explicit command that shows the text first. Letting the
-agent judge which finding is confidential was rejected, because one wrong answer
+change of what the Shared home holds (a confirm, a supersede, a close, a changed
+rule) is refused there with the way out. A session in a Shared project does not
+read the Local home at all, because what it reads can end up in a record of the
+Shared home. The local personal rules are for that reason not written to the
+user's Instruction files, which load in every project; they come with the
+session report of the Local projects. The files that `kalfa build` writes into a
+repository could not hold them either: they would stay there when the project is
+shared later, and a harness loads them before any hook of kalfa runs. A session
+outside any repository has no project key, so no pattern matches it and it
+counts as a Local project. When its session host names an Agent, it still reads
+that Agent's layer, but `--layer agent` writes nothing there if the layer is in
+the Shared home. The session host itself asks from such a place, so it sees the
+Agents and the threads of both homes; the one write it has in a Shared thread
+from there is the mark of a nudge. Moving a record from the Local home to the
+shared one is an explicit command that shows the text first. Letting the agent
+judge which finding is confidential was rejected, because one wrong answer
 cannot be taken back.
 
 The Agent registry and the request threads follow the same line. Each home has a
 registry of the Agents whose repositories it holds, so the name of a Local
-project is not in the shared one. A request thread lies in the home that holds
-the layers of both its Agents, and kalfa refuses a request between the Agent of a
-Shared project and that of a Local one: both sides read the whole thread, so text
-would cross the boundary whichever home held it. The Operator carries such a
-request by hand, as all of them were carried before ADR 0005.
+project is not in the shared one. Two Agents with one name, or an entry in the
+wrong registry, are told in the Local projects only. A request thread lies in
+the home that holds the layers of both its Agents, and kalfa refuses a request
+between the Agent of a Shared project and that of a Local one: both sides read
+the whole thread, so text would cross the boundary whichever home held it. The
+Operator carries such a request by hand, as all of them were carried before ADR
+0005.
 
 **The Shared home starts without the old history.** Its first commit is an
 import of the listed layers, their Agents and the threads between them as they

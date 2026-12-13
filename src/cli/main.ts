@@ -3,7 +3,7 @@ import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
 import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
-import { machineSteps, moduleCommands, modules, withFolderModules } from '../modules/index.ts';
+import { machineSteps, moduleCommands, modules, threadsToShare, withFolderModules } from '../modules/index.ts';
 import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
@@ -15,13 +15,15 @@ import { hookCommand } from './commands/hook.ts';
 import { planCommand } from './commands/plan.ts';
 import { recapCommand } from './commands/recap.ts';
 import { ruleCommand } from './commands/rule.ts';
+import { syncCommand } from './commands/sync.ts';
 import { sectionCommand, taskCommand } from './commands/task.ts';
 import type { Io } from './io.ts';
 import { version } from './version.ts';
 
 const registry = withFolderModules(modules, moduleDirsOrOwn(process.env));
 
-const commands: Record<string, Command> = {
+/** Every command of kalfa, by name. */
+export const commands: Readonly<Record<string, Command>> = {
 	init: initCommand(adapters, moduleDirs),
 	build: buildCommand(adapters, moduleDirs),
 	module: moduleCommand(moduleDirs),
@@ -37,6 +39,7 @@ const commands: Record<string, Command> = {
 	recap: recapCommand,
 	agent: agentCommand,
 	rule: ruleCommand(adapters, moduleDirs),
+	sync: syncCommand(threadsToShare),
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
 };
 

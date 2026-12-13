@@ -2,12 +2,13 @@
 // Project layer of the repository it runs in, which in an Agent's repository is
 // the Agent's layer. Only a session in a folder that no Agent owns can have an
 // Agent from elsewhere, the one its session host names, and it sees the layer of
-// that Agent's repository as well. Which home each is in comes from the place of
-// the session (homes.ts).
+// that Agent's repository as well. Which home each is in, and whether the session
+// may write to it, comes from the place of the session (homes.ts): a Local
+// project has a Personal layer of its own beside the shared one.
 import { sessionAgent, type SessionAgentResult } from '../agents.ts';
 import type { Project } from '../project.ts';
-import { type Layer, personalLayer, projectKey, projectLayerOfKey } from './home.ts';
-import { type Place, placeOf } from './homes.ts';
+import { type Layer, projectKey, projectLayerOfKey } from './home.ts';
+import { hostedLayerOf, personalLayers, type Place, placeOf } from './homes.ts';
 
 export interface SessionContext extends SessionAgentResult {
 	/** The home it writes to and the ones it reads. */
@@ -28,9 +29,9 @@ export function sessionContext(env: NodeJS.ProcessEnv, project: Project | undefi
 	const place = placeOf(env, key);
 	const found = sessionAgent(place.reads, env, key);
 	const hosted = found.agent?.by === 'host' ? found.agent.agent : undefined;
-	const hostedLayer = hosted?.store ? { ...projectLayerOfKey(place.home, hosted.store), agent: hosted.name } : undefined;
+	const hostedLayer = hosted?.store ? hostedLayerOf(env, place, hosted.name, hosted.store) : undefined;
 	const projectLayer = key ? projectLayerOfKey(place.home, key) : undefined;
-	const layers = [...place.reads.map(personalLayer), hostedLayer, projectLayer].filter((layer) => layer !== undefined);
+	const layers = [...personalLayers(place), hostedLayer, projectLayer].filter((layer) => layer !== undefined);
 	return { ...found, place, layers, key, projectLayer, hostedLayer };
 }
 

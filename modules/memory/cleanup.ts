@@ -57,11 +57,11 @@ export interface Upkeep {
 	open: { id: string; summary: string }[];
 }
 
-/** The upkeep of every layer a session here sees that is over its budget (ADR 0002, amendment 2026-11-08). */
+/** The upkeep of every layer over its budget (ADR 0002, amendment 2026-11-08) that a session here writes to. */
 export function upkeepHere(project: Project | undefined, coreSettings: Settings, env: NodeJS.ProcessEnv): Upkeep[] {
 	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	const duplicates = duplicateFindings({ scans });
-	return scans.flatMap(({ layer, scan }) => {
+	return scans.filter(({ layer }) => !layer.readOnly).flatMap(({ layer, scan }) => {
 		const problem = budgetProblem(layer, scan.records, memoryBudgets(coreSettings));
 		if (!problem) return [];
 		const open = scan.records.filter((r) => r.header.status === 'active' && r.header.type === 'open').map((r) => ({ id: r.id, summary: r.header.summary }));
