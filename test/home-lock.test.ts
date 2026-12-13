@@ -13,7 +13,7 @@ import { homeLockPath, LOCK_WAIT_MS, withHomeLock } from '../src/core/memory/hom
 import { readPack } from '../src/core/rules/pack.ts';
 import { sleepSync } from '../src/core/sleep.ts';
 import { tempDir } from './helpers.ts';
-import { SHARED_RULE, SHARED_THREAD } from './home-writer.ts';
+import { NOTES, SHARED_RULE, SHARED_THREAD } from './home-writer.ts';
 
 const WRITER = fileURLToPath(new URL('home-writer.ts', import.meta.url));
 const PROCESSES = 6;
@@ -165,4 +165,27 @@ test("a write waits for another git in the home, removes the index lock a killed
 	commit('after-a-killed-git.md');
 	assert.deepEqual(subjects(on.home), ['after-a-killed-git.md', 'waited.md', 'first']);
 	assertClean(on.home);
+});
+
+test('booster, which changes its notes without the lock, stops no write, and no half or unfinished note gets into a commit', async () => {
+	const on = machine();
+	const ended = once(writer('booster', on, 'b', 1_000_000), 'close');
+	try {
+		await inParallel('commit', on);
+	} finally {
+		writeFileSync(`${on.start}.stop`, '');
+	}
+	assert.equal((await ended)[0], 0);
+	commitHome(on.home, {}, 'after it');
+	assertClean(on.home);
+	assert.deepEqual(subjects(on.home).filter((s) => s.startsWith('write ')).sort(), WRITTEN.map((id) => `write ${id}`).sort());
+	const notes = git(on.home, 'log', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', NOTES)
+		.split('\n')
+		.filter(Boolean)
+		.map((line) => ({ blob: line.split(' ')[3]!, path: line.split('\t')[1]! }));
+	assert.ok(notes.length > 0);
+	for (const { blob, path } of notes) {
+		assert.match(path, /\/notes\/\d\.json$/);
+		if (!/^0+$/.test(blob)) JSON.parse(git(on.home, 'cat-file', 'blob', blob));
+	}
 });

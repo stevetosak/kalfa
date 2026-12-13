@@ -13,6 +13,7 @@
 // - 1: the first shape.
 import { statSync } from 'node:fs';
 import type { Agent } from '../core/agents.ts';
+import type { NotesPlace } from '../core/memory/notes.ts';
 import type { ModuleEntry } from '../core/module-catalog.ts';
 import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
@@ -170,6 +171,24 @@ export interface AgentJson {
 }
 
 export const agentJson = ({ name, store, systems }: Agent): AgentJson => ({ name, store, systems });
+
+/**
+ * `kalfa notes --json`: `{ schema, places: NotesPlaceJson[], problems: string[] }`,
+ * a place per folder in the order they were given, or with `--all` every place
+ * that holds notes.
+ */
+export interface NotesPlaceJson {
+	/** The absolute path of the folder that was asked for; absent with `--all`. */
+	folder?: string;
+	/** The project key; absent for the place of what belongs to no repository, a folder that is gone included. */
+	key?: string;
+	/** The absolute path of the folder for the notes, one JSON file each; it may not be there yet. */
+	dir: string;
+	/** Whether what is written there goes to the Operator's other machines. */
+	shared: boolean;
+}
+
+export const notesPlaceJson = ({ folder, key, dir, shared }: NotesPlace & { folder?: string }): NotesPlaceJson => ({ folder, key, dir, shared });
 
 /** A session in its host, as a request thread or a Task Record names it. */
 export interface HostSessionJson {

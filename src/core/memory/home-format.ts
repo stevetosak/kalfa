@@ -15,7 +15,8 @@ import { KalfaError } from '../errors.ts';
  * The format this kalfa writes. Raise it with every change of a file format of
  * the home: records, Rule packs, Task Records, the Agent registry, request
  * threads, deferred items. test/home-format.test.ts fails on a change without
- * it; a new kind of file in the home joins that test.
+ * it; a new kind of file in the home joins that test. booster's notes are none
+ * of them: kalfa never reads one, and their form is booster's to change.
  */
 export const HOME_FORMAT = 1;
 

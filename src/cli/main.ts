@@ -12,6 +12,7 @@ import { installCommand, uninstallCommand } from './commands/install.ts';
 import { linkCommand, unlinkCommand } from './commands/link.ts';
 import { moduleCommand } from './commands/module.ts';
 import { hookCommand } from './commands/hook.ts';
+import { notesCommand } from './commands/notes.ts';
 import { planCommand } from './commands/plan.ts';
 import { recapCommand } from './commands/recap.ts';
 import { ruleCommand } from './commands/rule.ts';
@@ -40,6 +41,7 @@ export const commands: Readonly<Record<string, Command>> = {
 	agent: agentCommand,
 	rule: ruleCommand(adapters, moduleDirs),
 	sync: syncCommand(threadsToShare),
+	notes: notesCommand,
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
 };
 

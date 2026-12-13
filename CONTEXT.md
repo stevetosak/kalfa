@@ -206,7 +206,7 @@ The Operator's private layer that applies in every project: what the agent knows
 _Avoid_: global memory, user memory
 
 **Project layer**:
-The private layer of one repository: its decisions, environment facts and rules. It is kept outside the repository, in the Memory home, and every work tree and clone of the repository shares it.
+The private layer of one repository: its decisions, environment facts and rules. It is kept outside the repository, in the Memory home, and every work tree and clone of the repository shares it. booster keeps the notes of the project in it (`kalfa notes`), which kalfa carries and does not read.
 _Avoid_: local memory, repo notes
 
 **Memory home**:
@@ -214,11 +214,11 @@ The one private place, with its own history, that holds the Personal layer and e
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it. That it syncs through a private remote, and holds the open Task Records, is not built yet.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). That it syncs through a private remote, and holds the open Task Records, is not built yet.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:
-The Memory home whose content never leaves its machine (ADR 0004): every layer that is not in the Shared home, with a Personal layer, an Agent registry and the Requests between its Agents. A session in a Shared project reads nothing of it.
+The Memory home whose content never leaves its machine (ADR 0004): every layer that is not in the Shared home, with a Personal layer, an Agent registry and the Requests between its Agents, and the notes of booster that belong to no repository. A session in a Shared project reads nothing of it.
 _Avoid_: private home, offline memory
 
 **Shared project**:
