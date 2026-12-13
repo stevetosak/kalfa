@@ -35,8 +35,8 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 	memory: () => memoryCommand(),
 	meter: (adapters) => meterCommand(adapters),
 	defer: () => deferCommand(),
-	request: () => requestCommand(),
-	worker: () => workerCommand(),
+	request: (adapters) => requestCommand(adapters),
+	worker: (adapters) => workerCommand(adapters),
 	orchestrator: () => orchestratorCommand(),
 };
 

@@ -6,7 +6,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { orchestratorCommand, requestCommand, workerCommand } from '../modules/requests/command.ts';
 import { taskCloseHandler } from '../modules/requests/handlers.ts';
-import type { AgentHost, HostAgentSession } from '../src/core/agent-host.ts';
+import { adapters } from '../src/adapters/index.ts';
+import type { Command } from '../src/cli/command.ts';
+import type { AgentHost, HostAgentSession, HostOf } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { KalfaError } from '../src/core/errors.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
@@ -68,7 +70,7 @@ export const inSession = (base: NodeJS.ProcessEnv, id: string): NodeJS.ProcessEn
 export async function request(cwd: string, env: NodeJS.ProcessEnv, args: string[], stdin = '', host?: AgentHost) {
 	const io = captureIo(cwd, env, stdin);
 	try {
-		const code = await requestCommand(() => host).run(args, io);
+		const code = await requestCommand(adapters, () => host).run(args, io);
 		return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
 	} catch (error) {
 		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: error.message };
@@ -81,7 +83,7 @@ export function handlerContext(cwd: string, env: NodeJS.ProcessEnv): HandlerCont
 }
 
 /** A command that starts a session, run in `cwd`. */
-const starts = (command: typeof workerCommand) => async (cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) => {
+const starts = (command: (hostOf: HostOf) => Command) => async (cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) => {
 	const io = captureIo(cwd, env, '');
 	try {
 		const code = await command(() => host).run(args, io);
@@ -93,7 +95,7 @@ const starts = (command: typeof workerCommand) => async (cwd: string, env: NodeJ
 };
 
 /** `kalfa worker` and `kalfa orchestrator`, run in `cwd`. */
-export const worker = starts(workerCommand);
+export const worker = starts((hostOf) => workerCommand(adapters, hostOf));
 export const orchestrator = starts(orchestratorCommand);
 
 export const ownArgs = (branch = 'feat/own') => ['--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];

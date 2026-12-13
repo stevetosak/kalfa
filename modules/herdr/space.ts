@@ -14,13 +14,14 @@ import { z } from 'zod';
 import type { Adapter, SessionLaunch } from '../../src/adapters/adapter.ts';
 import { UsageError } from '../../src/cli/command.ts';
 import { startTask } from '../../src/cli/commands/task.ts';
+import { taskWorktree } from '../../src/cli/task-worktree.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { Project } from '../../src/core/project.ts';
 import { loadProject, repoRootOf } from '../../src/core/project.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import { readRecord, taskIdOf } from '../../src/core/task-record.ts';
-import { type GitRun, prepareWorktree } from '../../src/core/worktree.ts';
+import type { GitRun } from '../../src/core/worktree.ts';
 import { errorText, findWorkspace, focus, type HerdrExec, liveNames, newTab, type Opened, startAgent, workspaceLabel } from './launcher.ts';
 import { successorPrompt } from './successor.ts';
 
@@ -180,6 +181,7 @@ export interface SpaceContext {
 	harness: string | undefined;
 	exec: HerdrExec;
 	git: GitRun;
+	env: NodeJS.ProcessEnv;
 }
 
 /** The name a `--model <tab>=<model>` choice uses for an agent tab: its label, else its Adapter. */
@@ -238,7 +240,7 @@ export function openSpace(request: SpaceRequest, ctx: SpaceContext): string[] {
 	if (existing?.header.status === 'closed') throw new KalfaError(`Task '${id}' is closed`);
 	if (!existing && !(task.goal && task.doneWhen)) throw new UsageError(`Task '${id}' is new: give its goal and --done-when "<finish line>"`);
 	const lines: string[] = [];
-	const worktree = prepareWorktree(main, task.branch, ctx.git, task.base);
+	const worktree = taskWorktree(main, task.branch, ctx, task.base);
 	lines.push(worktree.note);
 	if (existing) {
 		if (task.goal || task.doneWhen || task.plan) lines.push(`Task ${id} exists: its goal and Done when stay as the record has them.`);
