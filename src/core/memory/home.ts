@@ -314,10 +314,10 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
 }
 
-/** Which of `files` the home holds, or held at some time, at `path` (inside it) with the same bytes as the file `from`. */
+/** Which of `files` the home holds, or held at some time, at `path` (inside it) with the same bytes as the file `from`. What was only fetched into it does not count. */
 export function heldBefore(home: string, files: readonly { path: string; from: string }[]): Set<string> {
-	if (!files.length || !existsSync(join(home, '.git'))) return new Set();
-	const log = git(home, ['log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '-m', '-z']);
+	if (!files.length || !existsSync(join(home, '.git')) || !git(home, ['for-each-ref', '--count=1', 'refs/heads'])) return new Set();
+	const log = git(home, ['log', 'HEAD', '--format=', '--raw', '--no-abbrev', '--no-renames', '-m', '-z']);
 	const held = new Set([...log.matchAll(/:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\0([^\0]+)\0/g)].map(([, blob, path]) => `${blob} ${path}`));
 	const blobs = git(home, ['hash-object', '--no-filters', '--stdin-paths'], files.map(({ from }) => `${from}\n`).join('')).split('\n');
 	return new Set(files.flatMap(({ path }, i) => (held.has(`${blobs[i]} ${path}`) ? [path] : [])));

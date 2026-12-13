@@ -7,7 +7,7 @@ import { prepareWorktree } from '../../src/core/worktree.ts';
 import { captureIo } from '../../test/helpers.ts';
 import { cloned, fakeHerdr, git, machine } from '../../test/space-fixtures.ts';
 import { spaceCommand } from './command.ts';
-import type { Choice, Prompter } from './prompter.ts';
+import type { Choice, Prompter } from '../../src/cli/prompter.ts';
 import { spaceOpenCommand } from './space-form.ts';
 
 /** Take the question's default: the select default, the first search match, the input default. */

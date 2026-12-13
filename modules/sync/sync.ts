@@ -3,30 +3,27 @@
 // checked, the live files move to the result under the home's lock, and what the
 // remote has not yet is pushed. It is one function that gives back what happened
 // as data; the commands and the events that call it say it in words.
+import { chmodSync, closeSync, existsSync, openSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { machineName } from '../../src/core/machine-name.ts';
 import { commitHandEdits, homeProblems } from '../../src/core/memory/home.ts';
-import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
 import { LOCK_WAIT_MS, tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import type { Git } from './git-run.ts';
-import { ALONE, changesBetween, commitOf, commitsBeyond, contains, homeGit, moveLiveFiles } from './home-git.ts';
-import { type Deadline, gitUntil, type RemoteRun, timeLeft } from './limited-git.ts';
-import { clearMerge, type Fault, faultsIn, finishMerge, mergeCommits } from './merge.ts';
+import { changesBetween, commitOf, commitsBeyond, contains, homeGit, moveLiveFiles } from './home-git.ts';
+import { type Deadline, timeLeft } from './limited-git.ts';
+import { clearMerge, type Fault, faultsIn, finishMerge, mergeCommits, newerAt } from './merge.ts';
 import { askWithoutLogin, type AskWithoutLogin } from './private-remote.ts';
-import { remoteFault, sshCommand } from './remote.ts';
+import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { scanCommits } from './scan-commits.ts';
 import { scanForSecrets, type SecretFinding } from './secret-scan.ts';
 import { type SyncTarget, syncTarget } from './settings.ts';
 import { knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop } from './sync-folder.ts';
 
-/** The branch that every machine shares. It is not a name that a rule protects. */
-export const BRANCH = 'memory';
-/** The remote's branch as it was at the last fetch or push, so git can say what waits. */
-export const REMOTE_REF = `refs/remotes/kalfa/${BRANCH}`;
 /** A merge that a person repaired, and a bundle that was imported: each is merged into the home like what a fetch brings. */
 const REPAIRED_REF = 'refs/kalfa/repaired';
-export const IMPORTED_REF = 'refs/kalfa/imported';
+const IMPORTED_REF = 'refs/kalfa/imported';
 
 export interface SyncOptions {
 	/** How long it may take as a whole; no limit when nobody waits for it. */
@@ -39,6 +36,8 @@ export interface SyncOptions {
 	send?: boolean;
 	/** Look whether a merge that waited for a person is repaired, and finish it. Only a person's own command does. */
 	finish?: boolean;
+	/** Only what is on this machine already: a repaired merge and an imported bundle. It needs no remote. */
+	offline?: boolean;
 	ask?: AskWithoutLogin;
 }
 
@@ -100,11 +99,11 @@ export async function syncHome(env: NodeJS.ProcessEnv, options: SyncOptions = {}
 	let target: SyncTarget | undefined;
 	try {
 		target = syncTarget(env);
-		home = target && twoHomes(env)?.shared;
+		home = target || options.offline ? twoHomes(env)?.shared : undefined;
 	} catch (error) {
 		return { outcome: 'refused', reason: kalfaReason(error), changed: [], sent: 0, waiting: 0 };
 	}
-	if (!home || !target) return { outcome: 'off', changed: [], sent: 0, waiting: 0 };
+	if (!home) return { outcome: 'off', changed: [], sent: 0, waiting: 0 };
 	const run = new SyncRun(env, home, target, options, deadline);
 	const result = await run.underLock();
 	return { ...result, changed: [...run.changed].sort(), sent: run.sent, waiting: countOrNone(home), lastSynced: readState(home).synced };
@@ -134,19 +133,61 @@ export async function syncLock(home: string, waitMs = 0): Promise<{ release(): v
 	}
 }
 
+/** The Shared home with a commit; refused on a machine that has none. */
+function homeHere(env: NodeJS.ProcessEnv): string {
+	const home = twoHomes(env)?.shared;
+	if (!home || !existsSync(join(home, '.git'))) throw new KalfaError('this machine has no Shared home: kalfa sync init starts one, or takes the one of the remote');
+	return home;
+}
+
+/** Runs `work` as the only sync. */
+async function alone<T>(home: string, work: () => T): Promise<T> {
+	const lock = await syncLock(home, OTHER_SYNC_MS);
+	if (!lock) throw new KalfaError('another sync is at work; try again when it is done');
+	try {
+		return work();
+	} finally {
+		lock.release();
+	}
+}
+
+/** Writes the Shared home with its history into a new file, as a git bundle that only this user can read. */
+export async function exportHome(env: NodeJS.ProcessEnv, file: string): Promise<void> {
+	const home = homeHere(env);
+	commitHandEdits(home);
+	// git would replace a file that is there, and make a new one for everyone to read.
+	closeSync(openSync(file, 'wx', 0o600));
+	const { ok, said } = homeGit(home).attempt(['bundle', 'create', '--quiet', file, 'HEAD']);
+	if (ok) return chmodSync(file, 0o600);
+	rmSync(file, { force: true });
+	throw new KalfaError(`git made no bundle: ${said}`);
+}
+
+/** Brings the commits of a bundle in, for the next sync to merge like those of a fetch. */
+export async function importBundle(env: NodeJS.ProcessEnv, file: string): Promise<void> {
+	const home = homeHere(env);
+	await alone(home, () => {
+		if (readStop(home)) throw new KalfaError('a merge waits for a person already; finish it first (kalfa sync)');
+		const git = homeGit(home);
+		const { ok, said } = git.attempt(['fetch', '--quiet', '--no-tags', '--no-auto-gc', file, 'HEAD']);
+		if (!ok) throw new KalfaError(`${file} is no bundle of a Shared home: ${said}`);
+		const commit = commitOf(git, 'FETCH_HEAD')!;
+		if (!git.ok(['merge-base', 'HEAD', commit])) throw new KalfaError(`the Shared home in ${file} has no beginning in common with the one on this machine, so nothing joins the two`);
+		const newer = newerAt(git, commit, 'in the bundle');
+		if (newer) throw new KalfaError(newer);
+		git.run(['update-ref', IMPORTED_REF, commit]);
+	});
+}
+
 /** Takes back a repair that was begun, or a bundle that could not be merged; the next sync merges again from the start. False when there is none. */
 export async function dropRepair(env: NodeJS.ProcessEnv): Promise<boolean> {
 	const home = twoHomes(env)?.shared;
 	if (!home || !readStop(home)) return false;
-	const lock = await syncLock(home, OTHER_SYNC_MS);
-	if (!lock) throw new KalfaError('another sync is at work; try again when it is done');
-	try {
+	return alone(home, () => {
 		clearMerge(home);
 		for (const ref of [REPAIRED_REF, IMPORTED_REF]) homeGit(home).run(['update-ref', '-d', ref]);
 		return true;
-	} finally {
-		lock.release();
-	}
+	});
 }
 
 type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'stop'>;
@@ -156,18 +197,20 @@ class SyncRun {
 	sent = 0;
 	readonly env: NodeJS.ProcessEnv;
 	readonly home: string;
-	readonly target: SyncTarget;
+	readonly target?: SyncTarget;
 	readonly options: SyncOptions;
 	readonly deadline: Deadline;
 	readonly git: Git;
+	readonly remote?: RemoteHome;
 
-	constructor(env: NodeJS.ProcessEnv, home: string, target: SyncTarget, options: SyncOptions, deadline: Deadline) {
+	constructor(env: NodeJS.ProcessEnv, home: string, target: SyncTarget | undefined, options: SyncOptions, deadline: Deadline) {
 		this.env = env;
 		this.home = home;
-		this.target = target;
+		if (!options.offline) this.target = target;
 		this.options = options;
 		this.deadline = deadline;
 		this.git = homeGit(home);
+		if (this.target) this.remote = new RemoteHome(home, this.target, knownHostsPath(home), deadline);
 	}
 
 	async underLock(): Promise<Outcome> {
@@ -184,18 +227,18 @@ class SyncRun {
 				lock.release();
 			}
 			// A turn that ended while this sync had the lock left its commit to it.
-			if (result.outcome !== 'synced' || !send || round === ROUNDS || !waitingCommits(this.home)) return result;
+			if (result.outcome !== 'synced' || !this.remote || !send || round === ROUNDS || !waitingCommits(this.home)) return result;
 		}
 	}
 
 	private async once(): Promise<Outcome> {
 		try {
 			await this.steps();
-			noteState(this.home, { synced: new Date().toISOString() });
+			if (this.remote) noteState(this.home, { synced: new Date().toISOString() });
 			return { outcome: 'synced' };
 		} catch (error) {
 			if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
-			return { outcome: 'failed', reason: kalfaReason(error) };
+			return { outcome: 'failed', reason: error instanceof Late ? `the remote did not answer within ${this.options.limitMs! / 1000} s` : kalfaReason(error) };
 		}
 	}
 
@@ -209,12 +252,13 @@ class SyncRun {
 			this.take(ref);
 			if (commitOf(this.git, ref)) this.git.run(['update-ref', '-d', ref]);
 		}
+		if (!this.remote || !this.target) return;
 		noteState(this.home, { tried: new Date().toISOString() });
 		for (let round = 0; round < ROUNDS; round++) {
-			const first = !(await this.fetch());
+			const first = !(await this.remote.fetch());
 			this.take(REMOTE_REF);
 			if (this.options.send === false) return;
-			if ((await this.push(first)) === 'sent') return;
+			if ((await this.push(this.remote, this.target, first)) === 'sent') return;
 		}
 		throw new Halt('failed', 'the remote moved during each try; the next sync goes on');
 	}
@@ -232,12 +276,8 @@ class SyncRun {
 	/** How long a change of the live files may wait for the home's lock. */
 	private lockWait(): number {
 		const left = timeLeft(this.deadline);
-		if (left <= 0) throw this.late();
+		if (left <= 0) throw new Late();
 		return Math.min(LOCK_WAIT_MS, left);
-	}
-
-	private late(): Halt {
-		return new Halt('failed', `the remote did not answer within ${this.options.limitMs! / 1000} s`);
 	}
 
 	/** Merges the commit at `ref` into the home, again when the home moved meanwhile. */
@@ -263,55 +303,27 @@ class SyncRun {
 
 	/** A home in a newer format is not for this kalfa; it stays where it is. */
 	private refuseNewer(commit: string): void {
-		if (!this.git.ok(['cat-file', '-e', `${commit}:format.yaml`])) return;
-		const problem = newerFormat(parseFormat(this.git.run(['cat-file', 'blob', `${commit}:format.yaml`]), 'format.yaml of the remote'));
-		if (problem) throw new Halt('refused', `the Shared home on the remote: ${problem}`);
+		const problem = newerAt(this.git, commit);
+		if (problem) throw new Halt('refused', problem);
 	}
 
 	private ownFault(faults: readonly Fault[]): Halt {
 		return new Halt('refused', `a file in ${this.home} cannot be read, so it is not sent: ${faultLines(faults)}; put it right there`);
 	}
 
-	/** git at the remote, with the key of the settings alone. */
-	private async remote(args: readonly string[]): Promise<RemoteRun> {
-		const { key } = this.target;
-		const env = { ...ALONE, ...(key && { GIT_SSH_COMMAND: sshCommand(key, knownHostsPath(this.home)), GIT_SSH_VARIANT: 'ssh' }) };
-		const run = await gitUntil(this.home, args, env, this.deadline);
-		if (run.late) throw this.late();
-		return run;
-	}
-
-	/** Reads the remote's branch into REMOTE_REF; false when it has none yet. */
-	private async fetch(): Promise<boolean> {
-		const run = await this.remote(['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-auto-gc', this.target.remote.url, `refs/heads/${BRANCH}`]);
-		if (run.code === 0) {
-			this.git.run(['update-ref', REMOTE_REF, commitOf(this.git, 'FETCH_HEAD')!]);
-			return true;
-		}
-		if (!/couldn't find remote ref/i.test(run.err)) throw new Halt('failed', remoteFault(run.err));
-		this.git.run(['update-ref', '-d', REMOTE_REF]);
-		return false;
-	}
-
 	/** Sends what the remote has not yet; `moved` when it has something new itself. `first`: it has no branch yet. */
-	private async push(first: boolean): Promise<'sent' | 'moved'> {
+	private async push(remote: RemoteHome, target: SyncTarget, first: boolean): Promise<'sent' | 'moved'> {
 		const head = commitOf(this.git, 'HEAD')!;
 		const known = commitOf(this.git, REMOTE_REF);
 		if (known === head) return 'sent';
 		const faults = faultsIn(this.git, changesBetween(this.git, known, head));
 		if (faults.length) throw this.ownFault(faults);
-		await this.provePrivate(first);
+		await this.provePrivate(target, first);
 		if (first) await this.scan(head);
 		const commits = commitsBeyond(this.git, head, known);
-		const run = await this.remote(['push', '--quiet', '--porcelain', '--no-verify', this.target.remote.url, `${head}:refs/heads/${BRANCH}`]);
-		if (run.code === 0) {
-			this.git.run(['update-ref', REMOTE_REF, head]);
-			this.sent += commits;
-			return 'sent';
-		}
-		const said = `${run.out}\n${run.err}`;
-		if (/\[(?:remote )?rejected\].*(?:fetch first|non-fast-forward|cannot lock ref|failed to update ref|reference already exists|stale info)/.test(said)) return 'moved';
-		throw new Halt('failed', remoteFault(said));
+		const pushed = await remote.push(head);
+		if (pushed === 'sent') this.sent += commits;
+		return pushed;
 	}
 
 	/**
@@ -319,8 +331,7 @@ class SyncRun {
 	 * once a day, and again before the push that makes the branch. A host that
 	 * does not answer proves nothing, but takes no earlier proof away.
 	 */
-	private async provePrivate(first: boolean): Promise<void> {
-		const { web, url } = this.target.remote;
+	private async provePrivate({ remote: { web, url } }: SyncTarget, first: boolean): Promise<void> {
 		if (!web) return;
 		const proof = readState(this.home).private;
 		const known = !first && proof?.remote === url;

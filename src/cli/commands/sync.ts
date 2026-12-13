@@ -3,15 +3,19 @@
 // every read and write in one of the two homes, with or without the Module that
 // carries the Shared one. `add` shares the project around it. Without --yes it
 // only shows what moves: what is shared once stays in the history of the remote.
+// The other subcommands are the Module's (modules/sync/command.ts), loaded when
+// one of them runs.
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
 import { isEmptyShare, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { loadProject } from '../../core/project.ts';
 import { settingsPath } from '../../core/settings.ts';
 import { editSettings } from '../../core/settings-edit.ts';
 import { excludedBy } from '../../core/sync-list.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
+import type { Prompter } from '../prompter.ts';
 import { requireProject } from '../project.ts';
 
 /** The files of the request threads that go along with the projects `keys`; the requests Module knows them. */
@@ -72,16 +76,30 @@ function add(threadsToShare: ThreadsToShare) {
 	};
 }
 
-export function syncCommand(threadsToShare: ThreadsToShare): Command {
-	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = { add: add(threadsToShare) };
+/** A command of the sync Module; it runs with the Module off too, since it is what turns it on. */
+type SyncRun = (args: string[], io: Io, deps: { threadsOf: ThreadsToShare; project?: string; prompter?: Prompter }) => Promise<number>;
+
+const WORDS = ['init', 'drop', 'export', 'import'];
+
+export function syncCommand(threadsToShare: ThreadsToShare, loadCommands: () => Promise<Record<string, SyncRun>>): Command {
+	const addHere = add(threadsToShare);
 	return {
-		summary: "Share this project's memory with the Operator's other machines: put it on the sync list and move it to the Shared home",
-		usage: 'kalfa sync add [--yes]   (shows what moves; --yes moves it)',
+		summary: "Share this machine's memory with the Operator's other machines: start, sync at once or finish a repaired merge, and share one more project",
+		usage: [
+			'kalfa sync   (syncs the Shared home now, and finishes a repaired merge)',
+			'kalfa sync init [--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]   (shows how this machine starts; --yes does it)',
+			'kalfa sync add [--yes]   (shows what of this project moves to the Shared home; --yes moves it)',
+			'kalfa sync drop   (takes a repair back; the next sync merges again)',
+			'kalfa sync export <file>   (writes the Shared home into a git bundle)',
+			'kalfa sync import <file>   (merges one)',
+		].join('\n'),
 		async run(args, io) {
-			const [sub, ...rest] = args;
-			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			return run(rest, io);
+			const [sub = '', ...rest] = args;
+			if (sub === 'add') return addHere(rest, io);
+			if (sub && !WORDS.includes(sub)) throw new UsageError(`unknown subcommand '${sub}'`);
+			const project = loadProject(io.cwd);
+			const prompter = process.stdin.isTTY && process.stdout.isTTY ? (await import('../prompter.ts')).inquirerPrompter : undefined;
+			return (await loadCommands())[sub]!(rest, io, { threadsOf: threadsToShare, project: project && projectKey(project.root), prompter });
 		},
 	};
 }

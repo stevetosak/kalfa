@@ -8,6 +8,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { markersIn } from '../../src/core/memory/home-conflict.ts';
+import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
 import { faultOf } from './home-files.ts';
 import { type Change, changesBetween, commitOf, contains, homeGit, readBlobs } from './home-git.ts';
 import type { Git } from './git-run.ts';
@@ -32,6 +33,13 @@ export function faultsIn(git: Git, changes: readonly Change[]): Fault[] {
 }
 
 const isPlain = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
+
+/** Why the home at `commit` is not for this kalfa: it is in a newer format. `where` it came from. */
+export function newerAt(git: Git, commit: string, where = 'on the remote'): string | undefined {
+	if (!git.ok(['cat-file', '-e', `${commit}:format.yaml`])) return undefined;
+	const problem = newerFormat(parseFormat(git.run(['cat-file', 'blob', `${commit}:format.yaml`]), `format.yaml ${where}`));
+	return problem && `the Shared home ${where}: ${problem}`;
+}
 
 export type Merged =
 	/** A commit that has both sides, checked. */

@@ -41,8 +41,11 @@ export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapt
 	orchestrator: () => orchestratorCommand(),
 };
 
-/** What the requests Module moves along when a project is shared (`kalfa sync add`). */
+/** What the requests Module moves along when a project is shared (`kalfa sync add`, `kalfa sync init`). */
 export { threadsToShare };
+
+/** The sync Module's commands, loaded when one of them runs: they need the secret scanner, which no hook does. */
+export const loadSyncCommands = async () => (await import('../../modules/sync/command.ts')).syncCommands;
 
 /** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */
 export const machineSteps: ReadonlyMap<string, MachineStep> = new Map([

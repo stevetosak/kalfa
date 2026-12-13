@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterChoices } from './prompter.ts';
+import { filterChoices } from '../src/cli/prompter.ts';
 
 test('a search keeps the choices that hold every typed word, in their order', () => {
 	const choices = [

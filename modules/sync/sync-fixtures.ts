@@ -9,7 +9,8 @@ import { commitHome, personalLayer, projectLayerOfKey, recordPath } from '../../
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { checkHeader, renderMemoryRecord } from '../../src/core/memory/record.ts';
 import { tempDir } from '../../test/helpers.ts';
-import { BRANCH, REMOTE_REF, syncHome, type SyncOptions, type SyncResult } from './sync.ts';
+import { BRANCH, REMOTE_REF } from './remote-home.ts';
+import { syncHome, type SyncOptions, type SyncResult } from './sync.ts';
 
 export const git = (dir: string, ...args: string[]): string =>
 	execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

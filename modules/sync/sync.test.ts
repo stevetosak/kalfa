@@ -11,7 +11,8 @@ import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { changesBetween, homeGit, moveLiveFiles } from './home-git.ts';
 import { githubToken } from './made-up-secrets.ts';
-import { dropRepair, REMOTE_REF, syncHome, type SyncResult, syncLock, waitingCommits } from './sync.ts';
+import { REMOTE_REF } from './remote-home.ts';
+import { dropRepair, syncHome, type SyncResult, syncLock, waitingCommits } from './sync.ts';
 import { filesOf, git, inProject, type Machine, personal, recordText, twoMachines } from './sync-fixtures.ts';
 import { mergeDir, noteState, readState, readStop } from './sync-folder.ts';
 

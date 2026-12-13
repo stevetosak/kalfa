@@ -12,6 +12,8 @@ export const lockPath = (home: string): string => join(folder(home), 'lock');
 export const knownHostsPath = (home: string): string => join(folder(home), 'known_hosts');
 /** The worktree a merge is made in. It is there after a sync only when that merge waits for a person. */
 export const mergeDir = (home: string): string => join(folder(home), 'merge');
+/** Where `kalfa sync init` makes a home before it is the live one. */
+export const newHomeDir = (home: string): string => join(folder(home), 'new');
 const statePath = (home: string): string => join(folder(home), 'state.json');
 const stopPath = (home: string): string => join(folder(home), 'stop.json');
 

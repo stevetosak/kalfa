@@ -6,7 +6,7 @@
 // doctor` name that, and the same command finishes it. A file that is in both
 // homes with another text stops the move; nothing joins two texts. On a machine
 // that starts to sync the whole Personal layer moves with the listed projects.
-import { existsSync, readdirSync, rmdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { ownersOf, type RegistryMove, readRegistry, registryMove, registryPath } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
@@ -80,11 +80,14 @@ export interface ToShare {
 /** The files a move takes, by their path in either home. */
 const movedFiles = ({ layers, threads }: Pick<Share, 'layers' | 'threads'>): string[] => [...layers.flatMap(({ dir, files }) => files.map((file) => join(dir, file))), ...threads];
 
+/** Those that the Shared home has not yet. */
+export const newFiles = (share: Share): string[] => movedFiles(share).filter((file) => !share.known.has(file));
+
 /** What stops a move before it starts: a home that takes no write, and a file that the Shared home has with another text. */
 function refuseClash(homes: TwoHomes, share: Share): void {
 	const problems = [homes.shared, homes.local].flatMap((home) => homeProblems(home));
 	if (problems.length) throw new KalfaError(`nothing was moved: ${problems.join('; ')}`);
-	const clash = movedFiles(share).filter((file) => !share.known.has(file) && existsSync(join(homes.shared, file)));
+	const clash = newFiles(share).filter((file) => existsSync(join(homes.shared, file)));
 	if (clash.length) throw new KalfaError(`nothing was moved: the Shared home already holds another text of ${clash.join(', ')}; join the two texts by hand in one of the homes first`);
 }
 
@@ -109,8 +112,9 @@ export const isEmptyShare = ({ layers, registry, threads }: Share): boolean => !
 
 /** Brings it into the Shared home as one commit, with nothing of its history. */
 export function copyToShared(homes: TwoHomes, share: Share, message: string): void {
-	const copy = movedFiles(share).filter((file) => !share.known.has(file)).map((file) => ({ path: join(homes.shared, file), from: join(homes.local, file) }));
-	const write = share.registry ? [{ path: registryPath(homes.shared), text: share.registry.shared }] : [];
+	const copy = newFiles(share).map((file) => ({ path: join(homes.shared, file), from: join(homes.local, file) }));
+	const registry = { path: registryPath(homes.shared), text: share.registry?.shared };
+	const write = registry.text && !(existsSync(registry.path) && readFileSync(registry.path, 'utf8') === registry.text) ? [{ ...registry, text: registry.text }] : [];
 	if (copy.length || write.length) commitHome(homes.shared, { copy, write }, message);
 }
 
