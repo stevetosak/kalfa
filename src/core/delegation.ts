@@ -11,9 +11,9 @@
 // Which sessions the Operator talks to is a rule of its own here, the one
 // place that says it, for the session this runs in and for a live session of
 // the host: the meter's idle guard (modules/meter) lets the Operator's prompts
-// pass in them, and the requests Module types only one thing into them, a
-// worker's result once the session is free; no nudge goes there, and the other
-// results wait for the Operator's next prompt (waiting-results.ts).
+// pass in them, and the requests Module types only one thing into them, the
+// result of work that ended, once the session is free (waiting-results.ts); no
+// nudge goes there.
 import { agentHostOf, type HostAgentSession, type HostOf } from './agent-host.ts';
 import { AGENT_ENV, ROLE_ENV, type SessionAgent, sessionAgent } from './agents.ts';
 import { hostSessionOf } from './host-session.ts';

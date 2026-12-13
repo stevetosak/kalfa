@@ -49,7 +49,7 @@ export interface AgentHost {
 	resultWaits(agent: string, session: string | undefined, line: string): void;
 }
 
-/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, the first prompt of a worker or an orchestrator, or a worker's result, with its id where the Operator talks to the session. Another session's work waits on it. */
+/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, the first prompt of a worker or an orchestrator, or the result of work that ended, with its id where the Operator talks to the session. Another session's work waits on it. */
 export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result|orchestrator): /.test(prompt) || !!resultOfPrompt(prompt);
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);

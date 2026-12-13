@@ -1,25 +1,24 @@
 // What ended while the Operator did not look, for a session they talk to (ADR
 // 0005, amended 2026-12-12 and 2026-12-13): the closed Task of a worker or an
 // orchestrator, and the end of a request thread. Each is left for the session
-// (src/core/waiting-results.ts) and comes as background with its next prompt,
-// once. A result is for the session that started the work; when that one does
-// not live, it is for the Agent's main session, the one that lives or the next
-// one that starts. Who that is, is decided when a prompt comes, so a session
-// that ends after the result was left loses none. booster keeps a session's id
-// when its core starts again, and a /clear does not change it.
+// (src/core/waiting-results.ts), then sent to it as a prompt of its own, and
+// comes once. A result is for the session that started the work; when that one
+// does not live, it is for the Agent's main session, the one that lives or the
+// next one that starts. booster keeps a session's id when its core starts
+// again, and a /clear does not change it.
 //
-// A worker's result does not wait for the Operator: once it is left, it is also
-// sent to the live session as a prompt of its own (TYPED says which kinds are).
-// The host types that prompt only when the session is free, so a prompt of the
-// Operator's can come first and bring the result; the late one is then stopped
-// and starts no second turn. It is not blocked: Claude Code puts the text of a
-// blocked prompt back into the input, where it is unsent text to booster, which
-// then types no other prompt that waits (seen live on 2026-12-13).
+// The host types the prompt only when the session is free, so a prompt of the
+// Operator's can come first. That one brings the result as background, and the
+// late one is stopped and starts no second turn. It is not blocked: Claude Code
+// puts the text of a blocked prompt back into the input, where it is unsent
+// text to booster, which then types no other prompt that waits (seen live on
+// 2026-12-13).
 //
-// The host is told of each result that has to wait, because its kind is not
-// typed, no session lives or the host did not take the prompt, so the Operator
-// learns of it with no window open; booster works out who gets it by the same
-// rule.
+// A result waits for the next prompt when no session lives or the host did not
+// take its prompt. Who gets it is decided when that prompt comes, so a session
+// that ends after the result was left loses none. The host is told of each one
+// that waits, so the Operator learns of it with no window open; booster works
+// out who gets it by the same rule.
 //
 // Only a prompt brings a result, never the session start: what a session start
 // gives is gone when a /clear or a core restart comes before the first turn,
@@ -74,9 +73,6 @@ function waitsFor(asked: HostSession | undefined, agent: string, { session, fail
 /** Whose work ended: a worker's or an orchestrator's Task, or a request thread. */
 export type ResultKind = 'worker' | 'orchestrator' | 'request';
 
-/** Whether a result of the kind starts a turn of its own in a session the Operator talks to. They chose it for a worker's (2026-12-13); the others wait for their next prompt. */
-const TYPED: Readonly<Record<ResultKind, boolean>> = { worker: true, orchestrator: false, request: false };
-
 /** A result to leave: what it says, and whom it is for. */
 export interface Left {
 	kind: ResultKind;
@@ -84,23 +80,23 @@ export interface Left {
 	agent: string;
 	/** What the session reads when it comes as background. */
 	text: string;
-	/** What ended and how, then the rest, in one short line: the host's notice shows only its start, and a prompt of its own names it up to the first comma. */
+	/** What ended and how, then the rest, in one short line: the host's notice shows only its start, and a late prompt is named by it up to the first comma or colon. */
 	line: string;
-	/** The command that shows the whole. */
-	show: string;
+	/** What the turn of its own prompt does first, in whole sentences, with the command that shows the whole. */
+	turn: string;
 }
 
 /** The prompt that brings a result by itself. It stands alone, for a harness with no hook for prompts, and keeps the turn short, since the Operator cannot talk to the session while it runs. */
-const ownPrompt = ({ kind, line, show }: Left, id: string): string =>
+const ownPrompt = ({ kind, line, turn }: Left, id: string): string =>
 	promptOfResult(
 		kind,
 		id,
-		`${line}${/[.!?…]$/.test(line) ? '' : '.'} Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
+		`${line}${/[.!?…]$/.test(line) ? '' : '.'} ${turn} Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
 	);
 
-/** Sends the result `id` as a prompt to the live session it is for, when its kind is typed; returns whether the host took it, and why not when it refused. */
+/** Sends the result `id` as a prompt to the live session it is for; returns whether the host took it, and why not when it refused. */
 function sendPrompt(left: Left, id: string, { session }: Receiver, host: AgentHost | undefined): { sent: boolean; why?: string } {
-	if (!TYPED[left.kind] || !host || !session) return { sent: false };
+	if (!host || !session) return { sent: false };
 	try {
 		host.prompt(session.id, ownPrompt(left, id));
 		return { sent: true };
@@ -138,6 +134,9 @@ export function leaveFor(left: Left, receiver: Receiver, host: AgentHost | undef
 	return `${whom}; the Operator gets no notice of it${receiver.failed ? '' : ` (${failure})`}`;
 }
 
+/** Whether `actor`, the session that ends the work, is the one that would get its result: it knows it already. */
+export const isActor = ({ session }: Receiver, actor: HostSession | undefined, host: AgentHost | undefined): boolean => !!host && !!session && sameSession({ host: host.name, id: session.id }, actor);
+
 /** Whether `session` gets nudges and results as prompts with nothing left for it: the Operator does not talk to it, and an agent listens there. */
 export const takesPrompts = (session: HostAgentSession, env: NodeJS.ProcessEnv): boolean => !session.shell && !isOperatorHostSession(session, env);
 
@@ -172,7 +171,7 @@ export function resultsHere(env: NodeJS.ProcessEnv, hostOf: HostOf): WaitingResu
 
 /** What the session does with the results, before them. */
 export const RESULTS_LEAD =
-	"Work that ended while this session waited (kalfa): background, not part of the prompt. Act on the prompt first. Then check the proof of each with read-only commands (the commit is on the default branch, the live object holds the change) and tell the Operator in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
+	"Work that ended while this session waited (kalfa): background, not part of the prompt. Act on the prompt first. Then check the proof of each closed Task with read-only commands (the commit is on the default branch, the live object holds the change) and tell the Operator of each in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
 
 const restLine = (n: number, more = ' more') => `${plural(n)}${more} ${n === 1 ? 'waits' : 'wait'}; the next prompt brings ${n === 1 ? 'it' : 'them'}.`;
 

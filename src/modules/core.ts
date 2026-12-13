@@ -326,8 +326,8 @@ function linesContext(env: NodeJS.ProcessEnv, delegates: boolean, now = new Date
  * The first prompt of a session that asked for a wake (after /clear, or a host
  * session's start): a continue word loads the Handoff of the Task the wake
  * names, or the lines of work to choose from; any other prompt only uses up
- * the wake. A worker's result that the host types first is not the Operator's
- * prompt, so the wake stays for theirs.
+ * the wake. A result that the host types first is not the Operator's prompt, so
+ * the wake stays for theirs.
  */
 const continueWord: Handler = (event, { project, settings, wake, env }) => {
 	if (event.name !== 'prompt.submit' || event.subagent || !project || !wake) return undefined;

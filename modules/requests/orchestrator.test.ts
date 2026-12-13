@@ -68,7 +68,7 @@ test('a main session, and one with no role, starts an orchestrator in the main c
 		assert.equal(error, undefined);
 		assert.match(out, /^Task both-tools started: .*both-tools\.md$/m);
 		assert.match(out, /^Started orchestrator session new3 of Agent infra in .*\/proj on Task both-tools\.$/m);
-		assert.match(out, /The result of its Task waits for this session and comes with a later prompt of the Operator: do not wait in this turn\.$/m);
+		assert.match(out, /Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
 		const ref = { host: 'booster', id: starter } as const;
 		assert.deepEqual(calls, [['start', repo.main, 'infra', 'orchestrator', orchestratorPrompt('infra', ref, 'both-tools')]]);
 		assert.ok(promptsOf(calls).every((p) => isAgentPrompt(p) && !p.includes('\n')), 'the host types it, and the idle guard lets it pass');
@@ -346,13 +346,12 @@ test('the JSON names the session that has an orchestrator\'s Task, open and clos
 	assert.deepEqual([shown.status, shown.session], ['closed', expected.one]);
 });
 
-test('its close leaves the result for the session that started it and ends its session; one whose Done when does not hold stays open', async () => {
-	const { base, root, own, host, calls, told } = await started();
+test('its close brings the result to the session that started it and ends its session; one whose Done when does not hold stays open', async () => {
+	const { base, root, own, host, calls } = await started();
 	const closed = await cli(host, root, own.env, ['task', 'close'], '**Done when:** holds — both merged, tested together\n');
 	assert.equal(closed.error, undefined);
-	assert.match(closed.out, /^the result of Task both-tools waits for session i1: its next prompt brings it\nThis orchestrator session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work\.$/m);
-	assert.deepEqual(calls, [['close', own.id]], 'nothing is typed into the main session');
-	assert.deepEqual(told, [['infra', 'i1', 'Task both-tools closed, Done when holds: Change both tools']]);
+	assert.match(closed.out, /^the result of Task both-tools waits for session i1: booster types it there as a prompt of its own once that session is free\nThis orchestrator session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work\.$/m);
+	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', 'i1'], ['close', own.id]]);
 	const [result] = waitingResults(base);
 	assert.equal(result?.session?.id, 'i1');
 	assert.match(result!.text, /^Task both-tools closed by its orchestrator: Change both tools\n {2}Done when: holds — both merged, tested together\n/);
@@ -364,17 +363,17 @@ test('its close leaves the result for the session that started it and ends its s
 	const open = await started();
 	const notMet = await cli(open.host, open.root, open.own.env, ['task', 'close'], '**Done when:** not met — the Operator stopped it\n');
 	assert.doesNotMatch(notMet.out, /closes once your turn/);
-	assert.deepEqual(open.calls, []);
-	assert.equal(waitingResults(open.base).length, 1);
+	assert.deepEqual(open.calls.map((c) => c.slice(0, 2)), [['prompt', 'i1']]);
+	assert.match(open.calls[0]![2]!, /^kalfa orchestrator result [0-9a-f]{8}: Task both-tools closed, Done when not met: /);
 });
 
-test('when the session that started it has ended, its result waits for the Agent\'s main session', async () => {
+test('when the session that started it has ended, its result comes to the Agent\'s main session', async () => {
 	const setup = ownMachine();
 	assert.equal((await orchestrator(setup.infra, inSession(setup.base, 'i2'), args(), setup.host)).error, undefined);
 	const id = setup.sessions.at(-1)!.id;
 	end(setup.sessions, 'i2');
 	const closed = await cli(setup.host, setup.repo.main, agentEnv(setup.base, id, 'orchestrator'), ['task', 'close'], '**Done when:** holds — merged\n');
-	assert.match(closed.out, /waits for session i1, the main session of Agent infra \(no agent lives in session i2\)/);
+	assert.match(closed.out, /waits for session i1, the main session of Agent infra \(no agent lives in session i2\): booster types it there/);
 });
 
 test('the session start gives an orchestrator its way of working and no list of threads; no other session start names the command', async () => {
@@ -386,7 +385,7 @@ test('the session start gives an orchestrator its way of working and no list of 
 	assert.equal(await contextFor(own.env), line);
 	for (const says of [/changes no file itself/, /\(kalfa worker\)/, /\(kalfa request new\)/, /Ask the Operator in this session/, /The orchestrator skill says how/]) assert.match(line, says);
 	for (const env of [agentEnv(base, 'i1', 'main'), inSession(base, 'i2'), agentEnv(base, 'i3', 'request'), agentEnv(base, 'i4', 'worker')]) {
-		assert.doesNotMatch(await contextFor(env), /orchestrator/, 'the session host may not know the role yet');
+		assert.doesNotMatch(await contextFor(env), /kalfa orchestrator|orchestrator session/, 'the session host may not know the role yet');
 	}
 	assert.equal(await contextFor(agentEnv(base, 'i1', 'main')), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 });
