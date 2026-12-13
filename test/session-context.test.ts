@@ -9,7 +9,8 @@ import { hookCommand } from '../src/cli/commands/hook.ts';
 import { installCommand, uninstallCommand } from '../src/cli/commands/install.ts';
 import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { contextSizeLine, contextSizes, recordContextSize } from '../src/core/context-size.ts';
-import { memoryHome, personalLayer, projectLayer } from '../src/core/memory/home.ts';
+import { personalLayer, projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { recordPath } from '../src/core/task-record.ts';
@@ -42,8 +43,8 @@ function earlierInstall(home: string) {
 	writeFileSync(statePath(home), `${JSON.stringify({ schema: 1, harnesses: { claude }, steps: [] })}\n`);
 }
 /** A rule record of the old Standing memory: no write command makes one now. */
-const personalRule = (env: NodeJS.ProcessEnv, summary: string) => legacyRecord(env, personalLayer(memoryHome(env)), 'stage-files-by-name', { type: 'rule', summary });
-const projectRule = (env: NodeJS.ProcessEnv, repo: string) => legacyRecord(env, projectLayer(memoryHome(env), { root: repo, file: undefined }), 'a-project-rule', { type: 'rule', summary: 'A project rule.' });
+const personalRule = (env: NodeJS.ProcessEnv, summary: string) => legacyRecord(personalLayer(memoryHome(env)), 'stage-files-by-name', { type: 'rule', summary });
+const projectRule = (env: NodeJS.ProcessEnv, repo: string) => legacyRecord(projectLayerOfKey(memoryHome(env), projectKey(repo)), 'a-project-rule', { type: 'rule', summary: 'A project rule.' });
 
 const start = (repo: string, env: NodeJS.ProcessEnv, capabilities: string[], contextCap?: number) =>
 	coreModule.handlers['session.start']!(
@@ -53,7 +54,7 @@ const start = (repo: string, env: NodeJS.ProcessEnv, capabilities: string[], con
 
 test('install writes no instruction file; install removes the retired one that install.yaml records and keeps the Operator\'s files', async () => {
 	const fresh = machine();
-	seedRecord(fresh.env, personalLayer(memoryHome(fresh.env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
+	seedRecord(personalLayer(memoryHome(fresh.env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
 	await install.run([], captureIo(fresh.home, fresh.env));
 	assert.ok(!existsSync(file(fresh.home)), 'install wrote an instruction file');
 	assert.doesNotMatch(readFileSync(statePath(fresh.home), 'utf8'), /instructions/);
@@ -85,7 +86,7 @@ test('uninstall removes the retired instruction file that install.yaml records',
 test('the session report holds the Personal layer, also where the harness loads files of rules', async () => {
 	const { home, repo, env } = machine();
 	personalRule(env, 'Stage files by name.');
-	seedRecord(env, personalLayer(memoryHome(env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
+	seedRecord(personalLayer(memoryHome(env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
 	projectRule(env, repo);
 	await install.run([], captureIo(home, env));
 
@@ -108,7 +109,7 @@ test('the session start and kalfa doctor name a conflict that stops each write t
 		return io.stdout.join('\n');
 	};
 	assert.match(await doctor(), /^Memory home: .*memory \(none yet; the first write makes it\)$/m);
-	seedRecord(env, personalLayer(home), 'a-fact', { type: 'fact', summary: 'A fact.' });
+	seedRecord(personalLayer(home), 'a-fact', { type: 'fact', summary: 'A fact.' });
 	assert.match(await doctor(), new RegExp(`^Memory home: .*memory \\(format: ${HOME_FORMAT}\\)$`, 'm'));
 	assert.doesNotMatch((await start(repo, env, []))!.notice!, /Memory home/);
 
@@ -126,8 +127,8 @@ test('the session start and kalfa doctor name a conflict that stops each write t
 test('under a cap the rules always load and the index lines fill the room left', async () => {
 	const { repo, env } = machine();
 	projectRule(env, repo);
-	const layer = projectLayer(memoryHome(env), { root: repo, file: undefined });
-	for (const n of [1, 2, 3, 4, 5, 6]) seedRecord(env, layer, `fact-number-${n}`, { type: 'fact', summary: `Fact number ${n} ${'x'.repeat(200)}.` });
+	const layer = projectLayerOfKey(memoryHome(env), projectKey(repo));
+	for (const n of [1, 2, 3, 4, 5, 6]) seedRecord(layer, `fact-number-${n}`, { type: 'fact', summary: `Fact number ${n} ${'x'.repeat(200)}.` });
 
 	const open = await start(repo, env, []);
 	assert.doesNotMatch(open!.context!, /Stored/, 'without a cap every line fits the layer budget');
@@ -140,16 +141,16 @@ test('under a cap the rules always load and the index lines fill the room left',
 
 test('a personal Root Hub leaves the Personal index lines out of the report', async () => {
 	const { repo, env } = machine();
-	seedRecord(env, personalLayer(memoryHome(env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
+	seedRecord(personalLayer(memoryHome(env)), 'never-push-to-main', { type: 'fact', summary: 'Never push to main.' });
 	assert.match((await start(repo, env, ['instruction-file']))!.context!, /Never push to main\./);
-	seedRecord(env, personalLayer(memoryHome(env)), 'root', { type: 'hub', summary: 'The map of the Personal layer.' });
+	seedRecord(personalLayer(memoryHome(env)), 'root', { type: 'hub', summary: 'The map of the Personal layer.' });
 	assert.equal((await start(repo, env, ['instruction-file']))?.context, undefined, 'the Core loads no Personal index line; the memory Module loads the Root Hub');
 });
 
 test('under a cap the report keeps room for each Root Hub, also the Personal one, and the other layer still loads its index lines', async () => {
 	const { home, repo, env } = machine();
-	const layer = projectLayer(memoryHome(env), { root: repo, file: undefined });
-	for (const n of [1, 2, 3, 4, 5, 6]) seedRecord(env, layer, `fact-number-${n}`, { type: 'fact', summary: `Fact number ${n} ${'x'.repeat(200)}.` });
+	const layer = projectLayerOfKey(memoryHome(env), projectKey(repo));
+	for (const n of [1, 2, 3, 4, 5, 6]) seedRecord(layer, `fact-number-${n}`, { type: 'fact', summary: `Fact number ${n} ${'x'.repeat(200)}.` });
 	await install.run([], captureIo(home, env));
 	const cap = 2500 + 2500;
 
@@ -157,13 +158,13 @@ test('under a cap the report keeps room for each Root Hub, also the Personal one
 	assert.match(before!.context!, /Fact number 6/);
 	assert.doesNotMatch(before!.context!, /Stored/, 'without a Root Hub the six lines fit');
 
-	seedRecord(env, personalLayer(memoryHome(env)), 'root', { type: 'hub', summary: 'The map of the Personal layer.' });
+	seedRecord(personalLayer(memoryHome(env)), 'root', { type: 'hub', summary: 'The map of the Personal layer.' });
 	const after = await start(repo, env, ['instruction-file'], cap);
 	assert.match(after!.context!, /Project layer \(github\.com\/someone\/project\)\nIndex/, 'a layer without a Root Hub still loads its index lines');
 	assert.match(after!.context!, /Stored: [45] more active records/, 'the Personal Root Hub takes 1,500 characters of the room');
 	assert.ok(after!.context!.length <= cap - 2500 - 1500, `${after!.context!.length} characters`);
 
-	seedRecord(env, layer, 'root', { type: 'hub', summary: 'The map of the project.' });
+	seedRecord(layer, 'root', { type: 'hub', summary: 'The map of the project.' });
 	const both = await start(repo, env, ['instruction-file'], cap);
 	assert.equal(both?.context, undefined, 'with two Root Hubs the Core loads no index lines');
 });

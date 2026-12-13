@@ -1,13 +1,13 @@
-// The Memory home: one private folder outside every repository, with its own
+// A Memory home: one private folder outside every repository, with its own
 // git history (ADR 0002). `personal/` is the Personal layer; each project's
 // layer is `projects/<host>/<owner>/<repo>/`, keyed by its `origin` URL, so
-// every work tree and clone of a repository shares it.
+// every work tree and clone of a repository shares it. Which home a project's
+// memory is in, and where that home lies, is homes.ts's to say: everything here
+// takes a home, or a layer, which knows its own.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { KalfaError } from '../errors.ts';
-import { machineDataDir } from '../machine-paths.ts';
-import type { Project } from '../project.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
@@ -18,6 +18,8 @@ export type LayerName = 'personal' | 'project';
 
 export interface Layer {
 	name: LayerName;
+	/** The Memory home that holds it. */
+	home: string;
 	/** The folder of its records. */
 	dir: string;
 	/** How messages name it: `personal`, or the project key. */
@@ -36,10 +38,6 @@ export const layerChoiceOf = (layer: Layer): LayerChoice => (layer.agent ? 'agen
 export function layerTitle(layer: Layer, { heading = false } = {}): string {
 	const name = layer.name === 'personal' ? 'Personal layer' : layer.agent ? `layer of Agent ${layer.agent} (${layer.label})` : `Project layer (${layer.label})`;
 	return heading ? `${name[0]!.toUpperCase()}${name.slice(1)}` : `the ${name}`;
-}
-
-export function memoryHome(env: NodeJS.ProcessEnv = process.env): string {
-	return join(machineDataDir(env), 'memory');
 }
 
 /** `host/owner/repo` from a git remote URL (scp-like, ssh://, https://); `undefined` when it has no such shape. */
@@ -75,11 +73,7 @@ export function projectKey(root: string): string {
 }
 
 export function personalLayer(home: string): Layer {
-	return { name: 'personal', dir: join(home, 'personal'), label: 'personal' };
-}
-
-export function projectLayer(home: string, project: Project): Layer {
-	return projectLayerOfKey(home, projectKey(project.root));
+	return { name: 'personal', home, dir: join(home, 'personal'), label: 'personal' };
 }
 
 /** Whether `key` is a project key: `host/owner/repo` or `local/<folder>`, lower case, with no `.` or `..` segment. */
@@ -91,7 +85,7 @@ export function isProjectKey(key: string): boolean {
 /** A project's layer from its key, wherever the command runs. */
 export function projectLayerOfKey(home: string, key: string): Layer {
 	if (!isProjectKey(key)) throw new KalfaError(`'${key}' is not a project key`);
-	return { name: 'project', dir: join(home, 'projects', ...key.split('/')), label: key };
+	return { name: 'project', home, dir: join(home, 'projects', ...key.split('/')), label: key };
 }
 
 /** The folders a layer keeps beside its record files; a project folder with one of them, or with a record, is a layer. */
@@ -153,18 +147,14 @@ export function readLayer(layer: Layer): MemoryRecord[] {
 }
 
 /**
- * The folder of a project's closed Task Records in the Memory home: each is
- * copied here at Task close, and the copy is the archive once the record has
- * left the repository (ADR 0003).
+ * The folder of a project's closed Task Records in its layer: each is copied
+ * here at Task close, and the copy is the archive once the record has left the
+ * repository (ADR 0003).
  */
-export function projectTasksDir(home: string, project: Project): string {
-	return join(projectLayer(home, project).dir, 'tasks');
-}
+export const layerTasksDir = (layer: Layer): string => join(layer.dir, 'tasks');
 
-/** The folder of the archived Task Records' Checkpoints in the Memory home: `<task>/<file>`, as in the repository. */
-export function projectCheckpointsDir(home: string, project: Project): string {
-	return join(projectLayer(home, project).dir, 'checkpoints');
-}
+/** The folder of the archived Task Records' Checkpoints in a project's layer: `<task>/<file>`, as in the repository. */
+export const layerCheckpointsDir = (layer: Layer): string => join(layer.dir, 'checkpoints');
 
 // The home's git runs with no hooks, no signing and its own identity, so a
 // write never waits on a prompt or on the Operator's global git settings. A
@@ -296,10 +286,17 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
 }
 
+/** The home of the layers that one change writes; one commit is in one home. */
+export function homeOfLayers(layers: readonly Layer[]): string {
+	const [home, ...others] = new Set(layers.map((layer) => layer.home));
+	if (home === undefined || others.length) throw new Error('a change writes to the layers of one Memory home');
+	return home;
+}
+
 /** Writes records and commits them with `message`; returns the records' paths. */
-export function writeRecords(home: string, writes: { layer: Layer; record: Pick<MemoryRecord, 'id' | 'header' | 'body'> }[], message: string): string[] {
+export function writeRecords(writes: { layer: Layer; record: Pick<MemoryRecord, 'id' | 'header' | 'body'> }[], message: string): string[] {
 	const records = writes.map(({ layer, record }) => ({ path: recordPath(layer, record.id), text: renderMemoryRecord(record) }));
-	commitHome(home, { write: records }, message);
+	commitHome(homeOfLayers(writes.map(({ layer }) => layer)), { write: records }, message);
 	return records.map((r) => r.path);
 }
 

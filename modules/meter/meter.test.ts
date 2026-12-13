@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
 import { loadSessions } from '../../src/adapters/claude/transcript.ts';
 import { registryPath } from '../../src/core/agents.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { checkLimits } from '../../src/core/usage-limits.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { handlerContext } from '../../test/fakes.ts';

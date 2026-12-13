@@ -6,7 +6,7 @@ import { type AgentHost, boosterAgentHost, isAgentPrompt } from '../../src/core/
 import { isOperatorHostSession } from '../../src/core/delegation.ts';
 import { dispatch } from '../../src/core/dispatcher.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { leaveResult, promptOfResult, resultsDir, waitingResults } from '../../src/core/waiting-results.ts';
 import { registry } from '../../test/fakes.ts';
@@ -572,7 +572,7 @@ test('a thread the main session took for the Operator goes on in a request sessi
 	const asker = { ...inSession(base, 'w1'), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: 'worker' };
 	sessions.push({ id: 'w1', dir: app, agent: 'work', role: 'worker' });
 	await request(app, asker, ['new', '--to', 'infra', '--summary', 'By hand'], 'Please.', host);
-	end(sessions, readThread(memoryHome(base), 'by-hand').sessions!.receiver!.id);
+	end(sessions, readThread([memoryHome(base)], 'by-hand').sessions!.receiver!.id);
 	const main = mainOf(base, 'i1');
 	await request(infra, main, ['take', 'by-hand'], '', host);
 	const given = await request(infra, main, ['worker', 'by-hand', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);

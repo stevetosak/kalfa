@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
 import { installCommand } from '../../src/cli/commands/install.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { memoryHome, personalLayer, projectLayerOfKey, readLayer } from '../../src/core/memory/home.ts';
+import { personalLayer, projectLayerOfKey, readLayer } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { layerView } from '../../src/core/memory/standing.ts';
 import { readUsage } from '../../src/core/memory/usage.ts';
 import { captureIo, gitRepo, legacyRecord, tempDir, tempRepo } from '../../test/helpers.ts';
@@ -100,8 +101,8 @@ test('supersede retires the old record and links it; the successor keeps the typ
 test('a superseded proposed record gets an active successor; a rule record is refused and named for the migration', async () => {
 	const { repo, env } = machine();
 	const layer = personalLayer(memoryHome(env));
-	legacyRecord(env, layer, 'waiting', { type: 'fact', status: 'proposed', summary: 'A waiting fact.' });
-	legacyRecord(env, layer, 'old-rule', { type: 'rule', summary: 'Stage files by name.' });
+	legacyRecord(layer, 'waiting', { type: 'fact', status: 'proposed', summary: 'A waiting fact.' });
+	legacyRecord(layer, 'old-rule', { type: 'rule', summary: 'Stage files by name.' });
 	const status = (id: string) => readLayer(layer).find((r) => r.id === id)?.header.status;
 	assert.equal((await memory(env, repo, ['supersede', 'waiting', '--summary', 'A decided fact.'])).code, 0);
 	assert.deepEqual([status('a-decided-fact'), status('waiting')], ['active', 'superseded']);
@@ -161,8 +162,8 @@ test('close needs a reason, takes the record out of the session start and keeps 
 test('activate makes proposed records active, one commit per layer', async () => {
 	const { repo, env } = machine('memory:\n  personal: {rules: 2}\n');
 	const personal = personalLayer(memoryHome(env));
-	for (const id of ['rule-one', 'rule-two']) legacyRecord(env, personal, id, { type: 'rule', status: 'proposed', summary: `${id}.` });
-	legacyRecord(env, projectLayerOfKey(memoryHome(env), 'github.com/someone/project'), 'a-fact', { type: 'fact', status: 'proposed', summary: 'A fact.' });
+	for (const id of ['rule-one', 'rule-two']) legacyRecord(personal, id, { type: 'rule', status: 'proposed', summary: `${id}.` });
+	legacyRecord(projectLayerOfKey(memoryHome(env), 'github.com/someone/project'), 'a-fact', { type: 'fact', status: 'proposed', summary: 'A fact.' });
 	assert.match((await memory(env, repo, ['activate', 'no-such'])).error ?? '', /no proposed record 'no-such'/);
 
 	const one = await memory(env, repo, ['activate', 'rule-one']);
@@ -183,7 +184,7 @@ test('activate makes proposed records active, one commit per layer', async () =>
 	]);
 	assert.equal((await memory(env, repo, ['activate'])).out, 'no proposed records here');
 
-	legacyRecord(env, personal, 'rule-three', { type: 'rule', status: 'proposed', summary: 'Rule three.' });
+	legacyRecord(personal, 'rule-three', { type: 'rule', status: 'proposed', summary: 'Rule three.' });
 	assert.equal((await memory(env, repo, ['activate'])).code, 0, 'over the rule count it is still activated');
 	assert.equal(readLayer(personalLayer(memoryHome(env))).find((r) => r.id === 'rule-three')?.header.status, 'active');
 });
@@ -203,7 +204,7 @@ test('list shows the active records of every layer this directory sees', async (
 	const { repo, env } = machine();
 	assert.match((await memory(env, repo, ['list'])).out, /no Memory home yet/);
 	await memory(env, repo, ['add', '--type', 'open', '--layer', 'project', '--summary', 'Decide the backup remote.']);
-	legacyRecord(env, personalLayer(memoryHome(env)), 'proposed-rule', { type: 'rule', status: 'proposed', summary: 'Proposed rule.' });
+	legacyRecord(personalLayer(memoryHome(env)), 'proposed-rule', { type: 'rule', status: 'proposed', summary: 'Proposed rule.' });
 	const out = (await memory(env, repo, ['list'])).out;
 	assert.match(out, /^github\.com\/someone\/project:\n {2}decide-the-backup-remote {2}open {2}active/);
 	assert.doesNotMatch(out, /proposed-rule/);

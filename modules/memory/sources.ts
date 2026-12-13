@@ -9,8 +9,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { globSync } from 'tinyglobby';
 import { KalfaError } from '../../src/core/errors.ts';
-import { deferredDir, memoryHome, projectTasksDir } from '../../src/core/memory/home.ts';
-import { sessionLayers } from '../../src/core/memory/session-layers.ts';
+import { deferredDir, layerTasksDir } from '../../src/core/memory/home.ts';
+import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import type { Project } from '../../src/core/project.ts';
 import { parseRecord, tasksDir } from '../../src/core/task-record.ts';
@@ -96,19 +96,19 @@ export function listSources(scope: SourceScope): SourceFile[] {
 		const inRepo = root !== undefined && !relative(root, path).startsWith('..');
 		files.push({ path, kind, label, refPath: inRepo ? relative(root, path) : path, ...stat, ...(archived ? { archived } : {}) });
 	};
-	const home = memoryHome(scope.env);
-	for (const layer of sessionLayers(scope.env, scope.project)) {
+	const { layers, projectLayer } = sessionContext(scope.env, scope.project);
+	for (const layer of layers) {
 		for (const name of markdownIn(layer.dir)) add(join(layer.dir, name), 'memory', layer.label);
 		for (const name of markdownIn(deferredDir(layer))) add(join(deferredDir(layer), name), 'deferred', layer.label);
 	}
 
 	const project = scope.project;
-	if (!project) return files;
+	if (!project || !projectLayer) return files;
 	// The repository's record is the newer one while it is in Short-term
 	// memory; a copy whose record has left the repository is the archive.
 	const repoTasks = markdownIn(tasksDir(project.root));
 	for (const name of repoTasks) add(join(tasksDir(project.root), name), 'task', relative(project.root, join(tasksDir(project.root), name)));
-	const copies = projectTasksDir(home, project);
+	const copies = layerTasksDir(projectLayer);
 	for (const name of markdownIn(copies)) if (!repoTasks.includes(name)) add(join(copies, name), 'task', `memory home: tasks/${name}`, true);
 	for (const path of trackedMarkdown(project.root)) add(join(project.root, path), 'doc', path);
 	const archives = scope.archives.length ? globSync([...scope.archives], { cwd: project.root, dot: true, absolute: true, onlyFiles: true }) : [];

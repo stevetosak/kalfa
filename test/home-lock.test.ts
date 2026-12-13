@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openThread, readThread, writeThread } from '../modules/requests/threads.ts';
-import { commitHome, memoryHome, personalLayer } from '../src/core/memory/home.ts';
+import { commitHome, personalLayer } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { homeLockPath, LOCK_WAIT_MS, withHomeLock } from '../src/core/memory/home-lock.ts';
 import { readPack } from '../src/core/rules/pack.ts';
 import { sleepSync } from '../src/core/sleep.ts';
@@ -78,10 +79,10 @@ test('processes that commit different files at the same time all succeed, each w
 
 test('processes that change one request thread at the same time lose no change', async () => {
 	const on = machine();
-	const open = openThread({ id: SHARED_THREAD, summary: 'One thread', from: { agent: 'work' }, to: 'infra', text: 'Work.', at: '2026-12-13T10:00:00Z' });
-	writeThread(on.home, { ...open, status: 'taken' }, 'seed');
+	const open = openThread({ id: SHARED_THREAD, home: on.home, summary: 'One thread', from: { agent: 'work' }, to: 'infra', text: 'Work.', at: '2026-12-13T10:00:00Z' });
+	writeThread({ ...open, status: 'taken' }, 'seed');
 	await inParallel('note', on);
-	const notes = readThread(on.home, SHARED_THREAD).messages.slice(1).map((m) => m.text);
+	const notes = readThread([on.home], SHARED_THREAD).messages.slice(1).map((m) => m.text);
 	assert.deepEqual(notes.sort(), WRITTEN);
 	assertClean(on.home);
 });

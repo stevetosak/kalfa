@@ -13,13 +13,12 @@
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list: its Task is its work.
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
-import { readRegistry, type Role } from '../../src/core/agents.ts';
+import { readRegistries, type Role } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type ContextPart, cutList } from '../../src/core/context-fit.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
@@ -83,11 +82,11 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 
 /** What the session start says by the session's role: its way of working, and the threads it works or lists. */
 function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | undefined {
-	const { agent } = sessionContext(context.env, context.project);
+	const { agent, place } = sessionContext(context.env, context.project);
 	if (!agent || agent.role === 'worker') return undefined;
 	const name = agent.agent.name;
 	if (agent.role === 'orchestrator') return { context: orchestratorSessionLine(name) };
-	const scan = scanThreads(memoryHome(context.env));
+	const scan = scanThreads(place.reads);
 	if (agent.role === 'request') return requestSessionStart(name, scan.threads, context);
 	const lead = [...(agent.role === 'main' ? [mainSessionLine(name)] : []), ...(delegatesWork(context, hostOf) ? [DELEGATE_LINE] : [])];
 	// Without a host that starts request sessions (Herdr), this list is the delivery.
@@ -120,6 +119,8 @@ interface Closing {
 	record: TaskRecord;
 	root: string;
 	agent: string | undefined;
+	/** The homes it reads. */
+	homes: readonly string[];
 	context: HandlerContext;
 	host: AgentHost | undefined;
 }
@@ -130,16 +131,15 @@ interface Report extends HandlerResult {
 }
 
 /** Notes the result in the thread the Task does the work of, and nudges the thread's own session. */
-function reportInThread(id: string, { record, root, agent, context, host }: Closing): Report {
-	const home = memoryHome(context.env);
+function reportInThread(id: string, { record, root, agent, homes, context, host }: Closing): Report {
 	try {
-		const thread = readThread(home, id);
+		const thread = readThread(homes, id);
 		if (agent !== thread.to) {
 			return { reported: false, notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
 		}
-		const next = noteStep(home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
-		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistry(home), env: context.env });
-		const { lines } = recordDeliveries(home, next, deliveries, false, new Date().toISOString());
+		const next = noteStep(thread.home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
+		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistries(homes), env: context.env });
+		const { lines } = recordDeliveries(next, deliveries, false, new Date().toISOString());
 		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...lines].join('\n') };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
@@ -172,8 +172,8 @@ export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: 
 	if (!record) return undefined;
 	const { thread, starter } = record.header;
 	if (!thread && !starter) return undefined;
-	const agent = sessionContext(context.env, context.project).agent;
-	const closing: Closing = { record, root, agent: agent?.agent.name, context, host: hostOf(context.env) };
+	const { agent, place } = sessionContext(context.env, context.project);
+	const closing: Closing = { record, root, agent: agent?.agent.name, homes: place.reads, context, host: hostOf(context.env) };
 	const report = thread ? reportInThread(thread, closing) : reportToStarter(starter!, closing);
 	if (!report) return undefined;
 	const { reported, ...result } = report;

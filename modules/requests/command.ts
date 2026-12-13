@@ -11,12 +11,12 @@
 // `kalfa orchestrator` gives work with several parts to an orchestrator session
 // (orchestrator.ts); in such a session a new request and a new worker become
 // parts of its Task.
-import { type Agent, agentNamed, readRegistry, type Role } from '../../src/core/agents.ts';
+import { type Agent, agentNamed, readRegistries, type Role } from '../../src/core/agents.ts';
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { isOperatorSession } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { hostSessionOf } from '../../src/core/host-session.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import type { Place } from '../../src/core/memory/homes.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
@@ -33,7 +33,7 @@ import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from
 import { type StartDeps, startThreadWorker, startWorker, type WorkerOrder, type WorkerStart } from './worker.ts';
 
 interface Context {
-	home: string;
+	place: Place;
 	agents: Agent[];
 	/** The Agent this session acts as. */
 	agent?: string;
@@ -50,13 +50,12 @@ interface Context {
 function contextOf(io: Io, hostOf: HostOf): Context {
 	const project = loadProject(io.cwd);
 	requireModule(project, 'requests', io.env);
-	const home = memoryHome(io.env);
 	let host: AgentHost | undefined | null = null;
-	const { agent } = sessionContext(io.env, project);
-	const agents = readRegistry(home);
+	const { agent, place } = sessionContext(io.env, project);
+	const agents = readRegistries(place.reads);
 	const theHost = () => (host === null ? (host = hostOf(io.env)) : host);
 	return {
-		home,
+		place,
 		agents,
 		agent: agent?.agent.name,
 		role: agent?.role,
@@ -86,7 +85,7 @@ async function textOf(io: Io): Promise<string | undefined> {
 /** The parent of a new request: the thread named, else the one taken thread this session works on. */
 function parentOf(ctx: Context, agent: string, named: string | undefined, threads: readonly Thread[]): Thread | undefined {
 	if (named) {
-		const parent = readThread(ctx.home, named);
+		const parent = readThread(ctx.place.reads, named);
 		if (parent.to !== agent || !isLive(parent)) throw new KalfaError(`--for names a live thread to Agent ${agent}; '${named}' is ${parent.status}, to ${parent.to}`);
 		return parent;
 	}
@@ -106,10 +105,11 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	const own = partsList(io.env);
 	const { agent, session } = ctx;
 	const { to, summary } = values;
-	const thread = withHomeLock(ctx.home, () => {
-		const parent = parentOf(ctx, agent, values.for, scanThreads(ctx.home).threads);
-		const thread = openThread({ id: newThreadId(ctx.home, summary), summary, from: { agent, ...(session ? { session } : {}) }, to, text, at: now(), parent });
-		writeThread(ctx.home, thread, `request new ${thread.id}: ${thread.from.agent} → ${thread.to}, hop ${thread.hops}`);
+	const { home, reads } = ctx.place;
+	const thread = withHomeLock(home, () => {
+		const parent = parentOf(ctx, agent, values.for, scanThreads(reads).threads);
+		const thread = openThread({ id: newThreadId(reads, summary), home, summary, from: { agent, ...(session ? { session } : {}) }, to, text, at: now(), parent });
+		writeThread(thread, `request new ${thread.id}: ${thread.from.agent} → ${thread.to}, hop ${thread.hops}`);
 		return thread;
 	});
 	io.out(`Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${thread.parent ? `, it serves ${thread.parent}` : ''}).`);
@@ -119,7 +119,7 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return 0;
 	}
 	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.delivery());
-	for (const line of recordDeliveries(ctx.home, thread, deliveries, true, now()).lines) io.out(line);
+	for (const line of recordDeliveries(thread, deliveries, true, now()).lines) io.out(line);
 	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here as a later prompt.` : 'Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
@@ -133,16 +133,16 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		if (words.length && verb !== 'drop') throw new UsageError(`${verb} takes the id only; a text goes on stdin`);
 		const ctx = contextOf(io, hostOf);
 		const text = words.join(' ').trim() || (verb === 'take' || verb === 'release' ? undefined : await textOf(io));
-		const { thread, side, next } = withHomeLock(ctx.home, () => {
-			const thread = readThread(ctx.home, id);
+		const { thread, side, next } = withHomeLock(ctx.place.home, () => {
+			const thread = readThread(ctx.place.reads, id);
 			const side = verb === 'release' ? 'operator' : sideOf(thread, ctx, verb === 'drop');
 			const next = applyVerb(thread, verb, { side, by: side === 'operator' ? 'operator' : ctx.agent!, at: now(), text, session: ctx.session });
-			writeThread(ctx.home, next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
+			writeThread(next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
 			return { thread, side, next };
 		});
 		io.out(`'${id}' is ${next.status} now.`);
 		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.delivery());
-		const { thread: written, lines } = recordDeliveries(ctx.home, next, deliveries, verb === 'release', now());
+		const { thread: written, lines } = recordDeliveries(next, deliveries, verb === 'release', now());
 		for (const line of lines) io.out(line);
 		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host())]) io.out(line);
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
@@ -200,7 +200,7 @@ async function threadWorker(args: string[], io: Io, hostOf: HostOf): Promise<num
 	const order = orderOf(values, words);
 	if (!id || !order) throw new UsageError('give kalfa request worker <id> --branch <name> "<goal>" --done-when "<finish line>"');
 	const ctx = contextOf(io, hostOf);
-	const thread = readThread(ctx.home, id);
+	const thread = readThread(ctx.place.reads, id);
 	if (sideOf(thread, ctx, false) !== 'receiver') throw new KalfaError(`only the receiving Agent, ${thread.to}, gives '${id}' to a worker`);
 	const agent = agentNamed(ctx.agents, thread.to)!;
 	const deps = workerDeps(ctx, io);
@@ -208,7 +208,7 @@ async function threadWorker(args: string[], io: Io, hostOf: HostOf): Promise<num
 	const { started, note } = startThreadWorker(thread, agent, order, deps);
 	let noted = '; the thread notes it';
 	try {
-		noteStep(ctx.home, id, { by: agent.name, at: now(), text: note }, `worker ${started.session}`);
+		noteStep(thread.home, id, { by: agent.name, at: now(), text: note }, `worker ${started.session}`);
 	} catch (error) {
 		// The worker runs already, so its start is told in any case.
 		if (!(error instanceof KalfaError)) throw error;
@@ -262,7 +262,7 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	parseCommandArgs(args, {});
 	const ctx = contextOf(io, hostOf);
-	const due = scanThreads(ctx.home).threads.filter((t) => renudgeDue(t, Date.now()));
+	const due = scanThreads(ctx.place.reads).threads.filter((t) => renudgeDue(t, Date.now()));
 	if (!due.length) return 0;
 	const host = ctx.host();
 	if (!host) {
@@ -271,7 +271,7 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	}
 	for (const thread of due) {
 		const deliveries = deliverAll([nudgeTo(thread, 'receiver', takeText(thread))], ctx.delivery());
-		for (const line of recordDeliveries(ctx.home, thread, deliveries, true, now()).lines) io.out(`${thread.id}: ${line}`);
+		for (const line of recordDeliveries(thread, deliveries, true, now()).lines) io.out(`${thread.id}: ${line}`);
 	}
 	return 0;
 }
@@ -279,7 +279,7 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 async function list(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	const { values } = parseCommandArgs(args, { ...jsonOption, all: { type: 'boolean' } });
 	const ctx = contextOf(io, hostOf);
-	const scan = scanThreads(ctx.home);
+	const scan = scanThreads(ctx.place.reads);
 	const threads = values.all ? scan.threads : scan.threads.filter(isLive);
 	if (values.json) {
 		printJson(io, { requests: threads.map(requestJson), problems: scan.problems });
@@ -295,7 +295,7 @@ async function show(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	const { values, positionals } = parseCommandArgs(args, jsonOption, true);
 	const [id] = positionals;
 	if (!id || positionals.length > 1) throw new UsageError("give one thread's id");
-	const thread = readThread(contextOf(io, hostOf).home, id);
+	const thread = readThread(contextOf(io, hostOf).place.reads, id);
 	if (values.json) printJson(io, { request: requestDetailJson(thread) });
 	else io.out(threadText(thread));
 	return 0;

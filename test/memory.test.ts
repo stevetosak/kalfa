@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { keyFromRemote, memoryHome, personalLayer, projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { keyFromRemote, personalLayer, projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { parseMemoryRecord, renderMemoryRecord, slugOf } from '../src/core/memory/record.ts';
 import { rootHubOf, rootRecord } from '../src/core/memory/root-hub.ts';
 import { budgetProblem, layerView, renderLayer } from '../src/core/memory/standing.ts';
@@ -96,8 +97,8 @@ test('a layer with a Root Hub loads its rules and no index lines, has no Stored 
 
 test('session.start injects Standing memory, also outside a repository, and names a layer over budget', async () => {
 	const { repo, env } = machine();
-	legacyRecord(env, personalLayer(memoryHome(env)), 'stage-files-by-name', { type: 'rule', summary: 'Stage files by name.' });
-	seedRecord(env, projectLayerOfKey(memoryHome(env), 'github.com/someone/project'), 'a-project-fact', { type: 'fact', summary: 'A project fact.' });
+	legacyRecord(personalLayer(memoryHome(env)), 'stage-files-by-name', { type: 'rule', summary: 'Stage files by name.' });
+	seedRecord(projectLayerOfKey(memoryHome(env), 'github.com/someone/project'), 'a-project-fact', { type: 'fact', summary: 'A project fact.' });
 	const context = (project: unknown, settings = DEFAULT_SETTINGS) =>
 		coreModule.handlers['session.start']!({ name: 'session.start', source: 'startup', harness: 'claude', cwd: repo }, { project, settings, env, capabilities: new Set() } as never);
 

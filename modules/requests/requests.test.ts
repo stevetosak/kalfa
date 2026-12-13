@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
@@ -38,7 +38,7 @@ test('a request of a worker goes through its states in a request session of its 
 	assert.match(asked.out, /started request session new2 of Agent infra for the thread, with the nudge/);
 	const id = 'a-database-for-the-app';
 	assert.deepEqual(calls.shift(), ['start', infra, 'infra', 'request', `kalfa request ${id}: Agent work asks Agent infra: "A database for the app". Read it (kalfa request show ${id}), then take it at once: kalfa request take ${id}.`]);
-	const opened = readThread(memoryHome(base), id);
+	const opened = readThread([memoryHome(base)], id);
 	assert.equal(opened.status, 'open');
 	assert.match(asked.out, /^Do not wait in this turn: the answer comes as a later prompt\.$/m);
 	assert.deepEqual(opened.from, { agent: 'work', session: { host: 'booster', id: 'w1' } });
@@ -63,7 +63,7 @@ test('a request of a worker goes through its states in a request session of its 
 	assert.deepEqual(calls, [['close', 'new2']], 'done nudges no one and closes the request session; the asking session goes on');
 	calls.length = 0;
 
-	const thread = readThread(memoryHome(base), id);
+	const thread = readThread([memoryHome(base)], id);
 	assert.deepEqual(
 		thread.messages.map((m) => `${m.verb} ${m.by}`),
 		['request work', 'take infra', 'ask infra', 'reply work', 'answer infra', 'done work'],
@@ -101,7 +101,7 @@ test('each side may do only its own verbs, in the right status, with its text', 
 	assert.match((await request(free, base, ['new', '--to', 'infra', '--summary', 'X'], 'x', host)).error ?? '', /this session has no Agent/);
 	const dropped = await request(app, base, ['drop', 'one-thing', 'not', 'needed', 'now'], '', host);
 	assert.match(dropped.out, /is dropped now/);
-	assert.equal(readThread(memoryHome(base), 'one-thing').messages.at(-1)?.text, 'not needed now');
+	assert.equal(readThread([memoryHome(base)], 'one-thing').messages.at(-1)?.text, 'not needed now');
 });
 
 test('a nudge finds the session on the thread, else starts a request session in the store, and never goes to a main session', async () => {
@@ -114,7 +114,7 @@ test('a nudge finds the session on the thread, else starts a request session in 
 		],
 		{ 'github.com/o/infra': infra, 'github.com/o/app': '/stores/work' },
 	);
-	const thread = () => readThread(memoryHome(base), 'start-me');
+	const thread = () => readThread([memoryHome(base)], 'start-me');
 
 	const asked = await request(app, work, ['new', '--to', 'infra', '--summary', 'Start me'], 'Please.', host);
 	assert.match(asked.out, /started request session new2 of Agent infra for the thread, with the nudge/);
@@ -144,7 +144,7 @@ test('a nudge that reaches no one is said, and the thread stays written', async 
 	const none = await request(app, base, ['new', '--to', 'infra', '--summary', 'No host'], 'Please.', undefined);
 	assert.equal(none.code, 0);
 	assert.match(none.out, /no nudge to Agent infra: no session host with Agents \(booster\) on this machine; its session start lists the thread/);
-	assert.equal(readThread(memoryHome(base), 'no-host').nudged, undefined, 'no nudge, no nudged time');
+	assert.equal(readThread([memoryHome(base)], 'no-host').nudged, undefined, 'no nudge, no nudged time');
 
 	const failing: AgentHost = { ...fakeHost().host, sessions: () => { throw new KalfaError('booster list -json: the core is not running'); } };
 	const failed = await request(app, base, ['new', '--to', 'infra', '--summary', 'Host down'], 'Please.', failing);
@@ -171,7 +171,7 @@ test("hops: a request made while working on a taken thread is one further; the f
 	assert.match(fourth.out, /hop 4, it serves third/);
 	assert.match(fourth.out, /it waits for the Operator \(hop 4 of a chain\): the Operator runs kalfa request release fourth/);
 	assert.equal(calls.length, 0, 'a waiting request nudges no one');
-	assert.equal(readThread(memoryHome(base), 'fourth').waits, 'operator');
+	assert.equal(readThread([memoryHome(base)], 'fourth').waits, 'operator');
 	assert.match((await request(infra, env.infra, ['take', 'fourth'], '', host)).error ?? '', /waits for the Operator/);
 
 	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
@@ -179,7 +179,7 @@ test("hops: a request made while working on a taken thread is one further; the f
 	assert.match(released.out, /'fourth' is open now/);
 	assert.match(released.out, /started request session new\d+ of Agent infra for the thread/);
 	assert.deepEqual(calls.map((c) => c.slice(0, 4)), [['start', infra, 'infra', 'request']]);
-	const after = readThread(memoryHome(base), 'fourth');
+	const after = readThread([memoryHome(base)], 'fourth');
 	assert.equal(after.waits, undefined);
 	assert.ok(after.nudged, 'the release that reached the receiver is written as a nudge');
 	assert.equal(after.messages.at(-1)?.by, 'operator');
@@ -206,7 +206,7 @@ test('kalfa request nudge sends again to a receiver that has not taken its threa
 	calls.length = 0;
 	assert.equal((await request(app, base, ['nudge'], '', host)).out, '', 'nothing is due yet');
 	const path = threadPath(memoryHome(base), 'old-one');
-	const thread = readThread(memoryHome(base), 'old-one');
+	const thread = readThread([memoryHome(base)], 'old-one');
 	const old = new Date(Date.now() - RENUDGE_MS - 1000).toISOString();
 	assert.equal(renudgeDue({ ...thread, nudged: old }, Date.now()), true);
 	assert.equal(renudgeDue({ ...thread, nudged: old, status: 'taken' }, Date.now()), false);
@@ -216,7 +216,7 @@ test('kalfa request nudge sends again to a receiver that has not taken its threa
 	const sent = await request(app, base, ['nudge'], '', host);
 	assert.match(sent.out, /^old-one: nudged Agent infra in session new1, the one on the thread$/);
 	assert.equal(calls.length, 1);
-	assert.notEqual(readThread(memoryHome(base), 'old-one').nudged, old);
+	assert.notEqual(readThread([memoryHome(base)], 'old-one').nudged, old);
 	// Its request session ended before it took the thread: the next nudge starts another one.
 	end(sessions, 'new1');
 	age();
@@ -314,7 +314,7 @@ test('a done or a drop closes only the request sessions kalfa started for the th
 	assert.equal(calls.length, 0, 'an ended request session and the main session are not closed');
 
 	await request(app, work, ['new', '--to', 'infra', '--summary', 'Dropped'], 'x', host);
-	const receiver = readThread(memoryHome(base), 'dropped').sessions?.receiver?.id;
+	const receiver = readThread([memoryHome(base)], 'dropped').sessions?.receiver?.id;
 	end(sessions, receiver!);
 	calls.length = 0;
 	const dropped = await request(app, work, ['drop', 'dropped', 'not', 'needed'], '', host);
@@ -322,7 +322,7 @@ test('a done or a drop closes only the request sessions kalfa started for the th
 	assert.equal(calls.length, 0, 'no session is started only to stop');
 
 	await request(app, work, ['new', '--to', 'infra', '--summary', 'Stopped'], 'x', host);
-	const live = readThread(memoryHome(base), 'stopped').sessions?.receiver?.id;
+	const live = readThread([memoryHome(base)], 'stopped').sessions?.receiver?.id;
 	calls.length = 0;
 	await request(app, work, ['drop', 'stopped', 'no'], '', host);
 	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', live], ['close', live]], 'the drop reaches its live request session, which closes after that turn');
@@ -349,7 +349,7 @@ test('the receiver notes the steps of its work; a note keeps the status and nudg
 	assert.equal(calls.length, 0, 'a note nudges no one');
 	assert.match((await request(app, base, ['note', 'steps'], 'x', host)).error ?? '', /only the receiving Agent may note/);
 	assert.match((await request(infra, base, ['note', 'steps'], '', host)).error ?? '', /give the step on stdin/);
-	const last = readThread(memoryHome(base), 'steps').messages.at(-1);
+	const last = readThread([memoryHome(base)], 'steps').messages.at(-1);
 	assert.deepEqual([last?.verb, last?.by, last?.text], ['note', 'infra', 'Read the code; a worker comes next.']);
 });
 
@@ -382,7 +382,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 	assert.deepEqual([record?.header.thread, record?.header.branch, record?.header['done-when'], record?.header.status], [id, 'feat/bigger', 'the change is merged', 'open']);
 	const line = readLine(base, { host: 'booster', id: 'new2' });
 	assert.deepEqual([line?.task, line?.repo], ['feat-bigger', worktree], "the worker's Resets go on with its Task");
-	const thread = readThread(memoryHome(base), id);
+	const thread = readThread([memoryHome(base)], id);
 	assert.equal(thread.status, 'taken');
 	const note = thread.messages.at(-1);
 	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
@@ -395,7 +395,7 @@ test('a worker start that the host refused runs again with the same Task and wor
 	const refusing = { ...host, start: () => { throw new Error('the core is down'); } };
 	const failed = await request(infra, main, workerArgs(id), '', refusing);
 	assert.match(failed.error ?? '', /booster could not start the worker session: the core is down\. Task feat-bigger and its worktree stay, so the same command can run again/);
-	assert.equal(readThread(memoryHome(main), id).messages.at(-1)?.verb, 'take', 'no note before the worker started');
+	assert.equal(readThread([memoryHome(main)], id).messages.at(-1)?.verb, 'take', 'no note before the worker started');
 	const again = await request(infra, main, workerArgs(id), '', host);
 	assert.equal(again.error, undefined);
 	assert.match(again.out, /^Worktree .* exists: using it$/m);
@@ -446,7 +446,7 @@ test('a request session that takes its thread while the asker still starts it ke
 	};
 	const asked = await request(app, inSession(base, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
 	assert.equal(asked.error, undefined);
-	const thread = readThread(memoryHome(base), 'a-database');
+	const thread = readThread([memoryHome(base)], 'a-database');
 	assert.deepEqual([thread.status, thread.messages.map((m) => m.verb)], ['taken', ['request', 'take']]);
 	assert.equal(thread.sessions?.receiver?.id, 'new0');
 });
@@ -472,13 +472,12 @@ test('a thread that is dropped while its worker starts stays dropped, and the st
 	const { base, infra, main, host } = await takenByMain('A bigger change', id);
 	const start = host.start.bind(host);
 	host.start = (...args) => {
-		const home = memoryHome(base);
-		writeThread(home, applyVerb(readThread(home, id), 'drop', { side: 'asker', by: 'work', at: new Date().toISOString(), text: 'Not needed.' }), 'drop');
+		writeThread(applyVerb(readThread([memoryHome(base)], id), 'drop', { side: 'asker', by: 'work', at: new Date().toISOString(), text: 'Not needed.' }), 'drop');
 		return start(...args);
 	};
 	const started = await request(infra, main, workerArgs(id), '', host);
 	assert.match(started.out, /^Started worker session new2 of Agent infra in .* on Task feat-bigger, but the thread does not note it: 'a-bigger-change' is dropped; note needs it taken or question\.$/m);
-	const thread = readThread(memoryHome(base), id);
+	const thread = readThread([memoryHome(base)], id);
 	assert.deepEqual([thread.status, thread.messages.at(-1)?.verb], ['dropped', 'drop']);
 });
 
@@ -516,10 +515,10 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 			`kalfa request ${id}: the worker's Task feat-bigger closed (Done when holds). Read its result (kalfa request show ${id}; kalfa task show --handoff --task feat-bigger in ${worktree}), check it, then answer the thread with its proof (kalfa request answer ${id}), or give what is left to another worker.`,
 		],
 	]);
-	const note = readThread(memoryHome(base), id).messages.at(-1);
+	const note = readThread([memoryHome(base)], id).messages.at(-1);
 	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
 	assert.equal(note?.text, `Task feat-bigger closed by its worker, in ${worktree}.\nDone when: holds — merged as abc123\nDone: The change, PR #3.`);
-	assert.equal(readThread(memoryHome(base), id).status, 'taken', 'the request session answers, not the close');
+	assert.equal(readThread([memoryHome(base)], id).status, 'taken', 'the request session answers, not the close');
 });
 
 test("a worker's close whose request session ended starts another one for the thread", async () => {
@@ -528,7 +527,7 @@ test("a worker's close whose request session ended starts another one for the th
 	const reported = await closeIn(worker);
 	assert.match(reported?.context ?? '', /started request session new\d+ of Agent infra for the thread, with the nudge/);
 	assert.deepEqual(calls[0]?.slice(2, 4), ['infra', 'request']);
-	assert.equal(readThread(memoryHome(base), id).sessions?.receiver?.id, sessions.at(-1)?.id, 'the new request session is written in the thread');
+	assert.equal(readThread([memoryHome(base)], id).sessions?.receiver?.id, sessions.at(-1)?.id, 'the new request session is written in the thread');
 });
 
 test("a worker's close reports nothing where it cannot: another Agent's session, a finished thread, a Task with no thread", async () => {

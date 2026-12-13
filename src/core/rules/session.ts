@@ -12,7 +12,8 @@ import { join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
 import { readInstallState, writeInstallState } from '../install.ts';
-import { type Layer, layerTitle, memoryHome, personalLayer, projectLayer } from '../memory/home.ts';
+import { type Layer, layerTitle } from '../memory/home.ts';
+import { commonPersonalLayer } from '../memory/homes.ts';
 import { sessionContext } from '../memory/session-layers.ts';
 import type { Project } from '../project.ts';
 import { loadedRules, planRuleFiles, rulesReport, staleFiles } from './files.ts';
@@ -51,7 +52,7 @@ export function refreshUserRules(env: NodeJS.ProcessEnv, harness: string, layout
 }
 
 function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
-	const layer = personalLayer(memoryHome(env));
+	const layer = commonPersonalLayer(env);
 	const { rules: pack, problems } = scanPack(layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
 	let current = false;
@@ -74,8 +75,7 @@ function filesCurrent(root: string, layer: Layer, pack: readonly PackRule[], lay
 }
 
 /** The rules of the project's layer, which `kalfa build` writes into the repository. */
-function projectPart(env: NodeJS.ProcessEnv, project: Project, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
-	const layer = projectLayer(memoryHome(env), project);
+function projectPart(layer: Layer, project: Project, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
 	const { rules: pack, problems } = scanPack(layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
 	if (!pack.length || (layout && filesCurrent(project.root, layer, pack, layout, capabilities))) return { notice: notices.join('\n') || undefined, inReport: 0 };
@@ -97,11 +97,11 @@ function hostedPart(layer: Layer, capabilities: ReadonlySet<Capability>): RulesP
 
 /** The rules part of the session report: empty when every layer's rules load from their files. */
 export function sessionRules(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: ReadonlySet<Capability>): RulesPart {
-	const { hostedLayer } = sessionContext(env, project);
+	const { hostedLayer, projectLayer } = sessionContext(env, project);
 	const parts = [
 		personalPart(env, harness, layouts.user, capabilities),
 		...(hostedLayer ? [hostedPart(hostedLayer, capabilities)] : []),
-		...(project ? [projectPart(env, project, layouts.project, capabilities)] : []),
+		...(project && projectLayer ? [projectPart(projectLayer, project, layouts.project, capabilities)] : []),
 	];
 	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const notice = parts.map((p) => p.notice).filter(Boolean).join('\n');

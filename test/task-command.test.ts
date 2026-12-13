@@ -10,7 +10,7 @@ import { readLine, recentLines, writeLine } from '../src/core/line-of-work.ts';
 import { CHECKPOINTS_KEPT, checkpointsDir, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
-import { memoryHome } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
 import { wakePath } from '../src/core/wake.ts';
 import { promptOfResult } from '../src/core/waiting-results.ts';

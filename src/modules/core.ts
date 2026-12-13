@@ -33,8 +33,8 @@ import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { type ContextPart, cutEnd, cutList } from '../core/context-fit.ts';
 import { delegatesWork } from '../core/delegation.ts';
-import { homeProblems, type Layer, type LayerScan, memoryHome, scanLayer } from '../core/memory/home.ts';
-import { sessionContext, sessionLayers } from '../core/memory/session-layers.ts';
+import { homeProblems, type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
+import { sessionContext } from '../core/memory/session-layers.ts';
 import { sessionAgentLine } from '../core/agents.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
@@ -259,14 +259,15 @@ function fitViews(scans: { layer: Layer; scan: LayerScan }[], budgets: MemoryBud
 /** Standing memory for the session report, in at most `room` characters. */
 function memoryReport(project: Project | undefined, settings: Settings, env: NodeJS.ProcessEnv, room: number | undefined): ReportPart {
 	const budgets = memoryBudgets(settings);
-	const all = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
+	const { layers, place } = sessionContext(env, project);
+	const all = layers.map((layer) => ({ layer, scan: scanLayer(layer) }));
 	// The memory Module loads every Root Hub in the report, the Personal one too, each at most its limit.
 	const rootHubs = all.filter(({ scan }) => rootHubOf(scan.records)).length;
 	const views = fitViews(all, budgets, env, room === undefined ? undefined : room - rootHubs * budgets.rootHubChars);
 	const blocks = views.map(renderLayer).filter(Boolean);
 	// A broken file is left out and named; the other records still load.
 	const unreadable = all.flatMap(({ scan }) => scan.problems.map((p) => `kalfa: memory: left out: ${p}`));
-	const home = homeProblems(memoryHome(env)).map((p) => `kalfa: Memory home: ${p}`);
+	const home = place.reads.flatMap((dir) => homeProblems(dir).map((p) => `kalfa: Memory home: ${p}`));
 	const notices = [...home, ...views.map((v) => overBudgetNotice(v, budgetOf(v.layer, budgets))).filter(Boolean), ...unreadable];
 	const rules = views.reduce((n, v) => n + v.rules.length, 0);
 	const lines = views.reduce((n, v) => n + v.index.length, 0);

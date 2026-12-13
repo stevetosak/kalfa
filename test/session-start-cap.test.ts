@@ -14,7 +14,8 @@ import { startTask } from '../src/cli/commands/task.ts';
 import { registryPath, ROLES, type Role } from '../src/core/agents.ts';
 import { contextSizes } from '../src/core/context-size.ts';
 import { writeLine } from '../src/core/line-of-work.ts';
-import { memoryHome, personalLayer, projectLayerOfKey, writeRecords } from '../src/core/memory/home.ts';
+import { personalLayer, projectLayerOfKey, writeRecords } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { loadProject } from '../src/core/project.ts';
 import { commitPack, type PackRule } from '../src/core/rules/pack.ts';
 import { readRecord, recordPath, type WorkPart, writeRecord } from '../src/core/task-record.ts';
@@ -42,14 +43,14 @@ function seedMemory(env: NodeJS.ProcessEnv): void {
 	const home = memoryHome(env);
 	for (const layer of [personalLayer(home), projectLayerOfKey(home, KEY)]) {
 		const header = { schema: 1 as const, type: 'hub' as const, status: 'active' as const, summary: `The map of ${layer.label}.`, created: '2026-11-01', confirmed: '2026-11-01' };
-		writeRecords(home, [{ layer, record: { id: 'root', header, body: range(80).map((n) => `- Subject ${n}: [[hub-of-subject-${n}]]`).join('\n') } }], 'root hub');
+		writeRecords([{ layer, record: { id: 'root', header, body: range(80).map((n) => `- Subject ${n}: [[hub-of-subject-${n}]]`).join('\n') } }], 'root hub');
 	}
 	const rules = range(15).map((n): PackRule => ({ id: `rule-${n}`, form: 'always', text: `Rule ${n} holds here ${'and here '.repeat(30)}.\nWhy: ${'a reason '.repeat(40)}.` }));
-	commitPack(home, [{ layer: projectLayerOfKey(home, KEY), write: rules }], 'rules');
+	commitPack([{ layer: projectLayerOfKey(home, KEY), write: rules }], 'rules');
 	writeFileSync(registryPath(home), `schema: 1\nagents:\n  app:\n    store: ${KEY}\n  infra:\n    store: github.com/o/infra\n`);
 	for (const n of range(12)) {
-		const thread = openThread({ id: `ask-${n}`, summary: long(`summary ${n}`), from: { agent: 'infra' }, to: 'app', text: 't', at: new Date().toISOString() });
-		writeThread(home, { ...thread, sessions: { receiver: REQUEST_SESSION } }, 'a request');
+		const thread = openThread({ home, id: `ask-${n}`, summary: long(`summary ${n}`), from: { agent: 'infra' }, to: 'app', text: 't', at: new Date().toISOString() });
+		writeThread({ ...thread, sessions: { receiver: REQUEST_SESSION } }, 'a request');
 	}
 }
 

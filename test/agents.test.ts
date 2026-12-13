@@ -15,7 +15,8 @@ import { layerFor, layerName } from '../src/cli/layers.ts';
 import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgent, unowned } from '../src/core/agents.ts';
 import type { BoosterProject } from '../src/core/booster.ts';
 import { readBuildState, writeBuildState } from '../src/core/build.ts';
-import { type Layer, memoryHome, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { type Layer, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { sessionContext } from '../src/core/memory/session-layers.ts';
 import { readPack } from '../src/core/rules/pack.ts';
 import { sessionRules } from '../src/core/rules/session.ts';
@@ -62,11 +63,12 @@ const project = (root: string) => ({ root, file: undefined });
 const labels = (layers: Layer[]) => layers.map((l) => `${l.label}${l.agent ? ` [${l.agent}]` : ''}`);
 
 test('the registry lists each Agent with its Store, the one repository it owns; an Agent with no Store owns none; no file is no Agent', () => {
-	const agents = readRegistry(memoryHome(machine()));
+	const home = memoryHome(machine());
+	const agents = readRegistry(home);
 	assert.deepEqual(agents, [
-		{ name: 'infra', store: 'github.com/o/infra', systems: ['cluster'] },
-		{ name: 'work', store: 'github.com/o/work', systems: [] },
-		{ name: 'tools', store: undefined, systems: [] },
+		{ name: 'infra', home, store: 'github.com/o/infra', systems: ['cluster'] },
+		{ name: 'work', home, store: 'github.com/o/work', systems: [] },
+		{ name: 'tools', home, store: undefined, systems: [] },
 	]);
 	assert.deepEqual(registryProblems(agents), []);
 	assert.deepEqual(ownersOf(agents, 'github.com/o/work').map((a) => a.name), ['work']);
@@ -100,13 +102,13 @@ test("a registry that still has 'repositories' is refused, with the Agent and wh
 test("the owner of the repository is the session's Agent, over the name the session host gives; a free folder takes the host's name", () => {
 	const env = machine();
 	const home = memoryHome(env);
-	const owned = sessionAgent(home, { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' }, 'github.com/o/work');
+	const owned = sessionAgent([home], { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' }, 'github.com/o/work');
 	assert.deepEqual([owned.agent?.agent.name, owned.agent?.by, owned.agent?.role], ['work', 'owner', 'worker']);
 	assert.match(owned.notes.join('\n'), /named the Agent infra, but work owns this repository/);
-	const free = sessionAgent(home, { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' }, 'github.com/o/free');
+	const free = sessionAgent([home], { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' }, 'github.com/o/free');
 	assert.deepEqual([free.agent?.agent.name, free.agent?.by, free.agent?.role, free.notes], ['infra', 'host', 'main', []]);
-	assert.deepEqual(sessionAgent(home, env, 'github.com/o/free'), { notes: [] });
-	const unknown = sessionAgent(home, { ...env, KALFA_AGENT: 'nobody', KALFA_AGENT_ROLE: 'boss' }, undefined);
+	assert.deepEqual(sessionAgent([home], env, 'github.com/o/free'), { notes: [] });
+	const unknown = sessionAgent([home], { ...env, KALFA_AGENT: 'nobody', KALFA_AGENT_ROLE: 'boss' }, undefined);
 	assert.equal(unknown.agent, undefined);
 	assert.match(unknown.notes.join('\n'), /KALFA_AGENT_ROLE=boss is not a role/);
 	assert.match(unknown.notes.join('\n'), /KALFA_AGENT=nobody names no Agent/);
@@ -114,12 +116,12 @@ test("the owner of the repository is the session's Agent, over the name the sess
 
 test('a broken registry, or a repository with two owners, gives the session no Agent and a note, never an error', () => {
 	const broken = machine('schema: 1\nagents: [work]\n');
-	const result = sessionAgent(memoryHome(broken), { ...broken, KALFA_AGENT: 'work' }, 'github.com/o/app');
+	const result = sessionAgent([memoryHome(broken)], { ...broken, KALFA_AGENT: 'work' }, 'github.com/o/app');
 	assert.equal(result.agent, undefined);
 	assert.match(result.notes.join('\n'), /the Agent registry is left out/);
 	assert.deepEqual(labels(sessionContext(broken, project(repo('app'))).layers), ['personal', 'github.com/o/app']);
 	const twice = machine(TWO_OWNERS);
-	const shared = sessionAgent(memoryHome(twice), twice, 'github.com/o/app');
+	const shared = sessionAgent([memoryHome(twice)], twice, 'github.com/o/app');
 	assert.equal(shared.agent, undefined);
 	assert.match(shared.notes.join('\n'), /github.com\/o\/app has 2 owners in the registry \(a, b\)/);
 });
