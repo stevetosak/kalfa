@@ -3,12 +3,14 @@
 // answers; the asking Agent replies and marks it done; either side drops it.
 // Each write is one commit in the Memory home, then a nudge to the other side
 // (nudge.ts), which may start a request session for the thread; a done or a
-// drop closes the thread's request sessions. `release` is the Operator's: the Module refuses it in an agent's
-// shell (handlers.ts). `kalfa request worker` gives a taken thread's work to a
-// worker session, and `kalfa worker` gives one the work the Operator asked of
-// this session (worker.ts).
+// drop closes the thread's request sessions and leaves the end of the thread
+// for the session the Operator talks to (results.ts). `release` is the
+// Operator's: the Module refuses it in an agent's shell (handlers.ts). `kalfa
+// request worker` gives a taken thread's work to a worker session, and `kalfa
+// worker` gives one the work the Operator asked of this session (worker.ts).
 import { type Agent, agentNamed, readRegistry, type Role } from '../../src/core/agents.ts';
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
+import { isOperatorSession } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { hostSessionOf } from '../../src/core/host-session.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
@@ -19,7 +21,7 @@ import { type Command, parseCommandArgs, UsageError } from '../../src/cli/comman
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
-import { closeSessions, deliverAll, deliveryLine, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
+import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, leaveEnds, nudgesOf, nudgeTo, recordDeliveries, renudgeDue, takeText } from './nudge.ts';
 import { applyVerb, heldBy, isLive, newThreadId, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
 import { startThreadWorker, startWorker, type WorkerDeps, type WorkerOrder, type WorkerStart } from './worker.ts';
@@ -32,7 +34,11 @@ interface Context {
 	/** The session's role, as its session host named it. */
 	role?: Role;
 	session?: SessionRef;
+	/** The Operator talks to this session, so nothing is typed into it: a result waits for their next prompt. */
+	withOperator: () => boolean;
 	host: () => AgentHost | undefined;
+	/** What a nudge, or the end of a thread, needs to reach the other sessions. */
+	delivery: () => DeliveryDeps;
 }
 
 function contextOf(io: Io, hostOf: HostOf): Context {
@@ -41,13 +47,17 @@ function contextOf(io: Io, hostOf: HostOf): Context {
 	const home = memoryHome(io.env);
 	let host: AgentHost | undefined | null = null;
 	const agent = sessionContext(io.env, project).agent;
+	const agents = readRegistry(home);
+	const theHost = () => (host === null ? (host = hostOf(io.env)) : host);
 	return {
 		home,
-		agents: readRegistry(home),
+		agents,
 		agent: agent?.agent.name,
 		role: agent?.role,
 		session: hostSessionOf(io.env),
-		host: () => (host === null ? (host = hostOf(io.env)) : host),
+		withOperator: () => isOperatorSession({ project, env: io.env }, theHost),
+		host: theHost,
+		delivery: () => ({ host: theHost(), agents, env: io.env }),
 	};
 }
 
@@ -103,10 +113,10 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		io.out(`It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
 		return 0;
 	}
-	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.host(), ctx.agents);
+	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.delivery());
 	recordDeliveries(ctx.home, thread, deliveries, true, now());
 	for (const d of deliveries) io.out(deliveryLine(d));
-	io.out('Do not wait in this turn: the answer comes as a later prompt.');
+	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here with a later prompt of the Operator.` : 'Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
 
@@ -124,10 +134,10 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 		const next = applyVerb(thread, verb, { side, by: side === 'operator' ? 'operator' : ctx.agent!, at: now(), text, session: ctx.session });
 		writeThread(ctx.home, next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
 		io.out(`'${id}' is ${next.status} now.`);
-		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.host(), ctx.agents);
+		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.delivery());
 		const written = recordDeliveries(ctx.home, next, deliveries, verb === 'release', now());
 		for (const d of deliveries) io.out(deliveryLine(d));
-		if (verb === 'done' || verb === 'drop') for (const line of closeSessions(written, ctx.host())) io.out(line);
+		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host())]) io.out(line);
 		if (verb === 'take') io.out(`\n${threadText(next)}`);
 		return 0;
 	};
@@ -169,7 +179,7 @@ async function threadWorker(args: string[], io: Io, hostOf: HostOf): Promise<num
 	const agent = agentNamed(ctx.agents, thread.to)!;
 	const { started, noted } = startThreadWorker(thread, agent, order, workerDeps(ctx, io));
 	writeThread(ctx.home, noted, `request note ${id} (${agent.name}): worker ${started.session}`);
-	printStart(io, agent, started, '; the thread notes it', 'Its Task close writes the result in the thread and nudges this session');
+	printStart(io, agent, started, '; the thread notes it', ctx.withOperator() ? 'Its Task close writes the result in the thread, and a request session checks it and answers' : 'Its Task close writes the result in the thread and nudges this session');
 	return 0;
 }
 
@@ -182,10 +192,10 @@ async function ownWorker(args: string[], io: Io, hostOf: HostOf): Promise<number
 	if (!ctx.agent) throw new KalfaError(noAgent);
 	if (ctx.role === 'request') throw new KalfaError("a request session gives its thread's work to a worker: kalfa request worker <id>");
 	const deps = workerDeps(ctx, io);
-	if (!ctx.session) throw new KalfaError(`run it in a session of ${deps.host.name}: the worker's Task close reports to the session that starts it`);
+	if (!ctx.session) throw new KalfaError(`run it in a session of ${deps.host.name}: the result of the worker's Task is for the session that starts it`);
 	const agent = agentNamed(ctx.agents, ctx.agent)!;
 	const started = startWorker({ starter: ctx.session }, agent, order, deps);
-	printStart(io, agent, started, '', 'Its Task close tells this session the result, as a later prompt');
+	printStart(io, agent, started, '', ctx.withOperator() ? 'The result of its Task waits for this session and comes with a later prompt of the Operator' : 'Its Task close tells this session the result, as a later prompt');
 	return 0;
 }
 
@@ -201,7 +211,7 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		return 0;
 	}
 	for (const thread of due) {
-		const deliveries = deliverAll([nudgeTo(thread, 'receiver', takeText(thread))], host, ctx.agents);
+		const deliveries = deliverAll([nudgeTo(thread, 'receiver', takeText(thread))], ctx.delivery());
 		recordDeliveries(ctx.home, thread, deliveries, true, now());
 		for (const d of deliveries) io.out(`${thread.id}: ${deliveryLine(d)}`);
 	}
@@ -275,7 +285,7 @@ export function requestCommand(hostOf: HostOf = agentHostOf): Command {
 /** `kalfa worker`: a worker session for work the Operator asked of this session. */
 export function workerCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree, in a repository this session's Agent owns; its close reports to this session",
+		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree, in a repository this session's Agent owns; its result waits for this session and comes with a later prompt",
 		usage: 'kalfa worker --repo <key> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (from origin\'s default branch; a worker whose Done when holds closes its session)',
 		run: (args, io) => ownWorker(args, io, hostOf),
 	};

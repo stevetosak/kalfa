@@ -1,90 +1,30 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { registryPath } from '../../src/core/agents.ts';
-import { type AgentHost, type HostAgentSession, isAgentPrompt } from '../../src/core/agent-host.ts';
+import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
-import type { HandlerContext } from '../../src/core/modules.ts';
-import { loadProject } from '../../src/core/project.ts';
-import { loadSettings } from '../../src/core/settings.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
-import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
+import { resultsDir } from '../../src/core/waiting-results.ts';
+import { gitRepo } from '../../test/helpers.ts';
+import { end, fakeHost, handlerContext, inSession, machine, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { cloned } from '../../test/space-fixtures.ts';
-import { requestCommand, workerCommand } from './command.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { readThread, threadPath } from './threads.ts';
-import { resultPrompt, workerPrompt } from './worker.ts';
-
-const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/work', '    repositories: [github.com/o/app]', '  tools:', '    store: github.com/o/tools', ''].join('\n');
-
-function repoWithOrigin(name: string): string {
-	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
-	execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', `git@github.com:o/${name}.git`]);
-	return repo;
-}
-
-/** A machine with the requests Module on and the registry; repositories of three Agents. */
-function machine(modules = '[requests]') {
-	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: ${modules}\n` });
-	const base: NodeJS.ProcessEnv = { HOME: home };
-	mkdirSync(memoryHome(base), { recursive: true });
-	writeFileSync(registryPath(memoryHome(base)), REGISTRY);
-	return { base, app: repoWithOrigin('app'), infra: repoWithOrigin('infra'), tools: repoWithOrigin('tools') };
-}
-
-/** booster as the tests see it: the live sessions, the Project list, and every start and prompt. */
-function fakeHost(sessions: HostAgentSession[] = [], folders: Record<string, string> = {}) {
-	const calls: string[][] = [];
-	let count = sessions.length;
-	const host: AgentHost = {
-		name: 'booster',
-		sessions: () => sessions,
-		folderOf: (key) => folders[key],
-		start(dir, agent, role, prompt) {
-			calls.push(['start', dir, agent, role, prompt]);
-			const id = `new${count++}`;
-			sessions.push({ id, dir, agent, role });
-			return id;
-		},
-		prompt: (id, text) => void calls.push(['prompt', id, text]),
-		closeWhenIdle: (id) => void calls.push(['close', id]),
-	};
-	return { host, calls, sessions };
-}
-
-/** Every prompt the host was given, at a start or typed into a live session; each must pass the idle guard as another session's. */
-const promptsOf = (calls: readonly string[][]) => calls.flatMap((c) => (c[0] === 'start' ? [c[4]!] : c[0] === 'prompt' ? [c[2]!] : []));
-
-/** Ends the session `id` in the fake host's list. */
-const end = (sessions: HostAgentSession[], id: string) => sessions.splice(sessions.findIndex((s) => s.id === id), 1);
-
-/** The environment of a booster session with the id `id`. */
-const inSession = (base: NodeJS.ProcessEnv, id: string): NodeJS.ProcessEnv => ({ ...base, BOOSTER_SESSION_ID: id, BOOSTER_SOCKET: '/run/booster.sock' });
-
-async function request(cwd: string, env: NodeJS.ProcessEnv, args: string[], stdin = '', host?: AgentHost) {
-	const io = captureIo(cwd, env, stdin);
-	try {
-		const code = await requestCommand(() => host).run(args, io);
-		return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
-	} catch (error) {
-		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: error.message };
-		throw error;
-	}
-}
+import { workerPrompt } from './worker.ts';
 
 const homeLog = (env: NodeJS.ProcessEnv) => execFileSync('git', ['-C', memoryHome(env), 'log', '--format=%s'], { encoding: 'utf8' }).trim().split('\n').reverse();
 
-test('a request goes through its states in a request session of its own, each write a commit, each nudge to the other side', async () => {
+test('a request of a worker goes through its states in a request session of its own, each write a commit, each nudge to the other side', async () => {
 	const { base, app, infra } = machine();
-	const work = inSession(base, 'w1');
+	const work = { ...inSession(base, 'w1'), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: 'worker' };
 	const { host, calls } = fakeHost(
 		[
-			{ id: 'w1', dir: app, agent: 'work' },
+			{ id: 'w1', dir: app, agent: 'work', role: 'worker' },
 			{ id: 'i1', dir: infra, agent: 'infra', role: 'main' },
 		],
 		{ 'github.com/o/infra': infra },
@@ -98,6 +38,7 @@ test('a request goes through its states in a request session of its own, each wr
 	assert.deepEqual(calls.shift(), ['start', infra, 'infra', 'request', `kalfa request ${id}: Agent work asks Agent infra: "A database for the app". Read it (kalfa request show ${id}), then take it at once: kalfa request take ${id}.`]);
 	const opened = readThread(memoryHome(base), id);
 	assert.equal(opened.status, 'open');
+	assert.match(asked.out, /^Do not wait in this turn: the answer comes as a later prompt\.$/m);
 	assert.deepEqual(opened.from, { agent: 'work', session: { host: 'booster', id: 'w1' } });
 	assert.deepEqual(opened.sessions, { receiver: { host: 'booster', id: 'new2' } }, 'the request session is written in the thread');
 	assert.ok(opened.nudged, 'a nudge that reached the receiver is written');
@@ -303,10 +244,6 @@ test('the Module must be on', async () => {
 	assert.match((await request(app, base, ['list'], '', fakeHost().host)).error ?? '', /the requests Module is not on here/);
 });
 
-function handlerContext(cwd: string, env: NodeJS.ProcessEnv): HandlerContext {
-	return { project: loadProject(cwd), settings: loadSettings(env), env, capabilities: new Set(['context-injection']) };
-}
-
 test('the session start of an Agent lists its live threads; a worker and a session with no Agent get none', async () => {
 	const { base, app, infra } = machine();
 	const host = fakeHost().host;
@@ -379,7 +316,7 @@ test('a done or a drop closes only the request sessions kalfa started for the th
 	end(sessions, receiver!);
 	calls.length = 0;
 	const dropped = await request(app, work, ['drop', 'dropped', 'not', 'needed'], '', host);
-	assert.match(dropped.out, /no nudge to Agent infra: no session on the thread lives, so none has work to stop/);
+	assert.match(dropped.out, /no nudge to Agent infra: no session that takes a nudge is on the thread, so none has work to stop/);
 	assert.equal(calls.length, 0, 'no session is started only to stop');
 
 	await request(app, work, ['new', '--to', 'infra', '--summary', 'Stopped'], 'x', host);
@@ -555,55 +492,12 @@ test("a worker's close reports nothing where it cannot: another Agent's session,
 	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
 });
 
-/** `kalfa worker` run in `cwd`. */
-async function worker(cwd: string, env: NodeJS.ProcessEnv, args: string[], host?: AgentHost) {
-	const io = captureIo(cwd, env, '');
-	try {
-		const code = await workerCommand(() => host).run(args, io);
-		return { code, out: io.stdout.join('\n'), error: undefined as string | undefined };
-	} catch (error) {
-		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), error: error.message };
-		throw error;
-	}
-}
-
-const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['--repo', repo, '--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
-
-/** The main session of Agent infra, i1, beside another session of it and a shell, with its repository on disk. */
-function ownMachine() {
-	const { base, infra, app } = machine();
-	const repo = cloned();
-	const { host, calls, sessions } = fakeHost(
-		[
-			{ id: 'i1', dir: infra, agent: 'infra', role: 'main' },
-			{ id: 'i2', dir: infra },
-			{ id: 'sh', dir: infra, shell: true },
-		],
-		{ 'github.com/o/infra': repo.main },
-	);
-	const main = { ...inSession(base, 'i1'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' };
-	return { base, infra, app, repo, host, calls, sessions, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
-}
-
-/** Starts the worker from `env`, closes its Task with `doneWhen`, and returns what its close does. */
-async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS.ProcessEnv, doneWhen: string) {
-	assert.equal((await worker(setup.infra, env, ownArgs(), setup.host)).error, undefined);
-	setup.calls.length = 0;
-	const record = readRecord(setup.repo.main, 'feat-own')!;
-	const closed = { ...record, header: { ...record.header, status: 'closed' as const, closed: '2026-12-12' }, close: new Map([['Done when', doneWhen]]) };
-	writeRecord(setup.worktree, closed);
-	const id = setup.sessions.at(-1)!.id;
-	const closeIn = (session: NodeJS.ProcessEnv) =>
-		taskCloseHandler(() => setup.host)({ name: 'task.close', task: 'feat-own', record: record.path, session: 's', cwd: setup.worktree } as never, handlerContext(setup.worktree, session));
-	return { id, closed, closeIn, worker: { ...inSession(setup.base, id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' } };
-}
-
 test("kalfa worker gives the Operator's own work to a worker with no thread, its Task naming the session that started it", async () => {
 	const { base, infra, repo, host, calls, main, worktree } = ownMachine();
 	const started = await worker(infra, main, ownArgs(), host);
 	assert.equal(started.error, undefined);
 	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
-	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
+	assert.match(started.out, /^The result of its Task waits for this session and comes with a later prompt of the Operator: do not wait in this turn\.$/m);
 	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: { host: 'booster', id: 'i1' } }, 'feat-own', 'feat/own')]]);
 	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
@@ -620,7 +514,7 @@ test('kalfa worker is refused where the work or its report has no place', async 
 		[{ ...main, KALFA_AGENT_ROLE: 'request' }, ownArgs(), host, /a request session gives its thread's work to a worker: kalfa request worker <id>/],
 		[main, ownArgs('feat/own', 'github.com/o/app'), host, /Agent infra does not own github\.com\/o\/app/],
 		[main, ownArgs(), undefined, /a worker session needs a session host with Agents \(booster\)/],
-		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the worker's Task close reports to the session that starts it/],
+		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the result of the worker's Task is for the session that starts it/],
 		[main, ['--repo', 'github.com/o/infra', 'No branch', '--done-when', 'x'], host, /give --repo <key> --branch <name>/],
 	];
 	for (const [env, args, h, says] of cases) assert.match((await worker(infra, env, args, h)).error ?? '', says, says.source);
@@ -631,46 +525,34 @@ test('kalfa worker is refused where the work or its report has no place', async 
 	assert.match((await worker(infra, main, ownArgs(), host)).error ?? '', /worker session new3 already works in .*feat-own; name another branch/);
 });
 
-test("the close of the Operator's own worker tells the session that started it, and a worker that is done closes", async () => {
-	const setup = ownMachine();
-	const { id, closed, closeIn, worker: own } = await ownClose(setup, setup.main, 'holds — merged as abc123');
-	assert.equal((await closeIn(own))?.context, `told session i1, which started this worker, of the result\n${CLOSES}`);
-	assert.deepEqual(setup.calls, [
-		['prompt', 'i1', resultPrompt(closed, setup.worktree)],
-		['close', id],
-	]);
-	assert.ok(promptsOf(setup.calls).every(isAgentPrompt));
-	assert.match(setup.calls[0]![2]!, /^kalfa worker result: Task feat-own closed \(Done when holds\): Make my change\. /);
+test("the close of the Operator's own worker leaves its result for the session that started it, and a worker that is done closes", async () => {
+	for (const role of ['main', undefined] as const) {
+		const setup = ownMachine();
+		const starter = role ? setup.main : { ...inSession(setup.base, 'i2') };
+		const { id, closeIn, worker: own } = await ownClose(setup, starter, 'holds — merged as abc123');
+		const asked = role ? 'i1' : 'i2';
+		assert.equal((await closeIn(own))?.context, `the result of Task feat-own waits for session ${asked}: its next prompt brings it\n${CLOSES}`);
+		assert.deepEqual(setup.calls, [['close', id]], `nothing is typed into a session with ${role ?? 'no'} role, and a result that waits is reported`);
 
-	setup.calls.length = 0;
-	assert.equal(await closeIn(setup.main), undefined, 'the starting session that closes the Task itself needs no report');
-	assert.deepEqual(setup.calls, []);
+		setup.calls.length = 0;
+		assert.equal(await closeIn(starter), undefined, 'the starting session that closes the Task itself needs no report');
+		assert.deepEqual(setup.calls, []);
+	}
 });
 
-test('a worker whose Done when does not hold, or whose result reached no one, stays open', async () => {
+test('a worker whose Done when does not hold, or whose result has no place, stays open', async () => {
 	const notMet = ownMachine();
 	const first = await ownClose(notMet, notMet.main, 'not met — the API is missing');
-	assert.equal((await first.closeIn(first.worker))?.context, 'told session i1, which started this worker, of the result');
-	assert.deepEqual(notMet.calls.map((c) => c[0]), ['prompt']);
+	assert.equal((await first.closeIn(first.worker))?.context, 'the result of Task feat-own waits for session i1: its next prompt brings it');
+	assert.deepEqual(notMet.calls, []);
 
-	const alone = ownMachine();
-	const second = await ownClose(alone, alone.main, 'holds — merged');
-	end(alone.sessions, 'i1');
+	const full = ownMachine();
+	const second = await ownClose(full, full.main, 'holds — merged');
+	rmSync(resultsDir(full.base), { recursive: true, force: true });
+	writeFileSync(resultsDir(full.base), 'a file where the folder goes');
 	const unread = await second.closeIn(second.worker);
-	assert.match(unread?.notice ?? '', /the result of Task feat-own reached no session \(neither session i1 nor a main session of Agent infra lives\); its Task Record holds it/);
-	assert.deepEqual(alone.calls, []);
-});
-
-test("a result whose starting session ended, or is a shell, goes to the Agent's main session", async () => {
-	const ended = ownMachine();
-	const first = await ownClose(ended, { ...ended.main, BOOSTER_SESSION_ID: 'i2', KALFA_AGENT_ROLE: undefined }, 'holds — merged');
-	end(ended.sessions, 'i2');
-	assert.match((await first.closeIn(first.worker))?.context ?? '', /^told session i1, the main session of Agent infra, of the result$/m);
-
-	const shell = ownMachine();
-	const second = await ownClose(shell, { ...shell.main, BOOSTER_SESSION_ID: 'sh', KALFA_AGENT_ROLE: undefined }, 'holds — merged');
-	await second.closeIn(second.worker);
-	assert.deepEqual(shell.calls[0]?.slice(0, 2), ['prompt', 'i1'], 'a prompt to a shell would run as a command');
+	assert.match(unread?.notice ?? '', /the result of Task feat-own reached no session \(.*\); its Task Record holds it/);
+	assert.deepEqual(full.calls, []);
 });
 
 test('a main session is told that each thread has its own session, with threads or without', async () => {

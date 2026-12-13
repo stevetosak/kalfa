@@ -34,6 +34,16 @@ test("the Adapter renders the merged result and sets the exit code", async () =>
 	assert.deepEqual(out.result.block, ['no push']);
 });
 
+test('what background context gave is taken away after the output is written, not before', async () => {
+	const root = gitRepo({});
+	const seen: string[] = [];
+	const io = captureIo(root, { HOME: tempDir() }, JSON.stringify({ cwd: root, prompt: 'hi' }));
+	const background = { name: 'core', handlers: { 'prompt.submit': () => ({ background: () => ({ context: 'late', given: () => seen.push(`given after ${io.stdout.length} output`) }) }) } };
+	assert.equal(await hookCommand(new Map([['fake', fakeAdapter]]), registry(background)).run(['fake', 'prompt.submit'], io), 0);
+	assert.deepEqual(JSON.parse(io.stdout[0]!).context, ['late']);
+	assert.deepEqual(seen, ['given after 1 output']);
+});
+
 test('a broken kalfa.yaml gives a notice and the Core still runs', async () => {
 	const root = gitRepo({ 'kalfa.yaml': 'schema: 7\n' });
 	const out = await run(['fake', 'session.start'], { cwd: root });

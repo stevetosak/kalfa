@@ -70,7 +70,7 @@ test('events Claude Code has no hook for are not raised by it', () => {
 	assert.equal(claudeAdapter.toEvent('task.close', { hook_event_name: 'Stop', cwd: '/' }), undefined);
 });
 
-const result = (part: Partial<DispatchResult>): DispatchResult => ({ context: [], block: [], quiet: false, stop: [], notice: [], ...part });
+const result = (part: Partial<DispatchResult>): DispatchResult => ({ context: [], block: [], quiet: false, stop: [], notice: [], given: [], ...part });
 const json = (event: CoreEvent, part: Partial<DispatchResult>) => {
 	const out = claudeAdapter.render(event, result(part));
 	assert.equal(out.exitCode, 0);

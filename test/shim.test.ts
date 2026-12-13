@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { leaveResult } from '../src/core/waiting-results.ts';
 import { tempDir, tempRepo } from './helpers.ts';
 
 const bin = tempDir();
@@ -21,9 +22,10 @@ writeFileSync(
 );
 chmodSync(join(bin, 'adapters', 'fake', 'context-probe'), 0o755);
 
-// No machine settings unless a test makes them: the Operator's own must not leak in.
+// No machine settings unless a test makes them: the Operator's own must not leak in, nor the session the tests run in.
 const machine = { XDG_CONFIG_HOME: join(tempDir(), 'config'), XDG_CACHE_HOME: join(tempDir(), 'cache') };
-const env = { ...process.env, ...machine, KALFA_NODE: stub };
+const noSession = { BOOSTER_SESSION_ID: undefined, KALFA_AGENT: undefined, KALFA_AGENT_ROLE: undefined };
+const env = { ...process.env, ...noSession, ...machine, KALFA_NODE: stub };
 
 function shimRuns(cwd: string, event: string, extra: NodeJS.ProcessEnv = {}): boolean {
 	const out = execFileSync('bash', [shim, 'fake', event], { cwd, input: '{"x":1}', env: { ...env, ...extra } }).toString();
@@ -123,6 +125,33 @@ test('a wake without a session id starts Node only when the probe cannot tell th
 	assert.equal(runs('{"x":"none"}'), true);
 	writeFileSync(join(root, '.kalfa', 'wake', 'prompt.submit.a_b_c'), '{}\n');
 	assert.equal(runs('{"session_id":"a/b c"}'), true, 'the same change as sessionTag');
+});
+
+test('a prompt starts Node while a result waits for its booster session, or for the Agent of its main session, and for no other', () => {
+	const dirs = machineSettings('session.start\n');
+	const leave = (agent: string, id?: string) => leaveResult(dirs, { agent, ...(id && { session: { host: 'booster' as const, id } }), text: 'x' });
+	const session = (id: string, agent?: string, role?: string) => ({ ...dirs, BOOSTER_SESSION_ID: id, KALFA_AGENT: agent, KALFA_AGENT_ROLE: role });
+	const root = tempRepo();
+	assert.equal(shimRuns(root, 'prompt.submit', session('s1', 'infra', 'main')), false, 'no result on this machine yet');
+
+	leave('infra', 's1');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s1')), true);
+	assert.equal(shimRuns(tempDir(), 'prompt.submit', session('s1')), true, 'also outside a repository');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s1', 'infra', 'worker')), true, 'a result that names the session, whatever its role');
+	assert.equal(shimRuns(root, 'tool.after', session('s1')), false, 'a prompt alone brings a result');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s')), false, 'the whole id counts');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2')), false);
+	assert.equal(shimRuns(root, 'prompt.submit', dirs), false, 'outside booster');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2', 'infra', 'main')), true, 'Node finds out whether s1 lives');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2', 'infra', 'request')), false);
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2', 'infra')), false);
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2', 'inf', 'main')), false, 'the whole name counts');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s2', '', 'main')), false);
+
+	leave('work');
+	assert.equal(shimRuns(root, 'prompt.submit', session('s3', 'work', 'main')), true, 'a result that names no session');
+	leave('work', 'a/b c');
+	assert.equal(shimRuns(root, 'prompt.submit', session('a/b c')), true, 'the same change as hostTag');
 });
 
 test('with machine settings, the machine table decides outside a kalfa project', () => {

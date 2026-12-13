@@ -62,6 +62,19 @@ export interface HandlerResult {
 	notice?: string;
 	/** Asks the shim to start Node on the next `event` of this session; the handler gets `data` back in `HandlerContext.wake` (core/wake.ts). */
 	wake?: { event: CoreEventName; data?: Readonly<Record<string, string>> };
+	/**
+	 * Context that can come with a later event as well. The Dispatcher asks for it after every handler has run,
+	 * and not when one of them blocks the event; `room` is what the others leave of the harness's cap, in characters.
+	 */
+	background?: (room: number) => Background | undefined;
+}
+
+/** What a handler adds in the room that is left. */
+export interface Background {
+	context?: string;
+	notice?: string;
+	/** Runs once the harness has the output, so what was given is taken away then and not before. */
+	given?: () => void;
 }
 
 /** The merged result of all handlers for one event. */
@@ -72,7 +85,12 @@ export interface DispatchResult {
 	quiet: boolean;
 	stop: string[];
 	notice: string[];
+	/** What the one who hands the result to the harness runs after it (`Background.given`). */
+	given: (() => void)[];
 }
+
+/** The context of all handlers as one text, the one a harness's cap counts. */
+export const contextText = (context: readonly string[]): string => context.join('\n\n');
 
 export const BLOCKING_EVENTS: ReadonlySet<CoreEventName> = new Set(['prompt.submit', 'command.before']);
 export const STOPPING_EVENTS: ReadonlySet<CoreEventName> = new Set(['tool.after']);

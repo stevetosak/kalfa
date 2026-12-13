@@ -14,6 +14,7 @@ import { isContinueWord } from '../../src/core/continue-word.ts';
 import { isOperatorSession } from '../../src/core/delegation.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { currentBranch } from '../../src/core/git.ts';
+import { isNotification } from '../../src/core/notification.ts';
 import { type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import type { Project } from '../../src/core/project.ts';
 import { handoffView, readRecord, taskIdOf } from '../../src/core/task-record.ts';
@@ -93,20 +94,16 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	};
 }
 
-/**
- * A turn the harness begins when a background task reports: the agent's own
- * work, which a Reset waits for, and not the conversation going on. The form
- * is Claude Code's.
- */
-const isNotification = (prompt: string): boolean => prompt.trimStart().startsWith('<task-notification>');
-
 /** The conversation goes on past the point of a Reset that still waits, so that Reset ends. */
 function endReset(event: CoreEvent, context: HandlerContext): void {
 	const host = event.subagent ? undefined : hostOf(context.env);
 	if (host && event.sessionId) endClaimOf(stateDir(context.env), host, event.sessionId);
 }
 
-/** Every prompt: the Handoff after a Reset, else the meter and the idle guard. One that begins a turn ends the Reset that waits. */
+/**
+ * Every prompt: the Handoff after a Reset, else the meter and the idle guard. One that begins a turn ends the Reset
+ * that waits; a notification does not, since it is the agent's own work, which a Reset waits for.
+ */
 function promptSubmit(event: CoreEvent, context: HandlerContext): HandlerResult | undefined {
 	const result = afterReset(event, context) ?? meter(event, context);
 	if (event.name === 'prompt.submit' && !result?.block && !isNotification(event.prompt)) endReset(event, context);

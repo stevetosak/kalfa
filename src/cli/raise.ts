@@ -23,4 +23,5 @@ export async function raise(payload: Payload, project: Project, io: Io, adapters
 export function report(result: DispatchResult, io: Io): void {
 	for (const text of result.context) io.out(text);
 	for (const text of result.notice) io.err(text);
+	for (const given of result.given) given();
 }

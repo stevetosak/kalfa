@@ -21,17 +21,20 @@
 //   nothing writes the context again unasked: a typed prompt is held once; a
 //   Monitor expiry notice is dropped; a tool result that waited on the
 //   Operator ends the turn before the request. Some prompts pass: one kalfa
-//   types for another session (a request's nudge, a worker's result), since with
-//   no one there to send it again a held one is lost and its thread stands
-//   still; notifications, scheduled prompts and slash commands; and the
+//   types for another session (a request's nudge, a worker's first prompt),
+//   since with no one there to send it again a held one is lost and its thread
+//   stands still; notifications, scheduled prompts and slash commands; and the
 //   Operator's own in a session they talk to (isOperatorSession in
 //   src/core/delegation.ts; since 2026-12-12), so the hold is for worker and
-//   request sessions and for sessions outside booster. A prompt that passes
+//   request sessions and for sessions outside booster. kalfa types no prompt
+//   into a session the Operator talks to: a result waits there and comes with
+//   a prompt that passes, so a held one does not use it up. A prompt that passes
 //   begins a turn, and a wait counts from it: the first tools of the turn can
 //   end before the transcript holds its request, and the last request there is
 //   then the one from before the pause.
 // The prompt and tool names below are Claude Code's; another harness adds its own.
 import { isAgentPrompt } from '../../src/core/agent-host.ts';
+import { isNotification } from '../../src/core/notification.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { COMPACT_NOW_AFTER, GUARD_FROM, IDLE_MS, LARGE_AT, LARGE_EVERY, REPEAT_EVERY, RESET_FROM } from './budget.ts';
 import { rewriteCost } from './pricing.ts';
@@ -125,7 +128,7 @@ function idleText(ms: number): string {
 
 /** True when every event in a task notification is a Monitor expiry notice. */
 export function onlyMonitorExpiry(prompt: string): boolean {
-	if (!prompt.trimStart().startsWith('<task-notification>')) return false;
+	if (!isNotification(prompt)) return false;
 	const events = [...prompt.matchAll(/<event>([\s\S]*?)<\/event>/g)].map((m) => m[1]!.trim());
 	return events.length > 0 && events.every((e) => e.startsWith('[Monitor expired after'));
 }
