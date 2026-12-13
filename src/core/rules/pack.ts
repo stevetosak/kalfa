@@ -61,7 +61,7 @@ export function packText(rule: PackRule): string {
 	return body;
 }
 
-const skillHeader = z.looseObject({ name: z.string().min(1), description: z.string().trim().min(1) });
+export const skillHeader = z.looseObject({ name: z.string().min(1), description: z.string().trim().min(1) });
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
 
 function readSkill(dir: string, id: string): PackRule {

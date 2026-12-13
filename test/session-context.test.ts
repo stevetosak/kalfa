@@ -4,11 +4,13 @@ import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from '
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
+import { doctorCommand } from '../src/cli/commands/doctor.ts';
 import { hookCommand } from '../src/cli/commands/hook.ts';
 import { installCommand, uninstallCommand } from '../src/cli/commands/install.ts';
 import { taskCommand } from '../src/cli/commands/task.ts';
 import { contextSizeLine, contextSizes, recordContextSize } from '../src/core/context-size.ts';
 import { memoryHome, personalLayer, projectLayer } from '../src/core/memory/home.ts';
+import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { recordPath } from '../src/core/task-record.ts';
 import { coreModule } from '../src/modules/core.ts';
@@ -94,6 +96,30 @@ test('the session report holds the Personal layer, also where the harness loads 
 
 	const without = await start(repo, env, []);
 	assert.equal(without!.context, withFiles!.context, 'the Capability does not change the memory part');
+});
+
+test('the session start and kalfa doctor name a conflict that stops each write to the Memory home, and a format newer than this kalfa', async () => {
+	const { repo, env } = machine();
+	const home = memoryHome(env);
+	const doctor = async () => {
+		const io = captureIo(repo, env);
+		await doctorCommand(adapters, () => [], () => pkg, new Map(), () => undefined).run([], io);
+		return io.stdout.join('\n');
+	};
+	assert.match(await doctor(), /^Memory home: .*memory \(none yet; the first write makes it\)$/m);
+	seedRecord(env, personalLayer(home), 'a-fact', { type: 'fact', summary: 'A fact.' });
+	assert.match(await doctor(), new RegExp(`^Memory home: .*memory \\(format: ${HOME_FORMAT}\\)$`, 'm'));
+	assert.doesNotMatch((await start(repo, env, []))!.notice!, /Memory home/);
+
+	writeFileSync(formatPath(home), `format: ${HOME_FORMAT + 1}\n`);
+	writeFileSync(join(home, 'personal', 'half.txt'), '<<<<<<< ours\n');
+	const report = (await start(repo, env, []))!;
+	const doctored = await doctor();
+	for (const problem of [/nothing can be written: .* has conflict markers in personal\/half\.txt;/, new RegExp(`its format ${HOME_FORMAT + 1} is newer than this kalfa knows \\(${HOME_FORMAT}\\): upgrade kalfa`)]) {
+		assert.match(report.notice!, new RegExp(`^kalfa: Memory home: ${problem.source}`, 'm'));
+		assert.match(doctored, new RegExp(`^ {2}problem: ${problem.source}`, 'm'));
+	}
+	assert.match(report.context!, /\[fact\] A fact\./, 'the records still load');
 });
 
 test('under a cap the rules always load and the index lines fill the room left', async () => {

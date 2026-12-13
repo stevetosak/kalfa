@@ -37,7 +37,7 @@ const headerSchema = z.strictObject({
 
 export type DeferredHeader = z.infer<typeof headerSchema>;
 
-const headerFormat: VersionedFormat<DeferredHeader> = { name: 'deferred item', current: 1, schema: headerSchema };
+export const deferredFormat: VersionedFormat<DeferredHeader> = { name: 'deferred item', current: 1, schema: headerSchema };
 
 export interface DeferredItem {
 	id: string;
@@ -56,7 +56,7 @@ export function renderItem(item: Pick<DeferredItem, 'header' | 'body'>): string 
 export function parseItem(text: string, path: string, id: string): DeferredItem {
 	const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
 	if (!match) throw new KalfaError(`${path}: a deferred item starts with a --- YAML header ---`);
-	return { id, header: parseVersioned(match[1]!, path, headerFormat), body: match[2]!.trim() };
+	return { id, header: parseVersioned(match[1]!, path, deferredFormat), body: match[2]!.trim() };
 }
 
 /** Checks a header built in code, with the same rules as a file. */

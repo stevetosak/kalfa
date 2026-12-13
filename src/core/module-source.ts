@@ -69,7 +69,7 @@ export interface ModuleSource {
 	rules: Rule[];
 }
 
-const ruleHeader = z.strictObject({ paths: z.array(z.string().min(1)).min(1).optional() });
+export const ruleHeader = z.strictObject({ paths: z.array(z.string().min(1)).min(1).optional() });
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
 
 export function parseRule(text: string, ruleName: string, path: string): Rule {
