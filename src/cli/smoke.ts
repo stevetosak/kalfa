@@ -6,7 +6,7 @@
 // outside the smoke folder changes; on a failure the folder is kept for a look.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,6 +16,7 @@ import { homeLockPath } from '../core/memory/home-lock.ts';
 import { programsOnPath } from '../core/path-lookup.ts';
 import { sleepSync } from '../core/sleep.ts';
 import type { Io } from './io.ts';
+import { JSON_SCHEMA } from './json.ts';
 import { LINKED } from './commands/link.ts';
 import { version } from './version.ts';
 
@@ -70,6 +71,29 @@ const REPO_FILES: Record<string, string> = {
 	'docs/plan.md': `---\ntype: plan\ntitle: ${PLAN_TITLE}\nstatus: active\n---\n- [ ] the first step\n`,
 	[SETTINGS]: `${JSON.stringify(OPERATOR_SETTINGS)}\n`,
 };
+
+/** What booster reads of kalfa, each with the list its document has, and how long booster waits for one. */
+const HOST_READS: Record<string, string> = {
+	'task list': 'tasks',
+	'plan list --all': 'plans',
+	'defer list --layer project': 'items',
+	'defer list --layer personal': 'items',
+	'agent list': 'agents',
+	'request list --all': 'requests',
+};
+const HOST_WAIT_MS = 10_000;
+
+/** A program in booster's place, inside an app as on macOS, where it has to be started from: it writes down its arguments, knows the Projects of the file beside it, has no live session and starts each new one. */
+const HOST_PROGRAM = `#!/bin/sh
+case $0 in *.app/Contents/MacOS/booster) ;; *) echo "started as $0, not from its app" >&2; exit 1 ;; esac
+here=\${0%/*}
+{ printf '%s\\t' "$@"; echo; } >> "$here/calls"
+case "$1 $2" in
+'list -json') echo '[]' ;;
+'project list') cat "$here/projects.json" ;;
+'new -kind') echo started ;;
+esac
+`;
 
 interface World {
 	packageRoot: string;
@@ -172,6 +196,16 @@ function installedHook(world: World, hook: string): string {
 	const command = groups.flatMap((group) => group.hooks.map((h) => h.command)).find((c) => c.includes('kalfa-hook'));
 	expect(command, `kalfa install wrote no ${hook} hook`);
 	return command;
+}
+
+/** booster as a session finds it: a script on PATH that starts the program in the app. Returns the folder of the script and that of the program. */
+function fakeHost(world: World, projects: Record<string, string>): { path: string; app: string } {
+	const path = join(world.root, 'host-path');
+	const app = join(world.root, 'booster.app', 'Contents', 'MacOS');
+	writeFiles(app, { booster: HOST_PROGRAM, 'projects.json': JSON.stringify({ projects: Object.entries(projects).map(([name, dir]) => ({ name, dir })) }) });
+	writeFiles(path, { booster: `#!/bin/sh\nexec "${join(app, 'booster')}" "$@"\n` });
+	for (const dir of [path, app]) chmodSync(join(dir, 'booster'), 0o755);
+	return { path, app };
 }
 
 /** The session report without the memory Module's recall block: its search hits may name any record, a rule record too. */
@@ -357,6 +391,53 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(logged.length === 2 && logged.every((l) => !l.first && l.hits.some((h) => h.record?.endsWith('/smoke-remembered-finding'))), `the shadow log does not hold the two prompts' hits: ${lines.join('\n')}`);
 			const short = exec(world, 'sh', ['-c', installedHook(world, 'UserPromptSubmit')], { input: hookPayload(world, 'UserPromptSubmit', { prompt: 'go on' }), env: { KALFA_NODE: join(world.root, 'no-node') } });
 			expect(short.status === 0 && short.stdout === '', `a prompt of two words started Node with the shadow log on (exit ${short.status}: ${short.stderr.trim()})`);
+		},
+	},
+	{
+		name: 'a session host such as booster: kalfa answers each of its reads in time with one JSON document and nothing else, finds it by the script on PATH, and names the folder of a worker as git does',
+		run(world) {
+			for (const module of ['plans', 'requests']) cpSync(join(world.packageRoot, 'modules', module), join(world.root, 'modules', module), { recursive: true });
+			changeProject(world, { modules: [...parse(read(world, 'kalfa.yaml')).modules, 'plans', 'requests'] });
+			const home = join(world.home, MEMORY_HOME);
+			writeFiles(home, { 'agents.yaml': stringify({ schema: 1, agents: { smoke: { store: 'local/repo' }, other: { store: 'local/other' } } }) });
+			// The host's list has the repository by a name that is not the one on disk.
+			symlinkSync(world.root, join(world.root, 'link'));
+			const host = fakeHost(world, { repo: join(world.root, 'link', 'repo'), other: join(world.root, 'other') });
+			const session = (role: string) => ({ PATH: [host.path, world.env.PATH].join(delimiter), BOOSTER_SESSION_ID: 'smoke', BOOSTER_SOCKET: join(world.root, 'socket'), KALFA_AGENT: 'smoke', KALFA_AGENT_ROLE: role });
+			const inSession = (args: string[], input = '') => {
+				const out = exec(world, 'kalfa', args, { input, env: session('main') });
+				expect(out.status === 0, `kalfa ${args.join(' ')} exited ${out.status}: ${out.stderr.trim()}`);
+				return out.stdout;
+			};
+
+			expect(inSession(['request', 'new', '--to', 'other', '--summary', 'Smoke request'], 'What and why.').includes('started request session started of Agent other'), 'kalfa request new started no session in the host');
+			const thread = join(home, 'requests', 'smoke-request.yaml');
+			writeFileSync(thread, readFileSync(thread, 'utf8').replace(/^nudged: .*$/m, 'nudged: 2026-12-01T00:00:00.000Z'));
+			expect(inSession(['request', 'nudge']).startsWith('smoke-request: started request session'), 'kalfa request nudge did not reach the host');
+
+			for (const [command, list] of Object.entries(HOST_READS)) {
+				const start = Date.now();
+				const out = inSession([...command.split(' '), '--json']);
+				expect(Date.now() - start < HOST_WAIT_MS, `kalfa ${command} --json took ${Date.now() - start} ms`);
+				expect(out.indexOf('\n') === out.length - 1, `kalfa ${command} --json printed more than one line`);
+				const document = JSON.parse(out);
+				expect(document.schema === JSON_SCHEMA && Array.isArray(document[list]), `kalfa ${command} --json has no ${list} of schema ${JSON_SCHEMA}`);
+			}
+
+			for (const args of [['add', '.'], ['-c', 'user.name=smoke', '-c', 'user.email=smoke@example.invalid', 'commit', '-q', '-m', 'smoke']]) {
+				const git = exec(world, 'git', args);
+				expect(git.status === 0, `git ${args.join(' ')} failed: ${git.stderr.trim()}`);
+			}
+			inSession(['worker', '--branch', 'feat/smoke', 'Smoke work', '--done-when', 'it works']);
+			const calls = readFileSync(join(host.app, 'calls'), 'utf8').split('\n').map((line) => line.split('\t'));
+			const start = calls.find((args) => args.includes('worker')) ?? [];
+			const dir = start[start.indexOf('-dir') + 1] ?? '';
+			expect(existsSync(dir) && realpathSync.native(dir) === dir, `the worker's folder is not named as on disk: ${dir}`);
+			expect(exec(world, 'git', ['worktree', 'list', '--porcelain']).stdout.split('\n').includes(`worktree ${dir}`), `git does not list the worker's folder as ${dir}`);
+
+			const started = exec(world, '/bin/sh', ['-c', installedHook(world, 'SessionStart')], { cwd: dir, input: hookPayload(world, 'SessionStart', { source: 'startup', cwd: dir }), env: session('worker') });
+			const context = String(JSON.parse(started.stdout || '{}').hookSpecificOutput?.additionalContext ?? '');
+			expect(started.status === 0 && context.includes('This session: Agent smoke ') && context.includes('worker session'), `the session start does not name the Agent and the role of the session (exit ${started.status}): ${started.stderr.trim()}`);
 		},
 	},
 	{

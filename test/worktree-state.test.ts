@@ -12,7 +12,7 @@ import { listRecords, readRecord } from '../src/core/task-record.ts';
 import { setWake, wakePath } from '../src/core/wake.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { fakeAdapter, registry } from './fakes.ts';
-import { captureIo, gitRepo, tempDir } from './helpers.ts';
+import { captureIo, gitRepo, otherNames, tempDir } from './helpers.ts';
 
 /** A repository with one commit and a worktree on `feat/side` next to it. */
 function repoWithWorktree() {
@@ -46,6 +46,11 @@ test('a worktree keeps its Task Records, Checkpoints, session stamp and Active d
 	markActiveDay(worktree);
 	assert.ok(!existsSync(join(worktree, '.kalfa/active-days')));
 	assert.ok(activeDays(main).includes(localDay(new Date())), 'the main checkout sees the worktree session day');
+});
+
+test('the main checkout has the name it has on disk, whatever name it was asked by', () => {
+	const { main } = repoWithWorktree();
+	for (const nameOf of otherNames) assert.equal(mainCheckout(nameOf(main)), main);
 });
 
 test('the wake markers stay in each checkout, where the hook shim looks', () => {

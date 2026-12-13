@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { KalfaError } from './errors.ts';
+import { realPath } from './same-path.ts';
 
 export const PRIVATE_DIR = '.kalfa';
 
@@ -34,12 +35,15 @@ const mains = new Map<string, string>();
 /**
  * The main checkout of the repository at `root`: `root` itself, or for a
  * worktree the checkout its `.git` file points back to. A `.git` file that is
- * not a worktree's (a submodule's) keeps `root`.
+ * not a worktree's (a submodule's) keeps `root`. It has the name it has on
+ * disk, as git gives it, whatever name the caller has (a session host's
+ * Project list, a folder the Operator typed): a worktree's folder is made from
+ * it, and booster finds a session's worktree by that name.
  */
 export function mainCheckout(root: string): string {
 	let main = mains.get(root);
 	if (main === undefined) {
-		main = root;
+		main = realPath(root);
 		if (statSync(join(root, '.git'), { throwIfNoEntry: false })?.isFile()) {
 			const common = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).stdout?.trim();
 			if (common && basename(common) === '.git') main = dirname(common);

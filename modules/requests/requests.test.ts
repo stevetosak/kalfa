@@ -11,7 +11,7 @@ import { memoryHome } from '../../src/core/memory/homes.ts';
 import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
-import { gitRepo } from '../../test/helpers.ts';
+import { gitRepo, otherNames } from '../../test/helpers.ts';
 import { end, fakeHost, handlerContext, inSession, machine, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { cloned } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
@@ -555,6 +555,18 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	const header = readRecord(repo.main, 'feat-own')?.header;
 	assert.deepEqual([header?.goal, header?.starter, header?.thread, header?.['done-when']], ['Make my change', { host: 'booster', id: 'i1' }, undefined, 'it is merged']);
 	assert.equal(readLine(base, { host: 'booster', id: 'new3' })?.task, 'feat-own', "the worker's Resets go on with its Task");
+});
+
+test("a worker's folder is named as it is on disk, as git and booster name it, when the Project list has its repository by another name", async () => {
+	for (const nameOf of otherNames) {
+		const { infra, repo, host, calls, main, worktree } = ownMachine();
+		const named = nameOf(repo.main);
+		const started = await worker(infra, main, ownArgs(), { ...host, folderOf: () => named });
+		assert.equal(started.error, undefined);
+		assert.equal(calls[0]?.[1], worktree, named);
+		const listed = execFileSync('git', ['-C', repo.main, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+		assert.match(listed, new RegExp(`^worktree ${worktree}$`, 'm'), 'git lists the worktree by the same name');
+	}
 });
 
 test('a session that loaded the skills before --repo went still starts a worker with it, and is told that nothing needs it', async () => {

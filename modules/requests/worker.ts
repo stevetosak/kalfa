@@ -14,6 +14,7 @@
 // stays open to be looked at. A worker starts no workers. An orchestrator's Task
 // reports and ends its session the same way (orchestrator.ts starts one).
 import { startTask } from '../../src/cli/commands/task.ts';
+import { taskWorktree, type TaskWorktreeDeps } from '../../src/cli/task-worktree.ts';
 import type { Agent, Role } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -26,7 +27,7 @@ import { mainCheckout } from '../../src/core/private-dir.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
-import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
+import { type GitRun, type Worktree, worktreePath } from '../../src/core/worktree.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
 import { isActor, leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
 import { applyVerb, type Thread } from './threads.ts';
@@ -53,6 +54,9 @@ export interface StartDeps {
 	git?: GitRun;
 	now: string;
 }
+
+/** A worker's start also makes its worktree. */
+export type WorkerDeps = StartDeps & TaskWorktreeDeps;
 
 export interface WorkerStart {
 	task: string;
@@ -105,13 +109,14 @@ export function reportingCheckout(agent: Agent, who: Role, { host, settings }: P
 }
 
 /** Starts a worker of `agent`, in the Agent's repository, for `source`, after the checks that keep its close able to report. */
-export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: StartDeps): WorkerStart {
+export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): WorkerStart {
 	const main = reportingCheckout(agent, 'worker', deps);
 	const task = taskIdOf(order.branch);
 	const earlier = earlierTask(main, task, source);
-	const worktree = prepareWorktree(main, order.branch, deps.git, order.base);
-	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, worktree.path));
-	if (running) throw new KalfaError(`worker session ${running.id} already works in ${worktree.path}; name another branch for other work`);
+	const path = worktreePath(main, task);
+	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, path));
+	if (running) throw new KalfaError(`worker session ${running.id} already works in ${path}; name another branch for other work`);
+	const worktree = taskWorktree(main, order.branch, deps, order.base);
 	const notes = [worktree.note];
 	if (earlier) {
 		notes.push(`Task ${task} exists for this ${'thread' in source ? 'thread' : 'work'}: using it`);
@@ -132,7 +137,7 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 }
 
 /** Starts a worker for a taken thread; returns the note of the start too, for the thread. */
-export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: StartDeps): { started: WorkerStart; note: string } {
+export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: WorkerDeps): { started: WorkerStart; note: string } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
 	const { session, task, worktree } = started;
