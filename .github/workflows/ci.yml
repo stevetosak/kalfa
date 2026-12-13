@@ -43,6 +43,20 @@ jobs:
       - run: npm run build
       - name: Clean-state smoke (Node 24)
         run: npm run smoke
+      # booster opened from Finder has the PATH of an app, asks the login shell
+      # for its environment once, and gives that to kalfa and to the sessions.
+      # The profile gets the line that kalfa link prints, and Node's folder, as
+      # a package manager adds it.
+      - name: The smoke in the environment that a session host gives, from the PATH of an app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          node=$(command -v node)
+          app_path=/usr/bin:/bin:/usr/sbin:/sbin
+          PATH=$app_path "$node" dist/kalfa.mjs link | tee link.out
+          grep -o 'export PATH="[^"]*"' link.out >> ~/.zprofile
+          echo "export PATH=\"${node%/*}:\$PATH\"" >> ~/.zprofile
+          env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh TMPDIR="$TMPDIR" PATH=$app_path \
+            /bin/zsh -l -i -c 'command -v kalfa node && kalfa doctor --smoke'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
