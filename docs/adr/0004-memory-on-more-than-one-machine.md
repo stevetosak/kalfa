@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-01
 ---
 
@@ -105,11 +105,23 @@ that changed by hand. So kalfa fetches, merges in a temporary worktree, parses
 every file of the result, and only then moves the live files with a
 fast-forward. In the spike a conflict handled this way left the live files
 untouched and kalfa went on reading and writing. `git merge-tree --write-tree`
-was rejected because it needs git 2.38, and Ubuntu 22.04 has 2.34. One machine
-runs many sessions side by side, since each worker, request and orchestrator has
-its own. A lock shared by the writes and the fast-forward covers them, and a sync
-that finds another one running leaves the work to it. The lock is built ahead of
-the rest, because those sessions need it without any sync as well.
+was rejected because it needs git 2.38, and Ubuntu 22.04 has 2.34.
+
+A merge that someone starts by hand in the live home does no harm of that kind
+any more. While a merge or a rebase is unfinished there, or a changed file holds
+conflict markers, every write to that home is refused with the file and the way
+out, and the reads go on. Markers in a file that is already committed are left
+alone, since a record can be about them.
+
+One machine runs many sessions side by side, since each worker, request and
+orchestrator has its own. The fast-forward takes the lock that every write holds
+(ADR 0002, amendment 2026-12-13). Each home has its own, so a change of both
+takes the two in one fixed order. The lock is made for a change of some
+milliseconds, and a write gives up on it after 5 s, so the fetch and the merge
+stay outside, and the sync looks under it whether the home moved meanwhile. That
+one sync at a time runs on a machine needs a lock of its own for the same reason:
+a whole sync can take longer than a write waits. A sync that finds another one
+running leaves the work to it.
 
 **A conflict stops the sync, and the agent repairs it with the Operator.** What a
 plain `git merge` joins is joined. Anything else, a result that does not parse
@@ -192,10 +204,12 @@ settings waited on a signing key, and a fetch through an SSH agent fails when th
 agent is not there. On GitHub the key is a deploy key with write access, one per
 machine. It opens one repository only, and a lost machine is cut off by deleting
 its key. It usually has no passphrase, so whoever reads that machine's disk can
-read and write the Shared home until the key is deleted. This ADR stays proposed
-until a push with such a key has been tried. kalfa refuses a remote that it
-cannot show to be private. The branch is `memory`, so the rule against a push to
-a protected branch holds for kalfa's own pushes too.
+read and write the Shared home until the key is deleted. A test on 2026-12-13
+pushed, fetched and replaced a machine's ref with such a key, and GitHub refused
+it at the owner's other repositories. kalfa refuses a remote that it cannot show
+to be private: a read of it without any login has to fail. The branch is
+`memory`, so the rule against a push to a protected branch holds for kalfa's own
+pushes too.
 
 **Each machine has a ref of its own beside the branch.** It holds the state of
 the machine (when it synced, when the Operator typed there last, and which
@@ -211,7 +225,13 @@ layer, and adding a field did not raise the schema number in the past. The home
 carries a format number that every change of a file format raises, those of the
 registry, the threads and the machine's ref included. A kalfa that finds a newer
 number does not fast-forward: it keeps its last state, still writes, and says
-that it must be upgraded.
+that it must be upgraded. The same holds in a home that already has a newer
+number, because another build of kalfa wrote to it: the files it knows are read,
+one with a field it does not know is left out, and the number is never lowered.
+The first write of a newer kalfa raises the number in the same commit, so a home
+from before the number gets it without a step of its own. A test compares the
+formats with the snapshot of the current number, so a change that forgets to
+raise it fails there and not on another machine.
 
 **A record can name its machine.** A fact about one machine's hardware, shell or
 network is true on that machine only, but worth finding from another. Such a
