@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Io } from '../src/cli/io.ts';
 import { type Layer, writeRecords } from '../src/core/memory/home.ts';
 import type { RecordStatus, RecordType } from '../src/core/memory/record.ts';
@@ -11,6 +11,19 @@ import { programsOnPath } from '../src/core/path-lookup.ts';
 export function tempDir(): string {
 	return realpathSync(mkdtempSync(join(tmpdir(), 'kalfa-test-')));
 }
+
+/** Whether the file system finds a file by its name in another case, as the one of macOS does. */
+export const ignoresCase = existsSync(tmpdir().toUpperCase());
+
+/** The ways a person or a session host can name a folder other than the disk does: behind a symbolic link, and in another case where the file system ignores it. */
+export const otherNames: readonly ((dir: string) => string)[] = [
+	(dir) => {
+		const link = join(tempDir(), 'link');
+		symlinkSync(dir, link);
+		return link;
+	},
+	...(ignoresCase ? [(dir: string) => join(dirname(dir), basename(dir).toUpperCase())] : []),
+];
 
 /** A directory that looks like a repository root (a `.git` folder), with the given files. */
 export function tempRepo(files: Record<string, string> = {}): string {

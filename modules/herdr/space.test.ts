@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
@@ -53,7 +54,7 @@ test('space open: a new Workspace gets the Preset; an open one is only focused, 
 });
 
 test('space open --task: worktree, branch and Task Record in the main checkout; only the first agent continues the Task', async () => {
-	const { dir, main } = cloned();
+	const { dir, main } = cloned({ 'kalfa.yaml': 'schema: 1\nmodules: [requests]\n', '.gitignore': '.kalfa/\n.claude/\n' });
 	const env = machine({ presets: { pair: [{ agent: 'claude' }, { agent: 'claude', label: 'review' }] }, 'space-dirs': [dir] });
 	const space = (exec: (args: string[]) => string, ...args: string[]) => spaceCommand(new Map([['claude', claudeAdapter]]), { exec }).run(['open', 'proj', ...args], captureIo('/', env));
 
@@ -61,6 +62,7 @@ test('space open --task: worktree, branch and Task Record in the main checkout; 
 	const herdr = fakeHerdr([{ workspace_id: 'w3', label: 'proj' }]);
 	await space(herdr.exec, '--task', 'feat/x', 'Side work', '--done-when', 'it works', '--preset', 'pair');
 	assert.equal(readRecord(main, 'feat-x')?.header.branch, 'feat/x');
+	assert.ok(existsSync(join(dir, 'proj.worktrees/feat-x/.claude/skills/request/SKILL.md')), 'the worktree is built, as a worker\'s is');
 	const starts = herdr.calls.filter((c) => c[0] === 'agent' && c[1] === 'start');
 	assert.equal(starts.length, 2);
 	assert.match(starts[0]!.at(-1)!, /Continue the kalfa Task feat-x/);
