@@ -245,9 +245,9 @@ the next write removes it.
 The budget of the session report (2026-11-12) held only for what the Core
 measured. Goals grew to some thousand characters once sessions wrote them for
 workers and orchestrators, each Module added lines of its own, and nothing
-looked at the sum: session starts had 12,000 to 23,000 characters, a Handoff
-after a Reset up to 23,900, and the recall of a first prompt 12,800. What a
-harness cuts then is the end, whatever stands there, and the agent is not told.
+looked at the sum: a session start had up to 23,100 characters, a Handoff after
+a Reset 23,900, and the recall of a first prompt 15,800. What a harness cuts
+then is the end, whatever stands there, and the agent is not told.
 
 **A handler names what can give way.** Beside its context it gives the parts of
 it that can get shorter: what each is, the command that shows it whole, and how
