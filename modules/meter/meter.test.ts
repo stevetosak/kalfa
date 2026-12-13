@@ -13,7 +13,7 @@ import { checkLimits } from '../../src/core/usage-limits.ts';
 import type { LastRequest } from '../../src/core/usage.ts';
 import { handlerContext } from '../../test/fakes.ts';
 import { writeRecord } from '../../src/core/task-record.ts';
-import { gitRepo, tempDir } from '../../test/helpers.ts';
+import { gitRepo, pathOf, tempDir } from '../../test/helpers.ts';
 import { COMPACT_AT, GUARD_FROM, IDLE_MS, REPEAT_EVERY } from './budget.ts';
 import { decide, type GuardInput, meterLevel, onlyMonitorExpiry, parseMeter } from './guard.ts';
 import { freshStart, meterModule } from './handlers.ts';
@@ -310,4 +310,13 @@ test('the status-line tap saves the limits where the Core reads them and hands t
 	const file = join(env.HOME, '.cache', 'kalfa', 'usage-limits.json');
 	assert.match(JSON.stringify(checkLimits(file)), /five_hour at 91%/);
 	assert.ok(JSON.parse(readFileSync(file, 'utf8')).savedAt > 0);
+});
+
+test('without jq the probe prints nothing, so Node decides, and the tap still hands the input on to the status line', () => {
+	const env = { HOME: tempDir(), PATH: pathOf('bash', 'cat') };
+	const run = (script: string, args: string[], input: string) => execFileSync('bash', [adapterScript(script), ...args], { input, encoding: 'utf8', env });
+	for (const what of ['size', 'session']) assert.equal(run('context-probe.sh', [what], JSON.stringify({ session_id: 's', transcript_path: transcript(5) })), '', what);
+	const status = JSON.stringify({ rate_limits: { five_hour: { used_percentage: 91 } } });
+	assert.equal(run('status-tap.sh', ['cat'], status), status);
+	assert.equal(existsSync(join(env.HOME, '.cache', 'kalfa', 'usage-limits.json')), false);
 });

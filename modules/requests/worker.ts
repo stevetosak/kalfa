@@ -23,6 +23,7 @@ import { isModuleOn } from '../../src/core/modules.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
+import { samePath } from '../../src/core/same-path.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
 import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
@@ -113,7 +114,7 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 	const task = taskIdOf(order.branch);
 	const earlier = earlierTask(main, task, source);
 	const worktree = prepareWorktree(main, order.branch, deps.git, order.base);
-	const running = deps.host.sessions().find((s) => s.role === 'worker' && s.dir === worktree.path);
+	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, worktree.path));
 	if (running) throw new KalfaError(`worker session ${running.id} already works in ${worktree.path}; name another branch for other work`);
 	const notes = [worktree.note];
 	if (earlier) {

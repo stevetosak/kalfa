@@ -18,6 +18,7 @@ if (verdict.warning) console.error(verdict.warning);
 
 const outfile = 'dist/kalfa.mjs';
 const shim = 'dist/kalfa-hook';
+const nodeStarter = 'dist/kalfa-node';
 
 await build({
 	entryPoints: ['src/cli/bin.ts'],
@@ -37,6 +38,8 @@ chmodSync(outfile, 0o755);
 // The shim knows the Core's events without starting Node.
 writeFileSync(shim, readFileSync('src/cli/kalfa-hook.sh', 'utf8').replace('@CORE_EVENTS@', handledEvents([coreModule]).join(' ')));
 chmodSync(shim, 0o755);
+copyFileSync('src/cli/kalfa-node.sh', nodeStarter);
+chmodSync(nodeStarter, 0o755);
 
 // Each Adapter's shell scripts, as dist/adapters/<harness>/<name>: the shim
 // runs context-probe; the harness's status line runs status-tap.

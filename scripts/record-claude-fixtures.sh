@@ -10,7 +10,8 @@ set -euo pipefail
 
 kalfa=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 version=$(claude --version | awk '{print $1}')
-work=$(mktemp -d)
+# By its real path, as Claude Code reports it: the temp folder of macOS is behind a symbolic link.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
 if [[ ${1:-} == --from ]]; then

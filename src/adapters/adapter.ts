@@ -68,6 +68,8 @@ export interface UserFiles {
 	 */
 	statusLine?(data: Record<string, unknown>, tap: string | undefined): Record<string, unknown>;
 	approvals: ApprovalLayout;
+	/** The programs the Adapter's shell scripts run that a machine can lack, and what happens without each. */
+	programs?: readonly ScriptProgram[];
 	/** The settings `kalfa install` sets to kalfa's value; `uninstall` puts back the value each had. */
 	owned?: readonly OwnedSetting[];
 	/**
@@ -118,6 +120,13 @@ export interface RuleLayout {
 	files(rules: LayerRules): { path: string; text: string }[];
 	/** Where the harness finds a skill-form rule (the `skills` Capability). */
 	skillDir(name: string): string;
+}
+
+/** A program an Adapter's shell script runs; the script works without it, with less. */
+export interface ScriptProgram {
+	name: string;
+	/** What happens without it, for `kalfa doctor`. */
+	without: string;
 }
 
 /** One user setting kalfa sets, such as the switch that turns off the harness's own memory. */

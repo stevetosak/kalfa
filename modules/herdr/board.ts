@@ -11,6 +11,7 @@
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { currentBranch } from '../../src/core/git.ts';
 import { repoRootOf } from '../../src/core/project.ts';
+import { samePath } from '../../src/core/same-path.ts';
 import { listRecords, nextStep, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
 import { CACHE_TTL_MS } from '../../src/core/usage.ts';
 import type { HerdrExec } from './launcher.ts';
@@ -199,11 +200,15 @@ export function refreshLabels(exec: HerdrExec, root: string, lookups: Lookups): 
 	const record = lookups.taskAt(root)?.record;
 	const next = record?.header.status === 'open' ? nextStep(record) : undefined;
 	const taskTokens = [...(record ? ['--token', `task=${clip(taskText(record))}`] : ['--clear-token', 'task']), ...(next ? ['--token', `next=${clip(next)}`] : ['--clear-token', 'next'])];
-	for (const agent of snapshot.agents.filter((a) => repoRootOf(a.cwd) === root)) {
+	const inRepo = (cwd: string) => {
+		const at = repoRootOf(cwd);
+		return at !== undefined && samePath(at, root);
+	};
+	for (const agent of snapshot.agents.filter((a) => inRepo(a.cwd))) {
 		exec(['pane', 'report-metadata', agent.pane_id, '--source', METADATA_SOURCE, ...taskTokens]);
 	}
 	const finished = finishedWorkspaces(snapshot, lookups);
-	const holding = new Set(snapshot.panes.filter((p) => repoRootOf(p.cwd) === root).map((p) => p.workspace_id));
+	const holding = new Set(snapshot.panes.filter((p) => inRepo(p.cwd)).map((p) => p.workspace_id));
 	const done: string[] = [];
 	for (const { workspace_id, label } of snapshot.workspaces.filter((w) => holding.has(w.workspace_id))) {
 		const isFinished = finished.has(workspace_id);

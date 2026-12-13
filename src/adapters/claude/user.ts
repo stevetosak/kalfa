@@ -107,6 +107,7 @@ export const claudeUser: UserFiles = {
 	hookPrograms,
 	statusLine: setStatusLine,
 	approvals: claudeApprovals,
+	programs: [{ name: 'jq', without: "the shim cannot read the context size, so Node starts on more events, and the status-line tap saves no usage limits" }],
 	// Claude Code sets `env` for the session and every command the agent runs.
 	agentEnv: ['env'],
 	owned: [

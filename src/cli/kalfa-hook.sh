@@ -7,7 +7,8 @@
 # The table: in a repository with kalfa.yaml, its own (the machine's Modules
 # and the project's); elsewhere the machine's, and none at all when the machine
 # settings do not exist. A missing table, or one older than a file it is made
-# from, starts Node, and Node writes it again. The session's wake marker for
+# from, starts Node, and Node writes it again (`-nt` compares whole seconds in
+# bash 3.2, the bash of macOS; isTableFresh in core/fast-path.ts does too). The session's wake marker for
 # the event (.kalfa/wake/<event>.<session>, set by a handler) starts Node once;
 # the Dispatcher removes it. The Adapter's probe reads the session id; when it
 # cannot (no jq, a harness without session ids), any marker for the event
@@ -24,7 +25,7 @@ here=$(readlink -f "${BASH_SOURCE[0]}")
 here=${here%/*}
 # Not `printf | exec node`: in a pipeline exec runs in a subshell, and the
 # shim would go on and could start Node a second time.
-run() { exec "${KALFA_NODE:-node}" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
+run() { exec "$here/kalfa-node" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
 
 probe() {
 	local probe=$here/adapters/$harness/context-probe

@@ -81,6 +81,8 @@ test('a machine Module runs in a repository without kalfa.yaml, and outside one'
 test('session.start writes the machine table; another event rewrites it only when it is stale', async () => {
 	const home = machineHome('[guardrails]');
 	const table = join(home, '.cache', 'kalfa', 'events');
+	const config = join(home, '.config', 'kalfa', 'config.yaml');
+	utimesSync(config, new Date(2010, 0), new Date(2010, 0));
 	await run(['fake', 'session.start'], { cwd: '/' }, undefined, home);
 	assert.equal(readFileSync(table, 'utf8'), 'session.start\ncommand.before\n');
 	writeFileSync(table, 'old\n');
@@ -89,6 +91,12 @@ test('session.start writes the machine table; another event rewrites it only whe
 	utimesSync(table, new Date(2000, 0), new Date(2000, 0));
 	await run(['fake', 'command.before'], { cwd: '/' }, undefined, home);
 	assert.equal(readFileSync(table, 'utf8'), 'session.start\ncommand.before\n', 'stale: written again');
+	// bash 3.2 sees no difference within a second, so the shim would start Node on every event if Node took this table for fresh.
+	writeFileSync(table, 'old\n');
+	utimesSync(config, 1_000_000.2, 1_000_000.2);
+	utimesSync(table, 1_000_000.7, 1_000_000.7);
+	await run(['fake', 'command.before'], { cwd: '/' }, undefined, home);
+	assert.equal(readFileSync(table, 'utf8'), 'session.start\ncommand.before\n', 'newer within the same second: written again');
 });
 
 test('the project table holds the machine\'s Modules too, and no machine settings means no machine table', async () => {

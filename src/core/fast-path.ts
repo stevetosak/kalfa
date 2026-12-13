@@ -64,9 +64,17 @@ export function writeMachineEventTable(env: NodeJS.ProcessEnv, modules: Iterable
 	return writeTable(path, modules, context);
 }
 
-/** The shim's rule: a table counts only when it exists and is newer than every source that exists. */
+/**
+ * The shim's rule: a table counts only when it exists and is newer than every
+ * source that exists. Newer by whole seconds, because bash 3.2 (macOS) compares
+ * no finer: a table of the same second as its source would start Node on every
+ * event, and Node must then write it again instead of taking it for fresh.
+ */
 export function isTableFresh(table: string, sources: string[]): boolean {
-	const mtime = (path: string) => statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+	const mtime = (path: string) => {
+		const ms = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+		return ms === undefined ? undefined : Math.floor(ms / 1000);
+	};
 	const at = mtime(table);
 	if (at === undefined) return false;
 	return sources.every((source) => {

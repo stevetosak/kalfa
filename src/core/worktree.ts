@@ -10,6 +10,7 @@ import { KalfaError } from './errors.ts';
 import { currentBranch } from './git.ts';
 import { mainCheckout } from './private-dir.ts';
 import { repoRootOf } from './project.ts';
+import { samePath } from './same-path.ts';
 import { taskIdOf } from './task-record.ts';
 
 export type GitRun = (cwd: string, args: string[]) => string;
@@ -63,7 +64,7 @@ export function prepareWorktree(main: string, branch: string, git: GitRun = gitR
 	const unused = base ? `; --base ${base} is not used, the branch exists` : '';
 	if (existsSync(path)) {
 		const root = repoRootOf(path);
-		if (root !== path || mainCheckout(path) !== main) throw new KalfaError(`${path} exists and is not a worktree of ${main}; move it away`);
+		if (root !== path || !samePath(mainCheckout(path), main)) throw new KalfaError(`${path} exists and is not a worktree of ${main}; move it away`);
 		const on = currentBranch(path);
 		if (on !== branch) throw new KalfaError(`the worktree ${path} is on ${on ?? 'no branch'}, not ${branch}`);
 		return { path, note: `Worktree ${path} (${branch}) exists: using it${unused}` };

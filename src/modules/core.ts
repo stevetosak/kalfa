@@ -48,6 +48,7 @@ import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition }
 import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
+import { samePath } from '../core/same-path.ts';
 import { briefView, compactFocus, listRecords, nextLine, nextStep, readRecord, type TaskRecord } from '../core/task-record.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
 import { handoffOf } from './parts.ts';
@@ -130,7 +131,7 @@ function continuation(project: Project, env: NodeJS.ProcessEnv): Continuation | 
 
 /** After /clear: the brief for the Operator, a pointer for the agent, and a wake for the first prompt. */
 function clearReport({ record, repo, from }: Continuation, root: string, env: NodeJS.ProcessEnv): ReportPart {
-	const elsewhere = repo === root ? '' : ` in ${repo}`;
+	const elsewhere = samePath(repo, root) ? '' : ` in ${repo}`;
 	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
 	const handoff = `kalfa task show --handoff --task ${record.id}${elsewhere}`;
 	// An orchestrator session has no work but its Task, and a result of one of its parts can be the first prompt.
@@ -296,7 +297,7 @@ const GO_ON_BY_WORKER = 'Go on with the work its Next names, but do no implement
 
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
 function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): string {
-	const elsewhere = repo === root ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
+	const elsewhere = samePath(repo, root) ? '' : ` Its repository is ${repo}, not this session's folder: run its kalfa commands there.`;
 	const open = record.header.status === 'open';
 	if (open && !delegates) return `The Operator continues Task ${record.id}.${elsewhere} ${ASK_WHAT_WAITS} ${handoffContext(record, repo, env)}`;
 	return [

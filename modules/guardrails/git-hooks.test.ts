@@ -7,13 +7,13 @@ import { packageRoot } from '../../src/core/package-root.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { GIT_HOOK_NAMES, gitHooksDir, gitHooksEnv, gitHooksStep, RUNNER } from './git-hooks.ts';
 
-const KALFA = join(packageRoot(), 'src', 'cli', 'bin.ts');
+const CHECK = { node: join(packageRoot(), 'src', 'cli', 'kalfa-node.sh'), kalfa: join(packageRoot(), 'src', 'cli', 'bin.ts') };
 const context = (env: NodeJS.ProcessEnv, dryRun = false) => ({ env, moduleDir: '/modules/guardrails', dryRun });
 
 test('the step writes the runner and one wrapper per hook name, reports a dry run, and removes only its own folder', () => {
 	const env = { HOME: tempDir() };
 	const dir = gitHooksDir(env);
-	const step = gitHooksStep({ kalfa: KALFA, version: () => [2, 34] });
+	const step = gitHooksStep({ check: CHECK, version: () => [2, 34] });
 
 	assert.match(step.install(context(env, true)).join('\n'), /^git hooks: write 28 file\(s\) in .*git-hooks/);
 	assert.equal(existsSync(dir), false, 'a dry run writes nothing');
@@ -43,16 +43,16 @@ test('the step writes the runner and one wrapper per hook name, reports a dry ru
 
 test('the step reports a git that reads no config from the environment, or no git', () => {
 	const env = { HOME: tempDir() };
-	assert.match(gitHooksStep({ kalfa: KALFA, version: () => [2, 30] }).install(context(env, true)).join('\n'), /git 2\.30 reads no config from the environment/);
-	assert.match(gitHooksStep({ kalfa: KALFA, version: () => undefined }).install(context(env, true)).join('\n'), /git does not answer/);
-	assert.doesNotMatch(gitHooksStep({ kalfa: KALFA, version: () => [3, 0] }).install(context(env, true)).join('\n'), /problem/);
+	assert.match(gitHooksStep({ check: CHECK, version: () => [2, 30] }).install(context(env, true)).join('\n'), /git 2\.30 reads no config from the environment/);
+	assert.match(gitHooksStep({ check: CHECK, version: () => undefined }).install(context(env, true)).join('\n'), /git does not answer/);
+	assert.doesNotMatch(gitHooksStep({ check: CHECK, version: () => [3, 0] }).install(context(env, true)).join('\n'), /problem/);
 });
 
 /** A repository with one commit, a bare remote, and the hooks folder installed; `git` runs as the agent's git. */
 function agentRepo() {
 	const at = tempDir();
 	const env = { HOME: at, XDG_CONFIG_HOME: join(at, 'config'), PATH: process.env.PATH, KALFA_NODE: process.execPath, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-	gitHooksStep({ kalfa: KALFA }).install(context(env));
+	gitHooksStep({ check: CHECK }).install(context(env));
 	const agent = { ...env, ...gitHooksEnv(gitHooksDir(env)) };
 	const work = join(at, 'work');
 	execFileSync('git', ['init', '-q', '--bare', join(at, 'remote')], { env });

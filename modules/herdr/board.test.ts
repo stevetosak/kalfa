@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeAdapter } from '../../src/adapters/claude/adapter.ts';
@@ -137,6 +137,11 @@ test('labels: the repository\'s agent panes get the task and next tokens, its wo
 	const [paneReport, spaceReport] = after.calls.filter((c) => c[1] === 'report-metadata');
 	assert.deepEqual(paneReport!.slice(5), ['--token', 'task=feat-done (closed)', '--clear-token', 'next']);
 	assert.deepEqual(spaceReport!.slice(5), ['--token', 'finished=finished']);
+
+	const link = join(tempDir(), 'link');
+	symlinkSync(closed, link);
+	const linked = fakeHerdr(snapshotOf([agent('w1:p1', link)]));
+	assert.deepEqual(refreshLabels(linked.exec, closed, diskLookups(new Map(), {}, 0)), ['space-w1'], 'a pane that names the repository by another path');
 });
 
 test('the session use comes from the transcript: context, time since the last request, and the cache against its TTL', () => {

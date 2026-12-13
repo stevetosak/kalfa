@@ -90,10 +90,11 @@ function checkout(): string {
 test('link points the bin folder at this checkout, unlink removes only those links', async () => {
 	const pkg = checkout();
 	const bin = join(tempDir(), 'bin');
-	const env = { KALFA_BIN_DIR: bin };
+	const env = { KALFA_BIN_DIR: bin, PATH: `/nowhere:${bin}` };
 	const linked = await run(linkCommand(() => pkg), tempDir(), [], env);
 	assert.match(linked.out, new RegExp(`link ${bin}/kalfa → ${pkg}/dist/kalfa\\.mjs\\nlink ${bin}/kalfa-hook → ${pkg}/dist/kalfa-hook`));
 	assert.equal((await run(linkCommand(() => pkg), tempDir(), [], env)).out, `kalfa runs from ${pkg}`, 'a second link changes nothing');
+	assert.match((await run(linkCommand(() => pkg), tempDir(), [], { ...env, PATH: '/nowhere' })).out, new RegExp(`\\n${bin} is not on PATH, so a shell does not find kalfa: .*~/\\.zprofile`));
 
 	const other = checkout();
 	await assert.rejects(run(linkCommand(() => other), tempDir(), [], env), /links to .*; run kalfa unlink from that checkout first/);
