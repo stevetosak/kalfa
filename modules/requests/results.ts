@@ -14,10 +14,12 @@
 // Operator's can come first and bring the result; the late one is then stopped
 // and starts no second turn. It is not blocked: Claude Code puts the text of a
 // blocked prompt back into the input, where it is unsent text to booster, which
-// then types no other prompt that waits (seen live on 2026-12-13). What stays to wait, because its kind is not typed,
-// no session lives or the host did not take the prompt, the host is told of, so
-// the Operator learns of it with no window open; booster works out who gets it
-// by the same rule.
+// then types no other prompt that waits (seen live on 2026-12-13).
+//
+// The host is told of each result that has to wait, because its kind is not
+// typed, no session lives or the host did not take the prompt, so the Operator
+// learns of it with no window open; booster works out who gets it by the same
+// rule.
 //
 // Only a prompt brings a result, never the session start: what a session start
 // gives is gone when a /clear or a core restart comes before the first turn,
@@ -96,7 +98,7 @@ const ownPrompt = ({ kind, line, show }: Left, id: string): string =>
 		`${line}${/[.!?…]$/.test(line) ? '' : '.'} Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
 	);
 
-/** Sends the result `id` to the live session it is for; returns whether the host took it, or why not. None when it is not typed there. */
+/** Sends the result `id` as a prompt to the live session it is for, when its kind is typed; returns whether the host took it, and why not when it refused. */
 function sendPrompt(left: Left, id: string, { session }: Receiver, host: AgentHost | undefined): { sent: boolean; why?: string } {
 	if (!TYPED[left.kind] || !host || !session) return { sent: false };
 	try {
