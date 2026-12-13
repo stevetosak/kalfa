@@ -9,3 +9,4 @@ plans:
   - docs/plan-memory-revision.md
   - docs/plan-agents.md
   - docs/plan-agent-per-repository.md
+  - docs/plan-memory-sync.md
