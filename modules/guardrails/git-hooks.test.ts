@@ -118,7 +118,7 @@ test("only the agent's git is checked; a kalfa that cannot run refuses the push;
 
 	const broken = sh('git push -q origin main:feat/b', { ...agent, KALFA_NODE: '/nonexistent/node' });
 	assert.notEqual(broken.status, 0);
-	assert.match(broken.stderr, /the push check could not run \(exit 127\), so the push is refused/);
+	assert.match(broken.stderr, /the push check could not run \(exit 12[67]\), so the push is refused/);
 
 	sh(`git config core.hooksPath ${gitHooksDir(env)}`, env);
 	assert.equal(sh('git push -q origin main:feat/c').status, 0);

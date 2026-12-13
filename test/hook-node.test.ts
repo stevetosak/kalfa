@@ -62,7 +62,8 @@ test('a hook runs KALFA_NODE, else the Node on PATH, else the recorded one; with
 	assert.equal(start({ ...bare, PATH: path }).stdout, 'the Node on PATH\n');
 	const named = fakeNode(join(home, 'named'), 'KALFA_NODE');
 	assert.equal(start({ ...bare, PATH: path, KALFA_NODE: named }).stdout, 'KALFA_NODE\n');
-	assert.equal(start({ ...bare, KALFA_NODE: '/nowhere/node' }).status, 127, 'a KALFA_NODE that is gone does not fall back');
+	// sh says 127 on Linux and 126 on macOS.
+	assert.match(String(start({ ...bare, KALFA_NODE: '/nowhere/node' }).status), /^12[67]$/, 'a KALFA_NODE that is gone does not fall back');
 
 	writeFileSync(hookNodePath(bare), '/nowhere/node\n');
 	assert.match(start(bare).stderr, /names none that is there/);
