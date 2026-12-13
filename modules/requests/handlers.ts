@@ -13,12 +13,12 @@
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list: its Task is its work.
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
-import { readRegistry, type Role } from '../../src/core/agents.ts';
+import { readRegistries, type Role } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { type ContextPart, cutList } from '../../src/core/context-fit.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
@@ -62,11 +62,15 @@ export const orchestratorSessionLine = (agent: string): string =>
 /** The lead of the list in a session host with Agents: the list is for the Operator's view, since each thread has its own session. */
 const HOSTED_LEAD = 'Each has its own request session, which booster nudges; work one here only when the Operator asks.';
 
+/** A list of threads as the part that gives way to the harness's cap. */
+const threadsPart = (text: string): ContextPart => ({ kind: 'threads', text, what: 'the request threads', show: 'kalfa request list', shorten: (room) => cutList(text, room, 'kalfa request list') });
+
 /** A request session: its line and the live threads it is on, so a session cleared or compacted still knows its thread. */
 function requestSessionStart(name: string, threads: readonly Thread[], context: HandlerContext): HandlerResult {
 	const own = threads.filter((t) => isLive(t) && isOn(t, hostSessionOf(context.env)));
 	if (!own.length) return { context: requestSessionLine(name) };
-	return { context: [requestSessionLine(name), 'The threads of this session (kalfa request show <id> reads one):', ...own.map(threadLine)].join('\n') };
+	const list = ['The threads of this session (kalfa request show <id> reads one):', ...own.map(threadLine)].join('\n');
+	return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
 }
 
 export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
@@ -78,11 +82,11 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 
 /** What the session start says by the session's role: its way of working, and the threads it works or lists. */
 function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | undefined {
-	const { agent } = sessionContext(context.env, context.project);
+	const { agent, place } = sessionContext(context.env, context.project);
 	if (!agent || agent.role === 'worker') return undefined;
 	const name = agent.agent.name;
 	if (agent.role === 'orchestrator') return { context: orchestratorSessionLine(name) };
-	const scan = scanThreads(memoryHome(context.env));
+	const scan = scanThreads(place.reads);
 	if (agent.role === 'request') return requestSessionStart(name, scan.threads, context);
 	const lead = [...(agent.role === 'main' ? [mainSessionLine(name)] : []), ...(delegatesWork(context, hostOf) ? [DELEGATE_LINE] : [])];
 	// Without a host that starts request sessions (Herdr), this list is the delivery.
@@ -98,7 +102,7 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const left = scan.problems.length ? `kalfa: request threads left out: ${scan.problems.join('; ')}` : undefined;
 	if (!total) return lead.length || left ? { ...(lead.length && { context: lead.join('\n') }), ...(left && { notice: left }) } : undefined;
 	let shown = 0;
-	const lines = [...lead, `Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
+	const lines = [`Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
 	for (const [title, list] of parts) {
 		if (!list.length) continue;
 		lines.push(`${title}:`);
@@ -106,7 +110,8 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	}
 	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa request list`);
 	const notice = [`kalfa: requests: ${groups.take.length} for Agent ${name} to take, ${total} live`, left].filter(Boolean).join('\n');
-	return { context: lines.join('\n'), notice };
+	const list = lines.join('\n');
+	return { context: [...lead, list].join('\n'), gives: [threadsPart(list)], notice };
 }
 
 /** What a Task close needs to report: the Task, its root, and the session that closes it. */
@@ -114,6 +119,8 @@ interface Closing {
 	record: TaskRecord;
 	root: string;
 	agent: string | undefined;
+	/** The homes it reads. */
+	homes: readonly string[];
 	context: HandlerContext;
 	host: AgentHost | undefined;
 }
@@ -124,16 +131,15 @@ interface Report extends HandlerResult {
 }
 
 /** Notes the result in the thread the Task does the work of, and nudges the thread's own session. */
-function reportInThread(id: string, { record, root, agent, context, host }: Closing): Report {
-	const home = memoryHome(context.env);
+function reportInThread(id: string, { record, root, agent, homes, context, host }: Closing): Report {
 	try {
-		const thread = readThread(home, id);
+		const thread = readThread(homes, id);
 		if (agent !== thread.to) {
 			return { reported: false, notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
 		}
-		const next = noteStep(home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
-		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistry(home), env: context.env });
-		const { lines } = recordDeliveries(home, next, deliveries, false, new Date().toISOString());
+		const next = noteStep(thread.home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
+		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistries(homes), env: context.env });
+		const { lines } = recordDeliveries(next, deliveries, false, new Date().toISOString());
 		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...lines].join('\n') };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
@@ -166,8 +172,8 @@ export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: 
 	if (!record) return undefined;
 	const { thread, starter } = record.header;
 	if (!thread && !starter) return undefined;
-	const agent = sessionContext(context.env, context.project).agent;
-	const closing: Closing = { record, root, agent: agent?.agent.name, context, host: hostOf(context.env) };
+	const { agent, place } = sessionContext(context.env, context.project);
+	const closing: Closing = { record, root, agent: agent?.agent.name, homes: place.reads, context, host: hostOf(context.env) };
 	const report = thread ? reportInThread(thread, closing) : reportToStarter(starter!, closing);
 	if (!report) return undefined;
 	const { reported, ...result } = report;

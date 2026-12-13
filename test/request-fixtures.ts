@@ -9,7 +9,7 @@ import { taskCloseHandler } from '../modules/requests/handlers.ts';
 import type { AgentHost, HostAgentSession } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { KalfaError } from '../src/core/errors.ts';
-import { memoryHome } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import type { HandlerContext } from '../src/core/modules.ts';
 import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';
@@ -96,7 +96,7 @@ const starts = (command: typeof workerCommand) => async (cwd: string, env: NodeJ
 export const worker = starts(workerCommand);
 export const orchestrator = starts(orchestratorCommand);
 
-export const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['--repo', repo, '--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
+export const ownArgs = (branch = 'feat/own') => ['--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
 
 /** The main session of Agent infra, i1, beside another session of it and a shell, with its repository on disk. */
 export function ownMachine() {

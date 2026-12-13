@@ -26,8 +26,6 @@ import { reportingCheckout, type StartDeps } from './worker.ts';
 
 /** The work given to an orchestrator. */
 export interface OrchestratorOrder {
-	/** The project key of the Agent's repository, whose main checkout it runs in. */
-	repo: string;
 	/** The name of its Task. */
 	name: string;
 	goal: string;
@@ -71,10 +69,10 @@ function earlierTask(main: string, task: string, git: StartDeps['git']): TaskRec
 	return undefined;
 }
 
-/** Starts an orchestrator of `agent` for the session `starter`, after the checks that keep its close able to report. A start the host refused runs again with the same Task. */
+/** Starts an orchestrator of `agent`, in the main checkout of the Agent's repository, for the session `starter`, after the checks that keep its close able to report. A start the host refused runs again with the same Task. */
 export function startOrchestrator(starter: HostSession, agent: Agent, order: OrchestratorOrder, deps: StartDeps): OrchestratorStart {
 	const { host, env } = deps;
-	const main = reportingCheckout(order.repo, 'orchestrator', deps);
+	const main = reportingCheckout(agent, 'orchestrator', deps);
 	const task = taskIdOf(order.name);
 	if (!task) throw new KalfaError(`--name '${order.name}' names no Task: give letters, digits or dashes`);
 	const earlier = earlierTask(main, task, deps.git);

@@ -8,7 +8,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { KalfaError } from '../../core/errors.ts';
-import { allLayers, type Layer, type LayerChoice, memoryHome, projectKey, readLayer, recordPath } from '../../core/memory/home.ts';
+import { allLayers, type Layer, type LayerChoice, projectKey, readLayer, recordPath } from '../../core/memory/home.ts';
 import { withHomeLock } from '../../core/memory/home-lock.ts';
 import { sessionLayers } from '../../core/memory/session-layers.ts';
 import { checkHeader, type MemoryRecord, renderMemoryRecord, ruleText, slugOf } from '../../core/memory/record.ts';
@@ -20,7 +20,7 @@ import { loadSettings, memoryBudgets } from '../../core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { buildProject } from './build.ts';
-import { layerFor, layerName } from '../layers.ts';
+import { homeFor, layerFor, layerName } from '../layers.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
@@ -67,8 +67,8 @@ function uniqueId(pack: readonly PackRule[], wanted: string): string {
 /**
  * Writes the Instruction files of the layers that changed: the Personal
  * layer's for each harness `kalfa install` recorded them for, this
- * repository's and its Agent's by `kalfa build`; another repository's at its
- * own build. A failure here leaves the rule saved and says what to run.
+ * repository's by `kalfa build`; another repository's at its own build. A
+ * failure here leaves the rule saved and says what to run.
  */
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
 	if (layers.some((layer) => layer.name === 'personal')) {
@@ -85,7 +85,7 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 	const agent = layers.find((layer) => layer.agent);
 	if (agent) io.out(`The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa build; until then it loads from the session report there`);
 	const project = loadProject(io.cwd);
-	if (!project || !layers.some((layer) => layer.name === 'project' && (layer.agent || layer.label === projectKey(project.root)))) return;
+	if (!project || !layers.some((layer) => layer.name === 'project' && layer.label === projectKey(project.root))) return;
 	if (!project.file) {
 		io.out("Project rules: this repository has no kalfa.yaml, so they load from the session report (kalfa init, then kalfa build, writes them as files)");
 		return;
@@ -108,8 +108,7 @@ const describe = (rule: PackRule) => (rule.form === 'path' ? `path ${rule.paths!
  * pointer to its file. One commit; nothing is written when a rule id is
  * already in a pack.
  */
-function migrateRules(io: Io, dryRun: boolean): Layer[] {
-	const home = memoryHome(io.env);
+function migrateRules(io: Io, home: string, dryRun: boolean): Layer[] {
 	const date = today();
 	const moves = allLayers(home).flatMap((layer) => {
 		const records = readLayer(layer).filter((r) => r.header.type === 'rule' && r.header.status === 'active');
@@ -137,7 +136,7 @@ function migrateRules(io: Io, dryRun: boolean): Layer[] {
 		io.out(`dry run: ${total} rule(s) would move; nothing was written`);
 		return [];
 	}
-	commitPack(home, changes, `migrate ${total} rule record(s) to the Rule packs`, { write: records });
+	commitPack(changes, `migrate ${total} rule record(s) to the Rule packs`, { write: records });
 	io.out(`Moved ${total} rule(s); each record is closed with a pointer to its file`);
 	const projects = changes.filter((c) => c.layer.name === 'project').map((c) => c.layer.label);
 	if (projects.length) io.out(`Run kalfa build in each of these repositories to write their rules as files (until then they load from the session report): ${projects.join(', ')}`);
@@ -157,12 +156,11 @@ const subcommands: Record<string, Subcommand> = {
 		const form = formOf(values) ?? { form: 'always' };
 		const wanted = values.id ?? slugOf(values.summary);
 		const text = compose(values.summary, await io.stdin());
-		const home = memoryHome(io.env);
-		const rule = withHomeLock(home, () => {
+		const rule = withHomeLock(layer.home, () => {
 			const pack = readPack(layer);
 			if (values.id && pack.some((r) => r.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
 			const rule = checkPackRule({ id: uniqueId(pack, wanted), ...form, text }, limits(io));
-			commitPack(home, [{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
+			commitPack([{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
 			return rule;
 		});
 		io.out(`Added the rule ${rule.id} (${describe(rule)}) to the ${layer.label} layer: ${packPath(layer, rule.id, rule.form)}`);
@@ -177,14 +175,13 @@ const subcommands: Record<string, Subcommand> = {
 		const name = layerName(values.layer);
 		const newForm = formOf(values);
 		const rest = (await io.stdin()).trim();
-		const home = memoryHome(io.env);
-		const { layer, rule } = withHomeLock(home, () => {
+		const { layer, rule } = withHomeLock(homeFor(io), () => {
 			const { layer, rule: old } = findRule(io, id, name);
 			const form = newForm ?? { form: old.form, paths: old.paths, description: old.description };
 			const text = compose(values.summary ?? firstLine(old.text), rest || restOf(old.text));
 			const rule = checkPackRule({ id, ...form, text }, limits(io));
 			if (isDeepStrictEqual(rule, old)) throw new KalfaError(`nothing to change in '${id}': give --summary, a form (--path, --skill, --always) or new reasons on stdin`);
-			commitPack(home, [{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
+			commitPack([{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
 			return { layer, rule };
 		});
 		io.out(`Changed the rule ${id} (${describe(rule)}) in the ${layer.label} layer`);
@@ -197,10 +194,9 @@ const subcommands: Record<string, Subcommand> = {
 		const reason = reasonWords.join(' ').replace(/\s+/g, ' ').trim();
 		if (!id || !reason) throw new UsageError('give the id and the reason: kalfa rule remove <id> "<why it no longer holds>"');
 		const name = layerName(values.layer);
-		const home = memoryHome(io.env);
-		const layer = withHomeLock(home, () => {
+		const layer = withHomeLock(homeFor(io), () => {
 			const { layer, rule } = findRule(io, id, name);
-			commitPack(home, [{ layer, remove: [rule] }], `remove rule ${id} (${layer.label}): ${reason}`);
+			commitPack([{ layer, remove: [rule] }], `remove rule ${id} (${layer.label}): ${reason}`);
 			return layer;
 		});
 		io.out(`Removed the rule ${id} from the ${layer.label} layer; the Memory home's history keeps it`);
@@ -225,8 +221,9 @@ const subcommands: Record<string, Subcommand> = {
 
 	async migrate(args, io) {
 		const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
-		if (values['dry-run']) return migrateRules(io, true);
-		return withHomeLock(memoryHome(io.env), () => migrateRules(io, false));
+		const home = homeFor(io);
+		if (values['dry-run']) return migrateRules(io, home, true);
+		return withHomeLock(home, () => migrateRules(io, home, false));
 	},
 };
 

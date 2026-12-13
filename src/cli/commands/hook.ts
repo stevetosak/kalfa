@@ -50,12 +50,13 @@ function refreshEventTables(force: boolean, context: HandlerContext, registry: R
 	}
 }
 
-/** Warns the Operator when the context nears or passes the harness's cap, and records the session start's size for `kalfa doctor`. */
+/** Tells the Operator what the context lost to the harness's cap, or that it nears it, and records the session start's size for `kalfa doctor`. */
 function checkContextSize(event: CoreEventName, adapter: Adapter, root: string | undefined, result: DispatchResult, env: NodeJS.ProcessEnv): void {
 	const chars = contextText(result.context).length;
 	const cap = adapter.contextCap;
-	if (cap !== undefined && chars > cap) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, over the ${adapter.name} cap of ${cap}; the agent sees only its start (kalfa doctor)`);
-	else if (cap !== undefined && chars > cap * NEAR_CAP) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, near the ${adapter.name} cap of ${cap}; close finished Tasks and Plans, or run the memory upkeep (kalfa doctor)`);
+	const upkeep = 'close finished Tasks and Plans, or run the memory upkeep (kalfa doctor)';
+	if (result.cut) result.notice.push(`kalfa: the context for ${event} was too long for ${adapter.name}. ${result.cut} To have it whole, ${upkeep}`);
+	else if (cap !== undefined && chars > cap * NEAR_CAP) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, near the ${adapter.name} cap of ${cap}; ${upkeep}`);
 	if (event === 'session.start') recordContextSize(env, root, adapter.name, { chars, cap, at: new Date().toISOString() });
 }
 

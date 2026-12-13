@@ -12,7 +12,8 @@ import { installCommand, uninstallCommand } from '../src/cli/commands/install.ts
 import { ruleCommand } from '../src/cli/commands/rule.ts';
 import type { Capability } from '../src/core/capabilities.ts';
 import { KalfaError } from '../src/core/errors.ts';
-import { allLayers, memoryHome, personalLayer, projectLayer, readLayer, writeRecords } from '../src/core/memory/home.ts';
+import { allLayers, personalLayer, projectKey, projectLayerOfKey, readLayer, writeRecords } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import type { MemoryRecord } from '../src/core/memory/record.ts';
 import { loadedRules, planRuleFiles, rulesReport } from '../src/core/rules/files.ts';
 import { checkPackRule, commitPack, type PackRule, readPack, scanPack } from '../src/core/rules/pack.ts';
@@ -67,7 +68,7 @@ const SKILL: PackRule = { id: 'kernel-upgrade', form: 'skill', text: 'Run sudo a
 test('a Rule pack keeps each form in its file, and reads back what it wrote', () => {
 	const { env } = machine();
 	const layer = personalLayer(memoryHome(env));
-	commitPack(memoryHome(env), [{ layer, write: [ALWAYS, SCOPED, SKILL] }], 'three rules');
+	commitPack([{ layer, write: [ALWAYS, SCOPED, SKILL] }], 'three rules');
 	assert.equal(read(layer.dir, 'rules/stage-by-name.md'), `${ALWAYS.text}\n`);
 	assert.match(read(layer.dir, 'rules/pin-images.md'), /^---\npaths:\n {2}- k8s\/\*\*\/\*\.yaml\n---\n\nPin every image/);
 	assert.match(read(layer.dir, 'skills/kernel-upgrade/SKILL.md'), /^---\nname: kernel-upgrade\ndescription: Upgrading the kernel on the laptop\.\n---\n/);
@@ -117,7 +118,7 @@ test('a harness without path-rules loads a scoped rule always, and without skill
 });
 
 test('Claude gets one file for the rules that load always and one per path-scoped rule', () => {
-	const layer = projectLayer('/m', { root: '/nowhere', file: undefined });
+	const layer = projectLayerOfKey('/m', 'local/nowhere');
 	const planned = planRuleFiles({ ...layer, label: 'github.com/someone/project' }, [ALWAYS, SCOPED, SKILL], claudeRules, ALL);
 	assert.deepEqual([...planned.files.keys()], ['.claude/rules/kalfa-project/always.md', '.claude/rules/kalfa-project/paths/pin-images.md']);
 	const always = planned.files.get('.claude/rules/kalfa-project/always.md')!;
@@ -139,7 +140,7 @@ test('the session report form names each rule and the scoped ones with their pat
 test('the personal files: kalfa owns the rules folder, links its skills, and never touches a skill it did not link', () => {
 	const { env, home } = machine();
 	const layer = personalLayer(memoryHome(env));
-	commitPack(memoryHome(env), [{ layer, write: [ALWAYS, SCOPED, SKILL] }], 'rules');
+	commitPack([{ layer, write: [ALWAYS, SCOPED, SKILL] }], 'rules');
 	const planned = planRuleFiles(layer, readPack(layer), claudeRules, ALL);
 	mkdirSync(join(home, '.claude/rules/kalfa-personal'), { recursive: true });
 	writeFileSync(join(home, '.claude/rules/kalfa-personal/stray.md'), 'old');
@@ -192,7 +193,7 @@ test('kalfa rule add, change, list and remove write the pack and commit each cha
 
 	const removed = await rule(env, repo, ['remove', 'pin', 'the', 'cluster', 'went']);
 	assert.equal(removed.code, 0, removed.error);
-	assert.deepEqual(readPack(projectLayer(memoryHome(env), { root: repo, file: undefined })), []);
+	assert.deepEqual(readPack(projectLayerOfKey(memoryHome(env), projectKey(repo))), []);
 	assert.deepEqual(gitLog(env), [
 		'remove rule pin (github.com/someone/project): the cluster went',
 		'change rule stage-files-by-name (personal, skill)',
@@ -224,10 +225,9 @@ test('kalfa rule migrate moves every active rule record into its pack, unchanged
 	const { env, repo } = machine();
 	const home = memoryHome(env);
 	const personal = personalLayer(home);
-	const project = projectLayer(home, { root: repo, file: undefined });
+	const project = projectLayerOfKey(home, projectKey(repo));
 	const fact: MemoryRecord = { ...ruleRecord('a-fact', 'A fact.'), header: { ...ruleRecord('a-fact', 'A fact.').header, type: 'fact' } };
 	writeRecords(
-		home,
 		[
 			{ layer: personal, record: ruleRecord('stage-by-name', 'Stage files by name.', 'Operator, 2026-11-01: "never add -A".') },
 			{ layer: personal, record: fact },
@@ -304,7 +304,7 @@ test('the session start loads a layer from its files, or puts its rules in the r
 	assert.deepEqual(sessionRules(project, env, 'claude', layouts, ALL), { context: undefined, notice: undefined, inReport: 0 }, 'no rules, nothing to say');
 
 	const layer = personalLayer(memoryHome(env));
-	commitPack(memoryHome(env), [{ layer, write: [ALWAYS] }, { layer: projectLayer(memoryHome(env), project), write: [SCOPED] }], 'rules');
+	commitPack([{ layer, write: [ALWAYS] }, { layer: projectLayerOfKey(memoryHome(env), projectKey(project.root)), write: [SCOPED] }], 'rules');
 	const before = sessionRules(project, env, 'claude', layouts, ALL);
 	assert.equal(before.inReport, 2);
 	assert.match(before.context!, /Rules of the Personal layer \(its Rule pack; kalfa install writes them as files\):\n- Stage files by name\./);

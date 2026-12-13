@@ -30,6 +30,8 @@ export type NudgeSide = 'asker' | 'receiver';
 
 export interface Nudge {
 	agent: string;
+	/** The home of the thread, whose registry names the Agent. */
+	home: string;
 	side: NudgeSide;
 	/** The sessions on the thread for its side, tried in order. */
 	sessions: (SessionRef | undefined)[];
@@ -41,6 +43,7 @@ export interface Nudge {
 /** The nudge of `text` to one side of `thread`. */
 export const nudgeTo = (thread: Thread, side: NudgeSide, text: string, start = true): Nudge => ({
 	agent: side === 'asker' ? thread.from.agent : thread.to,
+	home: thread.home,
 	side,
 	sessions: side === 'asker' ? [thread.from.session, thread.sessions?.asker] : [thread.taker, thread.sessions?.receiver],
 	start,
@@ -113,7 +116,10 @@ export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Deli
 		return { agent: name, side, how: 'session', id: own.id };
 	}
 	if (!nudge.start) return none('no session that takes a nudge is on the thread, so none has work to stop');
-	const agent = agentNamed(agents, name);
+	const agent = agentNamed(
+		agents.filter(({ home }) => home === nudge.home),
+		name,
+	);
 	if (!agent) return none(`no Agent ${name} in the registry`);
 	if (!agent.store) return none(`Agent ${name} has no store to start a request session in; ${LISTED}`);
 	const dir = host.folderOf(agent.store);
@@ -151,19 +157,19 @@ function deliveryLine(d: Delivery): string {
  * written, the same one when nothing changed, and a line for each delivery. A
  * refused write is one line more and no error, since the nudges are sent.
  */
-export function recordDeliveries(home: string, thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): { thread: Thread; lines: string[] } {
+export function recordDeliveries(thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): { thread: Thread; lines: string[] } {
 	const lines = deliveries.map(deliveryLine);
 	const started = deliveries.filter((d) => d.how === 'started');
 	const reached = take && deliveries.some((d) => d.side === 'receiver' && d.how !== 'none');
 	if (!started.length && !reached) return { thread, lines };
 	const agents = [...new Set(deliveries.filter((d) => d.how !== 'none').map((d) => d.agent))];
 	try {
-		const written = withHomeLock(home, () => {
-			const current = readThread(home, thread.id);
+		const written = withHomeLock(thread.home, () => {
+			const current = readThread([thread.home], thread.id);
 			const sessions = { ...current.sessions };
 			for (const d of started) sessions[d.side] = { host: d.host, id: d.id };
 			const next: Thread = { ...current, ...(started.length ? { sessions } : {}), ...(reached ? { nudged: at } : {}) };
-			writeThread(home, next, `request nudged ${thread.id} (${agents.join(', ')})`);
+			writeThread(next, `request nudged ${thread.id} (${agents.join(', ')})`);
 			return next;
 		});
 		return { thread: written, lines };

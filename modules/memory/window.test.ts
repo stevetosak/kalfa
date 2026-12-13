@@ -54,7 +54,7 @@ test('a Task id is named only as a whole word', () => {
 });
 
 test('the records outside the window move with their Checkpoints to the archive in one commit; the others stay', () => {
-	const { root, home, project, write, checkpoint } = setup();
+	const { root, home, layer, project, write, checkpoint } = setup();
 	write('feat-old');
 	checkpoint('feat-old', '2026-03-01T10:00:00.000Z');
 	checkpoint('feat-old', '2026-03-01T11:00:00.000Z');
@@ -70,7 +70,7 @@ test('the records outside the window move with their Checkpoints to the archive 
 	const checkpoints = readdirSync(checkpointsDir(root, 'feat-old'));
 	const texts = checkpoints.map((name) => readFileSync(join(checkpointsDir(root, 'feat-old'), name), 'utf8'));
 
-	assert.deepEqual(archiveOutsideWindow(project, home, 5), ['feat-old', 'feat-plan-done', 'feat-plan-gone']);
+	assert.deepEqual(archiveOutsideWindow(project, layer, 5), ['feat-old', 'feat-plan-done', 'feat-plan-gone']);
 	assert.equal(readFileSync(archived(home, 'tasks', 'feat-old.md'), 'utf8'), before);
 	assert.deepEqual(readdirSync(archived(home, 'checkpoints', 'feat-old')), checkpoints);
 	assert.deepEqual(
@@ -81,15 +81,15 @@ test('the records outside the window move with their Checkpoints to the archive 
 	for (const id of ['feat-old', 'feat-plan-done', 'feat-plan-gone']) assert.ok(!existsSync(recordPath(root, id)), `${id} left the repository`);
 	assert.ok(!existsSync(checkpointsDir(root, 'feat-old')), 'its Checkpoints left with it');
 	for (const id of ['feat-recent', 'feat-unreconciled', 'feat-planned', 'feat-plan-broken', 'feat-named', 'feat-now']) assert.ok(existsSync(recordPath(root, id)), `${id} stays`);
-	assert.deepEqual(archiveOutsideWindow(project, home, 5), [], 'a second run finds nothing to move');
+	assert.deepEqual(archiveOutsideWindow(project, layer, 5), [], 'a second run finds nothing to move');
 	assert.equal(homeLog(home).length, 1);
 });
 
 test('the commit days count as Active days too', () => {
-	const { root, home, project, write } = setup();
+	const { root, home, layer, project, write } = setup();
 	writeFileSync(join(root, '.kalfa/active-days'), '2026-03-03\n2026-03-04\n2026-03-05\n2026-03-06\n');
 	write('feat-old', { closed: '2026-02-28' });
-	assert.deepEqual(archiveOutsideWindow(project, home, 5), ['feat-old'], 'the commit on 2026-03-01 is the fifth Active day');
+	assert.deepEqual(archiveOutsideWindow(project, layer, 5), ['feat-old'], 'the commit on 2026-03-01 is the fifth Active day');
 });
 
 const closeEvent = (root: string, task: string) => ({ name: 'task.close' as const, harness: 'fake', cwd: root, task, record: recordPath(root, task) });
@@ -130,12 +130,12 @@ test('a failed move keeps every file in the repository, and the close still give
 });
 
 test('search ranks a Task Record in the repository as Short-term and its copy in the archive with the archive', () => {
-	const { env, home, project, write } = setup();
+	const { env, home, layer, project, write } = setup();
 	write('feat-old');
 	const settings = memorySettings.parse({});
 	const hitOf = () => openIndex(sourceScope(project, settings, env)).search('zeppelin feat-old', 5).find((hit) => hit.task === 'feat-old');
 	assert.equal(tierOf(hitOf()!), 'short-term');
-	assert.deepEqual(archiveOutsideWindow(project, home, 5), ['feat-old']);
+	assert.deepEqual(archiveOutsideWindow(project, layer, 5), ['feat-old']);
 	const hit = hitOf();
 	assert.ok(hit?.ref.startsWith(archived(home, 'tasks')), hit?.ref);
 	assert.equal(tierOf(hit!), 'archive');

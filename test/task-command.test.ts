@@ -10,7 +10,7 @@ import { readLine, recentLines, writeLine } from '../src/core/line-of-work.ts';
 import { CHECKPOINTS_KEPT, checkpointsDir, lastCheckpoint, writeCheckpoint } from '../src/core/checkpoint.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
-import { memoryHome } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { COMPACT_FOCUS_MAX, compactFocus, writeRecord } from '../src/core/task-record.ts';
 import { wakePath } from '../src/core/wake.ts';
 import { promptOfResult } from '../src/core/waiting-results.ts';
@@ -415,6 +415,21 @@ test('the compact focus keeps the newest Decisions when they do not all fit', ()
 	assert.doesNotMatch(focus, / {2}one:/);
 	assert.match(focus, / {2}two:[\s\S]* {2}three:/);
 	assert.match(focus, /- Next: not recorded/);
+});
+
+test('the compact focus stays under its limit with texts of 5,000 characters, and kalfa task list shows the start of a goal', async () => {
+	const long = 'a long text '.repeat(420);
+	const sections = Array.from({ length: 30 }, (_, n) => ({ title: `Section ${n} with a title of some length that fills the list`, parts: new Map([['Done', 'd'], ['Decisions', `${n} decided`], ['Next', long]]) }));
+	const header = { schema: 1 as const, goal: `The goal, ${long}`, 'done-when': `It holds, ${long}`, status: 'open' as const, started: '2026-11-12' };
+	const focus = compactFocus({ id: 't', path: '/r/t.md', header, sections });
+	assert.ok(focus.length <= COMPACT_FOCUS_MAX, `${focus.length} > ${COMPACT_FOCUS_MAX}`);
+	assert.match(focus, /\n- Goal: The goal, .*…\n- Done when: It holds, .*…\n- Sections closed: Section 0 .* …\n- Decisions:\n[^]* {4}29 decided\n- Next: a long text .* …\n/);
+
+	const { root } = await openTask();
+	writeRecord(root, { id: 'long-goal', header, sections: [] });
+	const io = captureIo(root, { HOME: tempDir() });
+	await task.run(['list'], io);
+	assert.match(io.stdout.join('\n'), /^long-goal {2}open {2}0 Section\(s\) {2}The goal, .{150,240}…$/m);
 });
 
 test('after a compaction the summary is the Task\'s newest Checkpoint; only the newest few are kept', async () => {

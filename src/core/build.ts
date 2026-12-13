@@ -1,6 +1,5 @@
 // `kalfa build`: writes the enabled Modules' files and the rules of the project
-// layer and of the repository's Agent (their Rule packs, ADR 0003 and ADR 0005)
-// into a repository in the form each harness
+// layer (its Rule pack, ADR 0003) into a repository in the form each harness
 // reads, and nothing else. `.kalfa/build.yaml` records every
 // file and approval entry kalfa wrote, with a hash, so a later build removes
 // what a Module no longer produces and never overwrites or removes a file
@@ -77,18 +76,18 @@ export interface PlannedHarness {
 	approvals: Approvals;
 }
 
-/** The rules of one layer for one harness, and how a message about two writers of one file names the layer. */
+/** The rules of the project layer for one harness, and how a message about two writers of one file names the layer. */
 export interface LayerFiles {
 	owner: string;
 	planned: PlannedRules;
 }
 
 /**
- * What the Modules and the layers' rules produce for one harness. `skills`
- * gives each Module's skill bundles; a skill-form rule is copied from its
- * Rule pack like a Module's skill.
+ * What the Modules and the project layer's rules produce for one harness.
+ * `skills` gives each Module's skill bundles; a skill-form rule is copied from
+ * its Rule pack like a Module's skill.
  */
-export function planHarness(sources: ModuleSource[], project: ProjectFiles, skills: (source: ModuleSource) => SkillBundle[], layers: readonly LayerFiles[] = []): PlannedHarness {
+export function planHarness(sources: ModuleSource[], project: ProjectFiles, skills: (source: ModuleSource) => SkillBundle[], rules?: LayerFiles): PlannedHarness {
 	const files = new Map<string, Buffer>();
 	const owner = new Map<string, string>();
 	const add = (path: string, content: Buffer, module: string) => {
@@ -107,10 +106,10 @@ export function planHarness(sources: ModuleSource[], project: ProjectFiles, skil
 			add(path, Buffer.from(text), module);
 		}
 	}
-	for (const { owner: layer, planned } of layers) {
-		for (const [path, text] of planned.files) add(path, Buffer.from(text), layer);
-		for (const skill of planned.skills) {
-			for (const [path, content] of readTree(skill.source)) add(`${skill.target}/${path}`, content, layer);
+	if (rules) {
+		for (const [path, text] of rules.planned.files) add(path, Buffer.from(text), rules.owner);
+		for (const skill of rules.planned.skills) {
+			for (const [path, content] of readTree(skill.source)) add(`${skill.target}/${path}`, content, rules.owner);
 		}
 	}
 	return { files, approvals: planApprovals(sources, project.approvals) };

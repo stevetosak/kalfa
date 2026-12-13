@@ -9,8 +9,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
+import { type ContextPart, cutEnd } from '../../src/core/context-fit.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../../src/core/events.ts';
-import { commitHome, memoryHome, projectKey, projectTasksDir, scanLayer } from '../../src/core/memory/home.ts';
+import { commitHome, type Layer, layerChoiceOf, layerTasksDir, projectKey, scanLayer } from '../../src/core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { type GateContext, type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import { ownOpenTask } from '../../src/core/own-task.ts';
@@ -20,7 +21,7 @@ import { listRecords, parseRecord, type TaskRecord } from '../../src/core/task-r
 import { cleanupSteps, MISSED_PER_CLOSE, type MissedCleanup, rememberFindings, upkeepHere } from './cleanup.ts';
 import { lint } from './lint.ts';
 import { rootHubOf } from '../../src/core/memory/root-hub.ts';
-import { rootHubText } from './root-hubs.ts';
+import { type RootHubText, rootHubText } from './root-hubs.ts';
 import { type Hit, hitLine, openIndex, type SearchIndex } from './search.ts';
 import { type MemorySettings, memorySettings } from './settings.ts';
 import { appendShadow, shadowEntry } from './shadow.ts';
@@ -57,6 +58,8 @@ export function taskQuery(record: TaskRecord): string {
 
 interface Part {
 	context?: string;
+	/** What of `context` can give way to the harness's cap. */
+	gives?: ContextPart[];
 	summary?: string;
 	notice?: string;
 }
@@ -70,17 +73,29 @@ function attempt(name: string, run: () => Part): Part {
 	}
 }
 
+/** The least a Root Hub keeps when it gives way: its heading, the first words and the line that says where the rest is. */
+const ROOT_HUB_LEAST = 400;
+
 /** Each layer's Root Hub, the Personal one first, cut at its limit; the Core left out these layers' index lines. */
 function rootHubsPart(context: HandlerContext): Part {
 	const limit = memoryBudgets(context.settings).rootHubChars;
-	const hubs = sessionLayers(context.env, context.project).flatMap((layer) => {
-		const hub = rootHubText(layer, scanLayer(layer).records, limit);
-		return hub ? [hub] : [];
-	});
+	const layers = sessionLayers(context.env, context.project).map((layer) => ({ layer, records: scanLayer(layer).records }));
+	const hubsWithin = (max: number) => layers.flatMap(({ layer, records }) => rootHubText(layer, records, max) ?? []);
+	const textOf = (shown: readonly RootHubText[]) => shown.map((h) => h.text).join('\n\n');
+	const hubs = hubsWithin(limit);
 	if (!hubs.length) return {};
 	const cut = hubs.filter((h) => h.cut);
+	const text = textOf(hubs);
+	const part: ContextPart = {
+		kind: 'memory',
+		text,
+		what: plural(hubs.length, 'Root Hub'),
+		show: hubs.map((h) => `kalfa memory show ${h.record.id} --layer ${layerChoiceOf(h.layer)}`).join(', '),
+		shorten: (room) => textOf(hubsWithin(Math.min(limit, Math.max(ROOT_HUB_LEAST, Math.floor(room / hubs.length) - 2)))),
+	};
 	return {
-		context: hubs.map((h) => h.text).join('\n\n'),
+		context: text,
+		gives: [part],
 		summary: `${plural(hubs.length, 'Root Hub')} (${hubs.map((h) => h.layer.label).join(', ')})`,
 		notice: cut.length
 			? cut.map((h) => `kalfa: memory: the Root Hub of ${h.layer.label} is ${h.chars} characters, over its limit of ${limit}; it loads cut (kalfa memory lint)`).join('\n')
@@ -116,7 +131,7 @@ function sessionStart(event: CoreEvent, context: HandlerContext): HandlerResult 
 	// The session start has no prompt to search with, so the first prompt recalls.
 	const wake: HandlerResult['wake'] = RECALL_SOURCES.has(event.source) ? { event: 'prompt.submit' } : undefined;
 	if (!context_ && !notice && !wake) return undefined;
-	return { context: context_ || undefined, notice: notice || undefined, ...(wake && { wake }) };
+	return { context: context_ || undefined, gives: parts.flatMap((p) => p.gives ?? []), notice: notice || undefined, ...(wake && { wake }) };
 }
 
 /** What separates the words of a prompt: the whitespace the shim's filter can see in the raw payload. */
@@ -188,6 +203,13 @@ interface Recall {
 
 const NO_RECALL: Recall = { injected: [] };
 
+/** The hits as the context of a prompt; its last hits give way to the harness's cap. */
+function recallContext(lead: string, hits: readonly Hit[]): Required<Pick<HandlerResult, 'context' | 'gives'>> {
+	const context = [lead, ...hits.map(hitLine)].join('\n');
+	const show = 'kalfa memory search "<words>"';
+	return { context, gives: [{ kind: 'recall', text: context, what: 'the recall', show, shorten: (room) => cutEnd(context, room, show) }] };
+}
+
 /**
  * The first prompt of a session (the wake from the session start): one search
  * with the prompt and the branch's Task, the relevant hits only, without the
@@ -205,7 +227,7 @@ function firstPromptRecall(scope: PromptScope, settings: MemorySettings): Recall
 	if (!hits.length) return { result: problems ? { notice: problems } : {}, injected: [] };
 	return {
 		result: {
-			context: [`Recall for this prompt${task ? ` and Task ${task.id}` : ''} (kalfa memory search "<words>" finds more; read a hit before you rely on it):`, ...hits.map(hitLine)].join('\n'),
+			...recallContext(`Recall for this prompt${task ? ` and Task ${task.id}` : ''} (kalfa memory search "<words>" finds more; read a hit before you rely on it):`, hits),
 			notice: [`kalfa: memory: recall ${plural(hits.length, 'hit')}`, problems].filter(Boolean).join('\n'),
 		},
 		injected: hits,
@@ -217,7 +239,7 @@ function promptRecall(scope: PromptScope, settings: MemorySettings): Recall {
 	if (!scope.words) return NO_RECALL;
 	const hits = scope.index().search(scope.words, settings['recall-hits']);
 	if (!hits.length) return NO_RECALL;
-	return { result: { context: ['Recall for this prompt (kalfa memory search; read a hit before you rely on it):', ...hits.map(hitLine)].join('\n') }, injected: hits };
+	return { result: recallContext('Recall for this prompt (kalfa memory search; read a hit before you rely on it):', hits), injected: hits };
 }
 
 /**
@@ -253,11 +275,12 @@ function promptSubmit(event: CoreEvent, context: HandlerContext): HandlerResult 
 function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | undefined {
 	if (event.name !== 'task.close' || !context.project) return undefined;
 	const project = context.project;
-	const home = memoryHome(context.env);
+	const { projectLayer, hostedLayer } = sessionContext(context.env, project);
+	// A session in a project always has its layer.
+	const layer = projectLayer!;
 	const text = readFileSync(event.record, 'utf8');
 	const record = parseRecord(text, event.record, event.task);
-	const key = projectKey(project.root);
-	const copied = copyRecord(home, project, record.id, text);
+	const copied = copyRecord(layer, record.id, text);
 	const findings = rememberFindings(record);
 	const missed: MissedCleanup[] = missedCleanups(listRecords(project.root))
 		.filter((r) => r.id !== record.id)
@@ -268,16 +291,15 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 		`kalfa: memory: ${copied}; the Cleanup has ${plural(findings.length, 'finding')}`,
 		...(takenIn.length ? [`kalfa: memory: the Cleanup takes in ${plural(takenIn.length, 'missed Cleanup')}: ${takenIn.join(', ')}`] : []),
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
-		...windowNotice(project, home, settingsOf(context)['window-days']),
+		...windowNotice(project, layer, settingsOf(context)['window-days']),
 	].join('\n');
-	const agent = sessionContext(context.env, project).agentLayer?.agent;
-	return { context: cleanupSteps({ id: record.id, key, agent }, findings, upkeep, missed), notice };
+	return { context: cleanupSteps({ id: record.id, key: layer.label, agent: hostedLayer?.agent }, findings, upkeep, missed), notice };
 }
 
-/** Copies the closed Task Record into the Memory home, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. */
-function copyRecord(home: string, project: Project, id: string, text: string): string {
+/** Copies the closed Task Record into the project's layer in the Memory home, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. */
+function copyRecord(layer: Layer, id: string, text: string): string {
 	try {
-		commitHome(home, { write: [{ path: join(projectTasksDir(home, project), `${id}.md`), text }] }, `close task ${id} (${projectKey(project.root)}): copy the record`);
+		commitHome(layer.home, { write: [{ path: join(layerTasksDir(layer), `${id}.md`), text }] }, `close task ${id} (${layer.label}): copy the record`);
 		return 'Task Record copied to the Memory home';
 	} catch (error) {
 		return `the Task Record is not copied to the Memory home; it stays in .kalfa until its move to the archive (${(error as Error).message})`;
@@ -285,9 +307,9 @@ function copyRecord(home: string, project: Project, id: string, text: string): s
 }
 
 /** Moves the records outside the window to the archive; a failure keeps them and is only reported, since the close and its Cleanup matter more. */
-function windowNotice(project: Project, home: string, days: number): string[] {
+function windowNotice(project: Project, layer: Layer, days: number): string[] {
 	try {
-		const moved = archiveOutsideWindow(project, home, days);
+		const moved = archiveOutsideWindow(project, layer, days);
 		return moved.length ? [`kalfa: memory: ${plural(moved.length, 'closed Task Record')} left the Short-term window for the archive in the Memory home: ${moved.join(', ')}`] : [];
 	} catch (error) {
 		return [`kalfa: memory: the move to the archive failed, so the closed Task Records stay in .kalfa: ${(error as Error).message}`];

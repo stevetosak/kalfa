@@ -8,9 +8,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
-import { layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
+import { homeFor, layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type Layer, type LayerChoice, memoryHome, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
+import { type Layer, type LayerChoice, readLayer, recordHistory, recordPath, writeRecords } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import {
 	checkHeader,
@@ -94,23 +94,21 @@ export interface NewRecord {
 export function addRecord(io: Io, layer: Layer, input: NewRecord): MemoryRecord & { layer: Layer; path: string } {
 	if (!input.summary?.trim()) throw new UsageError('give --summary "<one line>"');
 	const header = newRecordHeader({ type: input.type, summary: input.summary, source: input.source }, today());
-	const home = memoryHome(io.env);
-	return withHomeLock(home, () => {
+	return withHomeLock(layer.home, () => {
 		const records = readLayer(layer);
 		if (input.id && records.some((r) => r.id === input.id)) throw new KalfaError(`'${input.id}' already exists in the ${layer.label} layer`);
 		const record: MemoryRecord = { id: newId(records, input.type, header.summary, input.id), header, body: (input.body ?? '').trim() };
-		const [path] = writeRecords(home, [{ layer, record }], `add ${input.type} ${record.id} (${layer.label})`);
+		const [path] = writeRecords([{ layer, record }], `add ${input.type} ${record.id} (${layer.label})`);
 		return { ...record, layer, path: path! };
 	});
 }
 
 /** Reads the record `id` and writes it back as `change` makes it, in one commit; returns it as written. */
 function changeRecord(io: Io, id: string, name: LayerChoice | undefined, change: (record: MemoryRecord) => MemoryRecord, message: string): { layer: Layer; record: MemoryRecord } {
-	const home = memoryHome(io.env);
-	return withHomeLock(home, () => {
+	return withHomeLock(homeFor(io), () => {
 		const { layer, record: old } = findRecord(io, id, name);
 		const record = change(old);
-		writeRecords(home, [{ layer, record }], message);
+		writeRecords([{ layer, record }], message);
 		return { layer, record };
 	});
 }
@@ -147,8 +145,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		if (!summary?.trim()) throw new UsageError('give --summary "<one line>" for the new record');
 		const name = layerName(values.layer);
 		const body = (await io.stdin()).trim();
-		const home = memoryHome(io.env);
-		const message = withHomeLock(home, () => {
+		const message = withHomeLock(homeFor(io), () => {
 			const { layer, record: old, records } = findRecord(io, oldId, name);
 			refuseRetired(old, 'supersede');
 			const { type } = old.header;
@@ -157,7 +154,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			const next: MemoryRecord = { id: newId(records, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source }, today()), body };
 			if (records.some((r) => r.id === next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
 			const retired: MemoryRecord = { ...old, header: checkHeader({ ...old.header, status: 'superseded', 'superseded-by': next.id }) };
-			writeRecords(home, [next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
+			writeRecords([next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
 			return `${next.id} supersedes ${old.id} in the ${layer.label} layer`;
 		});
 		io.out(message);
@@ -206,8 +203,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const { values, positionals } = parseCommandArgs(args, layerOption, true);
 		const ids: string[] = positionals;
 		const layers = layersFor(io, layerName(values.layer));
-		const home = memoryHome(io.env);
-		const lines = withHomeLock(home, () => {
+		const lines = withHomeLock(homeFor(io), () => {
 			const plans = layers.map((layer) => ({ layer, chosen: readLayer(layer).filter((r) => r.header.status === 'proposed' && (!ids.length || ids.includes(r.id))) })).filter((p) => p.chosen.length);
 			const found = new Set(plans.flatMap((p) => p.chosen.map((r) => r.id)));
 			const missing = ids.filter((id) => !found.has(id));
@@ -215,7 +211,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			const date = today();
 			return plans.map(({ layer, chosen }) => {
 				const active = chosen.map((r) => ({ layer, record: { ...r, header: { ...r.header, status: 'active' as const, confirmed: date } } }));
-				writeRecords(home, active, `activate ${active.length} proposed record(s) (${layer.label})`);
+				writeRecords(active, `activate ${active.length} proposed record(s) (${layer.label})`);
 				return `Activated ${active.length} record(s) in the ${layer.label} layer`;
 			});
 		});
@@ -239,7 +235,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const graph = new LinkGraph(layersFor(io, undefined).map((l) => ({ layer: l, records: readLayer(l) })));
 		const node = graph.find(layer, id)!;
 		const links = neighbourLines(node, graph.neighbourhood(node, depth));
-		const history = recordHistory(memoryHome(io.env), path, id);
+		const history = recordHistory(layer.home, path, id);
 		io.out(
 			[
 				`${path} (${layer.label})\n\n${readFileSync(path, 'utf8').trimEnd()}`,
@@ -262,7 +258,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			for (const r of records) io.out(`  ${r.id}  ${r.header.type}  ${r.header.status}  confirmed ${r.header.confirmed}  ${r.header.summary}`);
 			shown += records.length;
 		}
-		if (!shown) io.out(existsSync(memoryHome(io.env)) ? `no ${status === 'all' ? '' : `${status} `}Memory records here` : 'no Memory home yet; kalfa memory add creates it');
+		if (!shown) io.out(existsSync(homeFor(io)) ? `no ${status === 'all' ? '' : `${status} `}Memory records here` : 'no Memory home yet; kalfa memory add creates it');
 		return 0;
 	},
 };

@@ -9,7 +9,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { dirname, join } from 'node:path';
 import type { RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
-import { memoryHome, personalLayer } from '../memory/home.ts';
+import { commonPersonalLayer } from '../memory/homes.ts';
 import { type PlannedRules, planRuleFiles } from './files.ts';
 import { scanPack } from './pack.ts';
 
@@ -116,7 +116,7 @@ export interface RulesHarness {
 
 /** The Personal layer's Instruction files for one harness, from the pack as it is now; problems are the pack files left out. */
 export function planUserRules(env: NodeJS.ProcessEnv, harness: Omit<RulesHarness, 'name'>): PlannedRules & { problems: string[] } {
-	const layer = personalLayer(memoryHome(env));
+	const layer = commonPersonalLayer(env);
 	const { rules, problems } = scanPack(layer);
 	return { ...planRuleFiles(layer, rules, harness.layout, harness.capabilities), problems };
 }

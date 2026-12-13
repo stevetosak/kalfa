@@ -2,13 +2,13 @@
 // `defer` skill adds an item at the Operator's word; the Operator takes an
 // item on (it becomes a Plan or a Task) or drops it. Each change is one
 // commit in the Memory home, so the history says when and why.
-import { layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
+import { homeFor, layerFor, layerName, layersFor } from '../../src/cli/layers.ts';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
 import { requireModule } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type Layer, memoryHome } from '../../src/core/memory/home.ts';
+import type { Layer } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { slugOf } from '../../src/core/memory/record.ts';
 import { loadProject } from '../../src/core/project.ts';
@@ -56,11 +56,10 @@ async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'op
 	if (!id) throw new UsageError('give the id of the deferred item');
 	if (reasonNeeded && !reason) throw new UsageError(`give the reason: kalfa defer drop ${id} "<why it will not be done>"`);
 	const verb = status === 'taken' ? 'take' : 'drop';
-	const home = memoryHome(io.env);
-	const layer = withHomeLock(home, () => {
+	const layer = withHomeLock(homeFor(io), () => {
 		const { layer, item } = findItem(io, id, values.layer);
 		if (item.header.status !== 'open') throw new KalfaError(`'${id}' is already ${item.header.status}`);
-		writeItem(home, layer, { ...item, header: { ...item.header, status, closed: today() } }, `defer ${verb} ${id} (${layer.label})${reason ? `: ${reason}` : ''}`);
+		writeItem(layer, { ...item, header: { ...item.header, status, closed: today() } }, `defer ${verb} ${id} (${layer.label})${reason ? `: ${reason}` : ''}`);
 		return layer;
 	});
 	io.out(`${id} is ${status} (${layer.label}); it leaves the deferred list`);
@@ -78,13 +77,12 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		if (values.id !== undefined) checkItemId(values.id);
 		const layer = layerFor(io, name);
 		const body = (await io.stdin()).trim();
-		const home = memoryHome(io.env);
-		const { id, path } = withHomeLock(home, () => {
+		const { id, path } = withHomeLock(layer.home, () => {
 			const { items } = scanDeferred(layer);
 			if (values.id !== undefined && items.some((i) => i.id === values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer`);
 			const id = values.id ?? uniqueId(items, slugOf(summary));
 			const header: DeferredItem['header'] = { schema: 1, status: 'open', summary, created: today(), ...(values.when?.trim() ? { condition: values.when.trim() } : {}) };
-			return { id, path: writeItem(home, layer, { id, header, body }, `defer add ${id} (${layer.label})`) };
+			return { id, path: writeItem(layer, { id, header, body }, `defer add ${id} (${layer.label})`) };
 		});
 		io.out(`Deferred ${id} in the ${layer.label} layer: ${path}`);
 		return 0;

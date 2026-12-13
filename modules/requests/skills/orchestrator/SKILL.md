@@ -31,7 +31,7 @@ other parts go on.
 ## Start a part
 
 ```sh
-kalfa worker --repo <this Agent's repository> --branch <type>/<name> "<goal>" \
+kalfa worker --branch <type>/<name> "<goal>" \
   --done-when "<what is true when this part is done, and its proof>"
 ```
 

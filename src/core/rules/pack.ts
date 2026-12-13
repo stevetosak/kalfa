@@ -11,7 +11,7 @@ import picomatch from 'picomatch';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
-import { commitHome, type HomeChange, type Layer } from '../memory/home.ts';
+import { commitHome, type HomeChange, homeOfLayers, type Layer } from '../memory/home.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { recordId } from '../memory/record.ts';
 import { parseRule } from '../module-source.ts';
@@ -171,11 +171,12 @@ export interface PackChange {
 }
 
 /**
- * Writes and removes rules in the Memory home as one commit, with any other
- * change of the home (`also`, e.g. the Memory records a migration closes). A
- * rule that changes its form loses the file of its old form.
+ * Writes and removes rules in the layers' Memory home as one commit, with any
+ * other change of the home (`also`, e.g. the Memory records a migration
+ * closes). A rule that changes its form loses the file of its old form.
  */
-export function commitPack(home: string, changes: PackChange[], message: string, also: HomeChange = {}): void {
+export function commitPack(changes: PackChange[], message: string, also: HomeChange = {}): void {
+	const home = homeOfLayers(changes.map(({ layer }) => layer));
 	withHomeLock(home, () => commitPackLocked(home, changes, message, also));
 }
 

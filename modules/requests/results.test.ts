@@ -6,7 +6,7 @@ import { type AgentHost, boosterAgentHost, isAgentPrompt } from '../../src/core/
 import { isOperatorHostSession } from '../../src/core/delegation.ts';
 import { dispatch } from '../../src/core/dispatcher.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { leaveResult, promptOfResult, resultsDir, waitingResults } from '../../src/core/waiting-results.ts';
 import { registry } from '../../test/fakes.ts';
@@ -312,6 +312,8 @@ test('a starting session the Operator does not talk to gets the result as a prom
 	const result = await taskCloseHandler(() => setup.host)({ harness: 'fake', name: 'task.close', task: 'feat-own', record: record.path, cwd: setup.worktree } as CoreEvent, handlerContext(setup.worktree, own));
 	assert.match(result?.context ?? '', /^told session f1, which started this work, of the result$/m);
 	assert.deepEqual(setup.calls[0], ['prompt', 'f1', resultPrompt(closed, setup.worktree)]);
+	const longGoal = { ...closed, header: { ...closed.header, goal: 'a page long '.repeat(400) } };
+	assert.ok(resultPrompt(longGoal, '/r').length < 600, 'the prompt names the goal, the record holds it');
 	assert.ok(promptsOf(setup.calls).every(isAgentPrompt));
 	assert.deepEqual(waitingResults(setup.base), []);
 	assert.deepEqual(setup.told, [], 'what is typed needs no notice');
@@ -366,8 +368,7 @@ test("several results share the room the others leave of the harness's cap; what
 
 test("a long goal is cut in a result, so one worker's page of a goal does not fill the cap", async () => {
 	const setup = ownMachine();
-	const args = ownArgs();
-	args[4] = `Make ${'a very long goal '.repeat(300)}`;
+	const args = ownArgs().map((arg) => (arg === 'Make' ? `Make ${'a very long goal '.repeat(300)}` : arg));
 	assert.equal((await worker(setup.infra, setup.main, args, setup.host)).error, undefined);
 	const record = readRecord(setup.repo.main, 'feat-own')!;
 	writeRecord(setup.worktree, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', `holds — ${'proof '.repeat(300)}`]]) });
@@ -571,10 +572,10 @@ test('a thread the main session took for the Operator goes on in a request sessi
 	const asker = { ...inSession(base, 'w1'), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: 'worker' };
 	sessions.push({ id: 'w1', dir: app, agent: 'work', role: 'worker' });
 	await request(app, asker, ['new', '--to', 'infra', '--summary', 'By hand'], 'Please.', host);
-	end(sessions, readThread(memoryHome(base), 'by-hand').sessions!.receiver!.id);
+	end(sessions, readThread([memoryHome(base)], 'by-hand').sessions!.receiver!.id);
 	const main = mainOf(base, 'i1');
 	await request(infra, main, ['take', 'by-hand'], '', host);
-	const given = await request(infra, main, ['worker', 'by-hand', '--repo', 'github.com/o/infra', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);
+	const given = await request(infra, main, ['worker', 'by-hand', '--branch', 'feat/own', 'Make it', '--done-when', 'it is merged'], '', host);
 	assert.match(given.out, /^Its Task close writes the result in the thread, and a request session checks it and answers: do not wait in this turn\.$/m);
 	const record = readRecord(repo.main, 'feat-own')!;
 	writeRecord(repo.main, { ...record, header: { ...record.header, status: 'closed', closed: '2026-12-13' }, close: new Map([['Done when', 'holds — merged']]) });

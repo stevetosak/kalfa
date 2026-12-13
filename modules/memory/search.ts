@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MiniSearch, { type Options, type SearchResult } from 'minisearch';
 import { machineCacheDir } from '../../src/core/machine-paths.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { placeOfProject } from '../../src/core/memory/homes.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { readUsage, type Usage, useDay } from '../../src/core/memory/usage.ts';
 import { rankHits, relevantBand } from './ranking.ts';
@@ -61,7 +61,7 @@ function fingerprint(files: readonly SourceFile[]): string {
 
 /** The cache file of a scope: one per repository, and one for outside every repository. */
 function cachePath(scope: SourceScope): string {
-	const owner = `${memoryHome(scope.env)}\0${scope.project?.root ?? ''}`;
+	const owner = `${placeOfProject(scope.env, scope.project).reads.join('\0')}\0${scope.project?.root ?? ''}`;
 	return join(machineCacheDir(scope.env), 'memory-search', `${createHash('sha256').update(owner).digest('hex').slice(0, 16)}.json`);
 }
 
@@ -146,5 +146,11 @@ export function openIndex(scope: SourceScope): SearchIndex {
 	};
 }
 
+/** The most characters of a hit's title in recall, and how many of them are its end: a Task's title is its goal, which can be a page long, and then the Section. */
+const TITLE_MAX = 400;
+const TITLE_END = 100;
+
+const shortTitle = (title: string): string => (title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - TITLE_END)} … ${title.slice(-TITLE_END).replace(/^\S*\s+/, '')}` : title);
+
 /** One line per hit, the way recall injects it. */
-export const hitLine = (hit: Hit): string => `- [${hit.kind}] ${hit.title} — ${hit.ref}`;
+export const hitLine = (hit: Hit): string => `- [${hit.kind}] ${shortTitle(hit.title)} — ${hit.ref}`;

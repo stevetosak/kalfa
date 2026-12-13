@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LayerRules, LoadedRule, RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
-import { type Layer, layerChoiceOf, layerTitle } from '../memory/home.ts';
+import { type Layer, layerTitle } from '../memory/home.ts';
 import { type PackRule, packSkillDir, SKILL_FILE } from './pack.ts';
 
 /** A skill-form rule where the harness finds skills: its folder in the pack and its folder for the harness (relative to the base). */
@@ -56,7 +56,7 @@ export function loadedRules(layer: Layer, pack: readonly PackRule[], capabilitie
 		else if (capabilities.has('skills')) skills.push(rule);
 		else always.push(pointer(layer, rule));
 	}
-	return { layer: layerChoiceOf(layer), label: layer.label, title: layerTitle(layer), always, scoped, skills };
+	return { layer: layer.name, label: layer.label, title: layerTitle(layer), always, scoped, skills };
 }
 
 /** What a layer's Instruction files are for a harness with `capabilities` and `layout`. */

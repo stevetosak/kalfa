@@ -1,14 +1,14 @@
 // `kalfa build`: writes the files of the Modules that `kalfa.yaml` turns on, and
-// the rules of the project layer and of the Agent that owns the repository
-// (ADR 0005) from their Rule packs, for every harness whose Adapter has a
-// project layout. An Agent a session host names for a folder it does not own
-// gets no files here: its rules load from that session's report. With no Modules and no rules left, it removes what it
-// wrote before.
+// the rules of the project layer from its Rule pack, for every harness whose
+// Adapter has a project layout. It writes no other layer's rules: those of an
+// Agent the session host names for a folder it does not own (ADR 0005) load from
+// that session's report. What an earlier build wrote and this one does not plan
+// is removed, so with no Modules and no rules left nothing stays.
 import type { Adapter } from '../../adapters/adapter.ts';
-import { applyHarness, type BuildOptions, type BuildState, type LayerFiles, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
+import { applyHarness, type BuildOptions, type BuildState, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
 import { KalfaError } from '../../core/errors.ts';
-import { type Layer, layerTitle, memoryHome, projectLayer } from '../../core/memory/home.ts';
-import { sessionContext } from '../../core/memory/session-layers.ts';
+import { layerTitle } from '../../core/memory/home.ts';
+import { projectLayer } from '../../core/memory/homes.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadModuleSource, type ModuleSource } from '../../core/module-source.ts';
 import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
@@ -71,15 +71,14 @@ export function buildProject(
 	const { skills, pins } = composeSkills(sources, cacheRoot(env), previous, options.offline ?? false, report);
 	let changes = report.length;
 
-	const { agent, agentLayer } = sessionContext(env, project);
-	const layers: Layer[] = [...(agent?.by === 'owner' && agentLayer?.agent ? [agentLayer] : []), projectLayer(memoryHome(env), project)];
-	const packs = layers.map((layer) => ({ layer, pack: readPack(layer) }));
+	const layer = projectLayer(env, project);
+	const pack = readPack(layer);
 
 	const state: BuildState = { schema: 1, harnesses: { ...previous.harnesses }, pins };
 	for (const adapter of adapters.values()) {
 		if (!adapter.project) continue;
 		const layout = adapter.project.rules;
-		const rules: LayerFiles[] = layout ? packs.map(({ layer, pack }) => ({ owner: layerTitle(layer), planned: planRuleFiles(layer, pack, layout, adapter.capabilities) })) : [];
+		const rules = layout && { owner: layerTitle(layer), planned: planRuleFiles(layer, pack, layout, adapter.capabilities) };
 		const planned = planHarness(sources, adapter.project, (source) => skills.get(source.name) ?? [], rules);
 		const result = applyHarness(project.root, adapter.project, planned, previous.harnesses[adapter.name], options);
 		const lines = result.report.filter((line) => !line.endsWith('unchanged'));
@@ -93,7 +92,7 @@ export function buildProject(
 
 export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
-		summary: "Write the enabled Modules' skills, rules and approvals, and the rules of the project's layer and its Agent's, into this repository",
+		summary: "Write the enabled Modules' skills, rules and approvals, and the rules of the project's layer, into this repository",
 		usage: 'kalfa build [--dry-run] [--force]',
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' }, force: { type: 'boolean' } });

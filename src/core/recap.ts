@@ -9,9 +9,10 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { basename, join } from 'node:path';
 import { checkpointsDir, lastCheckpoint } from './checkpoint.ts';
 import { commitsSince, currentBranch, headTime } from './git.ts';
-import { findPlans, isOpenPlan, openAnywhere, parsePlan, planSummary, progressOf } from './plans.ts';
+import { oneLine } from './one-line.ts';
+import { findPlans, isOpenPlan, openAnywhere, parsePlan, planSummary, progressOf, STEP_MAX } from './plans.ts';
 import { stateDir, statePath } from './private-dir.ts';
-import { listRecords, recentDecisions, type TaskRecord, taskIdOf } from './task-record.ts';
+import { LISTED_MAX, listRecords, recentDecisions, taskInShort, type TaskRecord, taskIdOf } from './task-record.ts';
 
 /** The Decisions of at most this many Sections, within DECISIONS_MAX characters. */
 const DECISION_SECTIONS = 3;
@@ -75,8 +76,6 @@ export function recapTask(root: string, id?: string): TaskRecord | undefined {
 	return own ?? [...records].sort((a, b) => mtime(b.path) - mtime(a.path))[0];
 }
 
-const clip = (text: string, max = 100) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-
 /** One line per part of the Task's Plan: its progress and next step. A Task does not record its part; its goal names it. */
 function planLines(root: string, path: string): string[] {
 	const file = join(root, path);
@@ -87,15 +86,16 @@ function planLines(root: string, path: string): string[] {
 		...plan.parts.map((part) => {
 			const { done, total } = progressOf(part.steps);
 			const [next] = openAnywhere(part.steps);
-			return `  ${part.group ?? '(above the first heading)'}: ${next ? `${done} of ${total} steps done; next: ${clip(next.label)}` : 'done'}`;
+			return `  ${part.group ?? '(above the first heading)'}: ${next ? `${done} of ${total} steps done; next: ${oneLine(next.label, STEP_MAX)}` : 'done'}`;
 		}),
 	];
 }
 
 function taskLines(record: TaskRecord): string[] {
 	const { header, sections } = record;
-	const lines = [`Task ${record.id} (${header.status}, started ${header.started}${header.closed ? `, closed ${header.closed}` : ''}; ${record.path})`, `  Goal: ${header.goal}`];
-	if (header['done-when']) lines.push(`  Done when: ${header['done-when']}`);
+	const { goal, doneWhen } = taskInShort(record);
+	const lines = [`Task ${record.id} (${header.status}, started ${header.started}${header.closed ? `, closed ${header.closed}` : ''}; ${record.path})`, `  Goal: ${goal}`];
+	if (doneWhen) lines.push(`  Done when: ${doneWhen}`);
 	const answer = firstLine(record.close?.get('Done when'));
 	if (answer) lines.push(`  At close: ${answer}`);
 	lines.push(`  Sections: ${sections.length ? sections.map((s) => s.title).join('; ') : 'none closed yet'}`);
@@ -143,8 +143,8 @@ export function recapView(root: string, plans: readonly string[], options: { tas
 		blocks.push([
 			'Other open Tasks:',
 			...others.map((r) => {
-				const next = firstLine(r.sections.at(-1)?.parts.get('Next'));
-				return `  - ${r.id}: ${r.header.goal}${next ? `\n    Next: ${next}` : ''}`;
+				const { goal, next } = taskInShort(r, LISTED_MAX);
+				return `  - ${r.id}: ${goal}${next ? `\n    Next: ${next}` : ''}`;
 			}),
 		]);
 	}
