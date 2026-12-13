@@ -14,7 +14,7 @@ import { commitDays } from './git.ts';
 import { thisMachine } from './machine-name.ts';
 import { commitHome, type Layer } from './memory/home.ts';
 import { stateDir, statePath } from './private-dir.ts';
-import { changeStore, markdownIn, type TaskStore, taskStore } from './task-store.ts';
+import { changeStore, listRecords, type TaskStore, taskStore } from './task-store.ts';
 
 const ACTIVE_DAYS = 'active-days';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -53,9 +53,9 @@ function sessionDays({ main, layer }: TaskStore): string[] {
 /**
  * Records that a session started on the local day of `now`, once per day. The
  * days are there to age Task Records, so a repository of the home that has none
- * records no day. It never throws and waits only a moment for the home's lock:
- * the session report matters more than one day's record, and the commit days
- * still count.
+ * records no day, also when copies of closed ones from another clone are there.
+ * It never throws and waits only a moment for the home's lock: the session
+ * report matters more than one day's record, and the commit days still count.
  */
 export function markActiveDay(root: string, env: NodeJS.ProcessEnv, now = new Date()): void {
 	try {
@@ -64,7 +64,7 @@ export function markActiveDay(root: string, env: NodeJS.ProcessEnv, now = new Da
 		if (sessionDays(store).includes(day)) return;
 		if (!store.layer) return appendFileSync(join(stateDir(root), ACTIVE_DAYS), `${day}\n`);
 		const machine = thisMachine(env);
-		if (!machine || !markdownIn(store.tasks).length) return;
+		if (!machine || !listRecords(root, env).length) return;
 		changeStore(
 			root,
 			env,

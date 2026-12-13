@@ -6,9 +6,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { activeDays, daysIn, layerDaysDir, localDay, markActiveDay } from '../src/core/active-days.ts';
 import type { SessionStartSource } from '../src/core/events.ts';
-import { projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { commitHome, projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { homeLockPath } from '../src/core/memory/home-lock.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
+import { renderRecord } from '../src/core/task-record.ts';
+import { readPlace } from '../src/core/task-store.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { gitRepo, machineNamed } from './helpers.ts';
 import { putOldRecord, putRecord } from './task-fixtures.ts';
@@ -106,6 +108,16 @@ test('a session start does not wait for a home that another process holds, and l
 	assert.deepEqual(activeDays(root, env), ['2026-11-01']);
 	markActiveDay(root, env, NEXT);
 	assert.deepEqual(activeDays(root, env), ['2026-11-01', '2026-11-23']);
+});
+
+test('a repository with no record of its own records no day, also when the home has copies of closed ones from another clone, which stay where they are', () => {
+	const root = repo('2026-11-01T10:00:00Z');
+	const layer = layerOf(root);
+	const copy = join(layer.dir, 'tasks', 'feat-done.md');
+	commitHome(layer.home, { write: [{ path: copy, text: renderRecord({ ...TASK, header: { ...TASK.header, status: 'closed', closed: '2026-11-02' } }) }] }, 'the copy of a closed record');
+	markActiveDay(root, env, NIGHT);
+	assert.deepEqual(readdirSync(layer.dir, { recursive: true }).sort(), ['tasks', join('tasks', 'feat-done.md')]);
+	assert.equal(readPlace(env, root), undefined);
 });
 
 test('every session start records the day, whatever started it', async () => {
