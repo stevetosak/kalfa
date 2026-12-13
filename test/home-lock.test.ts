@@ -110,7 +110,7 @@ test('a writer at its limit fails with the reason and writes nothing; the same w
 	const write = () => commitHome(on.home, { write: [{ path: on.file('late.md'), text: 'late\n' }] }, 'late');
 	const status = git(on.home, 'status', '--porcelain');
 	const before = Date.now();
-	assert.throws(write, /another kalfa process has held the lock for 5 s \(.*memory\.lock\), so this change was not written; run the command again/);
+	assert.throws(write, /this change was not written, because the lock .*memory\.lock cannot be taken: another kalfa process has held it for 5 s; run the command again/);
 	const waited = Date.now() - before;
 	assert.ok(waited >= LOCK_WAIT_MS * 0.9 && waited < LOCK_WAIT_MS + 1_000, `waited ${waited} ms`);
 	assert.equal(existsSync(on.file('late.md')), false);
