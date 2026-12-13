@@ -33,6 +33,11 @@ works on a taken thread is one hop further in its chain; if the session works on
 more than one, name the one it serves with `--for <id>`. The fourth request in a
 chain waits for the Operator; tell the Operator its id, never release it.
 
+An orchestrator session asks for the parts of its work that other Agents own.
+Each request becomes a part of its Task and is the first of its chain, and the
+questions and answers come to that session as prompts. What changes later is a
+reply in the same thread, not a new request (the orchestrator skill).
+
 ## Where a thread is worked
 
 Each thread has sessions of its own. A nudge goes to a live session on the
