@@ -28,7 +28,7 @@ test('install records the Node as PATH names it, and only once; uninstall remove
 	assert.match(recordHookNode(env, true)[0]!, /^the hooks' Node: /);
 	assert.equal(existsSync(hookNodePath(env)), false, 'a dry run writes nothing');
 	recordHookNode(env, false);
-	assert.equal(readFileSync(hookNodePath(env), 'utf8'), `${join(bin, 'node')}\n`, 'the link, which outlives an update of the file behind it');
+	assert.equal(readFileSync(hookNodePath(env), 'utf8'), `${join(bin, 'node')}\n${process.execPath}\n`, 'the link, which outlives an update of the file behind it, then the file');
 	assert.deepEqual(recordHookNode(env, false), []);
 
 	fakeNode(join(home, 'other'), 'another Node');
@@ -46,7 +46,7 @@ test("doctor's line: recorded, not recorded, gone", () => {
 	recordHookNode(env, false);
 	assert.match(hookNodeLine(env), /\(used when the PATH of a hook has none\)$/);
 	writeFileSync(hookNodePath(env), '/nowhere/node\n');
-	assert.equal(hookNodeLine(env), 'problem: /nowhere/node is gone; run kalfa install');
+	assert.equal(hookNodeLine(env), 'problem: the recorded Node is gone (/nowhere/node); run kalfa install');
 });
 
 test('a hook runs KALFA_NODE, else the Node on PATH, else the recorded one; with none it says what to do', () => {
@@ -65,6 +65,8 @@ test('a hook runs KALFA_NODE, else the Node on PATH, else the recorded one; with
 	// sh says 127 on Linux and 126 on macOS.
 	assert.match(String(start({ ...bare, KALFA_NODE: '/nowhere/node' }).status), /^12[67]$/, 'a KALFA_NODE that is gone does not fall back');
 
+	writeFileSync(hookNodePath(bare), `/nowhere/node\n${process.execPath}\n`);
+	assert.equal(start(bare).stdout, 'node ran\n', 'the first recorded one that is there');
 	writeFileSync(hookNodePath(bare), '/nowhere/node\n');
 	assert.match(start(bare).stderr, /names none that is there/);
 });

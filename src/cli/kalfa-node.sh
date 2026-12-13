@@ -6,8 +6,12 @@
 node=${KALFA_NODE:-node}
 if [ -z "${KALFA_NODE:-}" ] && ! command -v node > /dev/null; then
 	record=${XDG_CONFIG_HOME:-$HOME/.config}/kalfa/node
-	[ -f "$record" ] && read -r node < "$record"
-	if ! command -v "$node" > /dev/null; then
+	if [ -f "$record" ]; then
+		while read -r known; do
+			[ -x "$known" ] && node=$known && break
+		done < "$record"
+	fi
+	if [ "$node" = node ]; then
 		echo "kalfa: no Node for this hook: PATH has none ($PATH), and $record names none that is there. Run kalfa install in a shell that finds node." >&2
 		exit 127
 	fi

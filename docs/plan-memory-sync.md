@@ -167,11 +167,13 @@ first step on, CI checks their work on macOS too.
 
 **Done when:** the tests and the clean-state smoke pass on macOS in CI, with the system's own bash; every Module either works there or says why it does not.
 
-- [ ] A macOS job in CI, after a check that it costs nothing.
-- [ ] The hook shim, the context probe and the status tap under bash 3.2, without `jq` where it is missing.
-- [ ] What the Booster Agent names as missing for booster on macOS: it collects the list while it builds its own part.
-- [ ] Where the managed instruction file and the harness settings live on macOS.
-- [ ] The Modules: herdr, meter, guardrails, requests with booster on the machine and without it, and those in other repositories.
+- [x] A macOS job in CI, after a check that it costs nothing: `test-macos` runs the steps of the Linux job on a standard arm64 runner, which is free for a public repository (GitHub's runners reference, 2026-12-13), with `/bin` and `/usr/bin` first on PATH, so bash is the system's 3.2.
+- [x] The hook shim, the context probe and the status tap under bash 3.2, without `jq` where it is missing. bash 3.2 compares file times in whole seconds, so Node judges an event table the same way. Without `jq` Node starts on more events and no usage limits are saved; `kalfa doctor` says so.
+- [x] The PATH of a hook. A harness that an app started, not a shell, has `/usr/bin:/bin:/usr/sbin:/sbin`, where no Node is, and every hook failed there. `kalfa install` records where Node is, and the hooks take that one when PATH has none. `kalfa link` says when `~/.local/bin` is not on PATH, which is so on a new Mac.
+- [x] One file under two names: the temp folder is behind a symbolic link, and the file system ignores case. Paths from a session host, a link or a settings file are compared as files, in `src/core/same-path.ts`.
+- [ ] What the Booster Agent names as missing for booster on macOS: it collects the list while it builds its own part. Its README asks for `kalfa` and `node` on the PATH of the login shell, which the two steps above cover.
+- [x] Where the managed instruction file and the harness settings live on macOS. The user's files are in `~/.claude` as on Linux. The managed ones are in `/Library/Application Support/ClaudeCode/` instead of `/etc/claude-code/`; kalfa reads and writes neither.
+- [x] The Modules. Each one works: proved on a macOS 26 arm64 runner with Herdr 0.9.5, Apple's git and Claude Code 2.1.346, whose session start ran kalfa's hook with the PATH of an app. Without booster a request thread is kept and says that nothing was nudged, and `kalfa worker` refuses with the reason. The Modules in other repositories hold rules and skills only and run nothing at install.
 
 ## 10. Live
 
