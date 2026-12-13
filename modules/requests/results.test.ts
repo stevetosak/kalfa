@@ -302,7 +302,7 @@ test("a long goal is cut in a result, so one worker's page of a goal does not fi
 test('a request of a main session goes on without it: a request session answers and checks, and the end waits for the main session', async () => {
 	for (const role of ['main', undefined] as const) {
 		const { base, app, infra } = machine();
-		const { host, calls, sessions, told } = fakeHost([{ id: 'w1', dir: app, agent: role && 'work', role }], { 'github.com/o/infra': infra, 'github.com/o/work': app });
+		const { host, calls, sessions, told } = fakeHost([{ id: 'w1', dir: app, agent: role && 'work', role }], { 'github.com/o/infra': infra, 'github.com/o/app': app });
 		const asker: NodeJS.ProcessEnv = role ? { ...inSession(base, 'w1'), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: role } : inSession(base, 'w1');
 		const asked = await request(app, asker, ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', host);
 		assert.match(asked.out, /^Do not wait in this turn: a request session of Agent work answers its questions and checks the answer, and the end of the thread comes here with a later prompt of the Operator\.$/m);
@@ -336,7 +336,7 @@ test('a request of a main session goes on without it: a request session answers 
 
 test("the end of a request waits for the Agent's main session when the asking one has ended; the session that ends a thread is told nothing", async () => {
 	const { base, app, infra } = machine();
-	const { host, calls, sessions, told } = fakeHost([{ id: 'w1', dir: app }], { 'github.com/o/infra': infra, 'github.com/o/work': app });
+	const { host, calls, sessions, told } = fakeHost([{ id: 'w1', dir: app }], { 'github.com/o/infra': infra, 'github.com/o/app': app });
 	const asker = inSession(base, 'w1');
 	for (const summary of ['First', 'Second', 'Third']) await request(app, asker, ['new', '--to', 'infra', '--summary', summary], 'Please.', host);
 	const own = await request(app, asker, ['drop', 'first', 'not needed'], '', host);

@@ -70,7 +70,7 @@ test('module list --json: every Module with its folder, description and switches
 	const { code, out } = await list(repo, machineEnv(['alpha']), '--json');
 	assert.equal(code, 0);
 	assert.deepEqual(JSON.parse(out), {
-		schema: 1,
+		schema: 2,
 		modules: [
 			{ name: 'alpha', folder: packageDir, description: 'Alpha does one thing.', on: ['machine'] },
 			{ name: 'beta', folder: packageDir, description: 'Beta does another.', on: [] },

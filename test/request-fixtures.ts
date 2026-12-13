@@ -1,4 +1,4 @@
-// Fixtures for the requests Module's tests: a machine with a registry of three
+// Fixtures for the requests Module's tests: a machine with a registry of
 // Agents, booster as a fake host, and the module's commands and handlers.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -17,7 +17,7 @@ import { readRecord, writeRecord } from '../src/core/task-record.ts';
 import { captureIo, gitRepo, tempRepo } from './helpers.ts';
 import { cloned } from './space-fixtures.ts';
 
-const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/work', '    repositories: [github.com/o/app]', '  tools:', '    store: github.com/o/tools', ''].join('\n');
+const REGISTRY = ['schema: 1', 'agents:', '  infra:', '    store: github.com/o/infra', '  work:', '    store: github.com/o/app', '  tools:', '    store: github.com/o/tools', '  new: {}', ''].join('\n');
 
 function repoWithOrigin(name: string): string {
 	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
@@ -25,7 +25,7 @@ function repoWithOrigin(name: string): string {
 	return repo;
 }
 
-/** A machine with the requests Module on and the registry; repositories of three Agents. */
+/** A machine with the requests Module on and the registry; the repositories of three Agents, and a fourth Agent with none yet. */
 export function machine(modules = '[requests]') {
 	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: ${modules}\n` });
 	const base: NodeJS.ProcessEnv = { HOME: home };

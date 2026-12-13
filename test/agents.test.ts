@@ -11,7 +11,7 @@ import { buildCommand } from '../src/cli/commands/build.ts';
 import { doctorCommand } from '../src/cli/commands/doctor.ts';
 import { ruleCommand } from '../src/cli/commands/rule.ts';
 import { layerFor, layerName } from '../src/cli/layers.ts';
-import { readRegistry, registryPath, registryProblems, sessionAgent } from '../src/core/agents.ts';
+import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgent, unowned } from '../src/core/agents.ts';
 import type { BoosterProject } from '../src/core/booster.ts';
 import { type Layer, memoryHome, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { sessionContext } from '../src/core/memory/session-layers.ts';
@@ -32,11 +32,11 @@ const REGISTRY = [
 	'    systems: [cluster]',
 	'  work:',
 	'    store: github.com/o/work',
-	'    repositories: [github.com/o/app, github.com/o/work]',
-	'  tools:',
-	'    repositories: [github.com/o/tool]',
+	'  tools: {}',
 	'',
 ].join('\n');
+
+const TWO_OWNERS = 'schema: 1\nagents:\n  a:\n    store: github.com/o/app\n  b:\n    store: github.com/o/app\n';
 
 /** A machine with its own HOME, so its own Memory home, holding `registry` (none when null). */
 function machine(registry: string | null = REGISTRY) {
@@ -59,31 +59,46 @@ function repo(name: string) {
 const project = (root: string) => ({ root, file: undefined });
 const labels = (layers: Layer[]) => layers.map((l) => `${l.label}${l.agent ? ` [${l.agent}]` : ''}`);
 
-test('the registry lists each Agent with its Store first among its repositories, each once; no file is no Agent', () => {
+test('the registry lists each Agent with its Store, the one repository it owns; an Agent with no Store owns none; no file is no Agent', () => {
 	const agents = readRegistry(memoryHome(machine()));
-	assert.deepEqual(
-		agents.map((a) => [a.name, a.store, a.repositories, a.systems]),
-		[
-			['infra', 'github.com/o/infra', ['github.com/o/infra'], ['cluster']],
-			['work', 'github.com/o/work', ['github.com/o/work', 'github.com/o/app'], []],
-			['tools', undefined, ['github.com/o/tool'], []],
-		],
-	);
+	assert.deepEqual(agents, [
+		{ name: 'infra', store: 'github.com/o/infra', systems: ['cluster'] },
+		{ name: 'work', store: 'github.com/o/work', systems: [] },
+		{ name: 'tools', store: undefined, systems: [] },
+	]);
 	assert.deepEqual(registryProblems(agents), []);
+	assert.deepEqual(ownersOf(agents, 'github.com/o/work').map((a) => a.name), ['work']);
+	assert.deepEqual(unowned(agents, ['github.com/o/work', 'github.com/o/tools', 'github.com/o/tools']), ['github.com/o/tools']);
 	assert.deepEqual(readRegistry(memoryHome(machine(null))), []);
 });
 
 test('the registry refuses a name or a key of the wrong shape, and names a repository with two owners', () => {
 	assert.throws(() => readRegistry(memoryHome(machine('schema: 1\nagents:\n  Work: {}\n'))), /Agent name/);
-	assert.throws(() => readRegistry(memoryHome(machine('schema: 1\nagents:\n  work:\n    repositories: [app]\n'))), /project key/);
-	const twice = readRegistry(memoryHome(machine('schema: 1\nagents:\n  a:\n    repositories: [github.com/o/app]\n  b:\n    store: github.com/o/app\n')));
+	assert.throws(() => readRegistry(memoryHome(machine('schema: 1\nagents:\n  work:\n    store: app\n'))), /project key/);
+	const twice = readRegistry(memoryHome(machine(TWO_OWNERS)));
 	assert.deepEqual(registryProblems(twice), ['github.com/o/app has 2 owners (a, b); a repository has one']);
+});
+
+test("a registry that still has 'repositories' is refused, with the Agent and what to do, also when the list is empty or names the Store only", () => {
+	for (const list of ['[github.com/o/app]', '[github.com/o/work]', '[]']) {
+		const env = machine(`schema: 1\nagents:\n  infra:\n    store: github.com/o/infra\n  work:\n    store: github.com/o/work\n    repositories: ${list}\n`);
+		assert.throws(
+			() => readRegistry(memoryHome(env)),
+			(error: Error) => {
+				assert.match(error.message, /Agent work has the key 'repositories', but an Agent has one repository, its store: take the key out, and give each other repository it names an Agent of its own with that repository as its store/);
+				assert.doesNotMatch(error.message, /Agent infra|Unrecognized key/);
+				return true;
+			},
+		);
+	}
+	const other = machine('schema: 1\nagents:\n  work:\n    repos: [github.com/o/app]\n');
+	assert.throws(() => readRegistry(memoryHome(other)), /Unrecognized key: "repos"/, 'another key keeps the general message');
 });
 
 test("the owner of the repository is the session's Agent, over the name the session host gives; a free folder takes the host's name", () => {
 	const env = machine();
 	const home = memoryHome(env);
-	const owned = sessionAgent(home, { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' }, 'github.com/o/app');
+	const owned = sessionAgent(home, { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' }, 'github.com/o/work');
 	assert.deepEqual([owned.agent?.agent.name, owned.agent?.by, owned.agent?.role], ['work', 'owner', 'worker']);
 	assert.match(owned.notes.join('\n'), /named the Agent infra, but work owns this repository/);
 	const free = sessionAgent(home, { ...env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' }, 'github.com/o/free');
@@ -101,22 +116,22 @@ test('a broken registry, or a repository with two owners, gives the session no A
 	assert.equal(result.agent, undefined);
 	assert.match(result.notes.join('\n'), /the Agent registry is left out/);
 	assert.deepEqual(labels(sessionContext(broken, project(repo('app'))).layers), ['personal', 'github.com/o/app']);
-	const twice = machine('schema: 1\nagents:\n  a:\n    repositories: [github.com/o/app]\n  b:\n    store: github.com/o/app\n');
+	const twice = machine(TWO_OWNERS);
 	const shared = sessionAgent(memoryHome(twice), twice, 'github.com/o/app');
 	assert.equal(shared.agent, undefined);
 	assert.match(shared.notes.join('\n'), /github.com\/o\/app has 2 owners in the registry \(a, b\)/);
 });
 
-test("a session sees the Personal layer, its Agent's layer and the repository's; in the Store that layer once", () => {
+test("a session sees the Personal layer and the repository's, which in the Store is its Agent's; in a folder no Agent owns the layer of the Agent its host names stands between", () => {
 	const env = machine();
-	const app = sessionContext(env, project(repo('app')));
-	assert.deepEqual(labels(app.layers), ['personal', 'github.com/o/work [work]', 'github.com/o/app']);
-	assert.equal(app.agentLayer, app.layers[1]);
 	const store = sessionContext(env, project(repo('work')));
 	assert.deepEqual(labels(store.layers), ['personal', 'github.com/o/work']);
 	assert.equal(store.agentLayer, store.layers[1]);
-	const noStore = sessionContext(env, project(repo('tool')));
-	assert.deepEqual([labels(noStore.layers), noStore.agent?.agent.name, noStore.agentLayer], [['personal', 'github.com/o/tool'], 'tools', undefined]);
+	const hosted = sessionContext({ ...env, KALFA_AGENT: 'work' }, project(repo('free')));
+	assert.deepEqual(labels(hosted.layers), ['personal', 'github.com/o/work [work]', 'github.com/o/free']);
+	assert.equal(hosted.agentLayer, hosted.layers[1]);
+	const noStore = sessionContext({ ...env, KALFA_AGENT: 'tools' }, project(repo('tools')));
+	assert.deepEqual([labels(noStore.layers), noStore.agent?.agent.name, noStore.agent?.by, noStore.agentLayer], [['personal', 'github.com/o/tools'], 'tools', 'host', undefined]);
 	assert.deepEqual(labels(sessionContext({ ...env, KALFA_AGENT: 'infra' }, undefined).layers), ['personal', 'github.com/o/infra [infra]']);
 	assert.deepEqual(labels(sessionContext(env, project(repo('free'))).layers), ['personal', 'github.com/o/free']);
 });
@@ -125,41 +140,41 @@ test("--layer agent names the layer of the session's Agent, and is refused where
 	const env = machine();
 	assert.equal(layerName('agent'), 'agent');
 	assert.throws(() => layerName('team'), /--layer is personal, project or agent, not 'team'/);
-	assert.deepEqual(labels([layerFor(captureIo(repo('app'), env), 'agent')]), ['github.com/o/work [work]']);
+	assert.deepEqual(labels([layerFor(captureIo(repo('free'), { ...env, KALFA_AGENT: 'work' }), 'agent')]), ['github.com/o/work [work]']);
 	assert.deepEqual(labels([layerFor(captureIo(repo('work'), env), 'agent')]), ['github.com/o/work']);
-	assert.throws(() => layerFor(captureIo(repo('tool'), env), 'agent'), /Agent tools has no store yet/);
+	assert.throws(() => layerFor(captureIo(repo('free'), { ...env, KALFA_AGENT: 'tools' }), 'agent'), /Agent tools has no store yet/);
 	assert.throws(() => layerFor(captureIo(repo('free'), env), 'agent'), /this session has no Agent/);
 });
 
 test('kalfa agent list shows each Agent and this session\'s; --json pins the registry path, the Agents and the problems', async () => {
 	const env = machine();
-	const io = captureIo(repo('app'), env);
+	const io = captureIo(repo('work'), env);
 	assert.equal(await agentCommand.run(['list'], io), 0);
 	assert.equal(
 		io.stdout.join('\n'),
 		[
 			'infra: store github.com/o/infra',
-			'  repositories: github.com/o/infra',
 			'  live systems: cluster',
 			'work: store github.com/o/work',
-			'  repositories: github.com/o/work, github.com/o/app',
 			'tools: no store yet',
-			'  repositories: github.com/o/tool',
 			'\nThis session: Agent work (it owns this repository; store github.com/o/work), no role (the session host named none)',
 		].join('\n'),
 	);
 	const json = captureIo(repo('free'), env);
 	await agentCommand.run(['list', '--json'], json);
 	assert.deepEqual(JSON.parse(json.stdout[0]!), {
-		schema: 1,
+		schema: 2,
 		registry: registryPath(memoryHome(env)),
 		agents: [
-			{ name: 'infra', store: 'github.com/o/infra', repositories: ['github.com/o/infra'], systems: ['cluster'] },
-			{ name: 'work', store: 'github.com/o/work', repositories: ['github.com/o/work', 'github.com/o/app'], systems: [] },
-			{ name: 'tools', repositories: ['github.com/o/tool'], systems: [] },
+			{ name: 'infra', store: 'github.com/o/infra', systems: ['cluster'] },
+			{ name: 'work', store: 'github.com/o/work', systems: [] },
+			{ name: 'tools', systems: [] },
 		],
 		problems: [],
 	});
+	const twice = captureIo(repo('free'), machine(TWO_OWNERS));
+	await agentCommand.run(['list', '--json'], twice);
+	assert.deepEqual(JSON.parse(twice.stdout[0]!).problems, ['github.com/o/app has 2 owners (a, b); a repository has one']);
 	const none = captureIo(repo('app'), machine(null));
 	await agentCommand.run(['list'], none);
 	assert.match(none.stdout[0]!, /^no Agents: name them in .*agents\.yaml/);
@@ -167,15 +182,15 @@ test('kalfa agent list shows each Agent and this session\'s; --json pins the reg
 
 test("kalfa doctor names each project of booster's list that no Agent owns, and goes on without booster", async () => {
 	const env = machine();
-	const app = repo('app');
+	const work = repo('work');
 	const free = repo('free');
 	const doctor = async (projects: () => BoosterProject[] | undefined) => {
-		const io = captureIo(app, env);
+		const io = captureIo(work, env);
 		await doctorCommand(adapters, () => [], () => pkg, new Map(), projects).run([], io);
 		return io.stdout.join('\n');
 	};
 	const out = await doctor(() => [
-		{ name: 'app', dir: app },
+		{ name: 'work', dir: work },
 		{ name: 'free', dir: free },
 	]);
 	assert.match(out, /^Agents: 3 in .*agents\.yaml: infra, work, tools$/m);
@@ -185,28 +200,24 @@ test("kalfa doctor names each project of booster's list that no Agent owns, and 
 	assert.match(await doctor(() => undefined), /booster is not installed: no owner check of its Project list/);
 });
 
-test("an Agent's rule goes to its Store's pack; kalfa build writes it in a repository the Agent owns, not again in the Store, and not where a host named the Agent", async () => {
+test("an Agent's rule goes to its Store's pack; kalfa build writes it once in the Store, and not where a host named the Agent", async () => {
 	const env = machine();
-	const [app, store, free] = [repo('app'), repo('work'), repo('free')];
-	const io = captureIo(app, env, 'Why: the apps stay alike.');
+	const hosted = { ...env, KALFA_AGENT: 'work' };
+	const [store, free] = [repo('work'), repo('free')];
+	const io = captureIo(free, hosted, 'Why: the apps stay alike.');
 	await ruleCommand(adapters, () => []).run(['add', '--layer', 'agent', '--summary', 'Use pnpm in every app.'], io);
 	assert.deepEqual(
 		readPack(projectLayerOfKey(memoryHome(env), 'github.com/o/work')).map((r) => r.id),
 		['use-pnpm-in-every-app'],
 	);
-	assert.match(io.stdout.join('\n'), /The other repositories of Agent work get the rule as files at their own kalfa build/);
-	const file = readFileSync(join(app, '.claude/rules/kalfa-agent/always.md'), 'utf8');
-	assert.match(file, /^# Rules of the layer of Agent work \(github.com\/o\/work\) \(kalfa\)$/m);
-	assert.match(file, /kalfa rule add\|change\|remove --layer agent/);
-	assert.match(file, /^- Use pnpm in every app\.$/m);
+	assert.match(io.stdout.join('\n'), /The repository of Agent work, github\.com\/o\/work, gets the rule as files at its own kalfa build; until then it loads from the session report there/);
+
 	const caps = claudeAdapter.capabilities;
-	assert.equal(sessionRules(project(app), env, 'claude', { project: claudeRules }, caps).inReport, 0, 'the files are current');
-
 	await buildCommand(adapters, () => []).run([], captureIo(store, env));
-	assert.ok(existsSync(join(store, '.claude/rules/kalfa-project/always.md')));
+	assert.match(readFileSync(join(store, '.claude/rules/kalfa-project/always.md'), 'utf8'), /^- Use pnpm in every app\.$/m);
 	assert.ok(!existsSync(join(store, '.claude/rules/kalfa-agent')), 'the Store writes its pack once');
+	assert.equal(sessionRules(project(store), env, 'claude', { project: claudeRules }, caps).inReport, 0, 'the files are current');
 
-	const hosted = { ...env, KALFA_AGENT: 'work' };
 	await buildCommand(adapters, () => []).run([], captureIo(free, hosted));
 	assert.ok(!existsSync(join(free, '.claude/rules/kalfa-agent')), 'no files in a folder the Agent does not own');
 	const report = sessionRules(project(free), hosted, 'claude', { project: claudeRules }, caps);
@@ -216,10 +227,10 @@ test("an Agent's rule goes to its Store's pack; kalfa build writes it in a repos
 
 test('the session start names the Agent and its role in one line, first', async () => {
 	const env = { ...machine(), KALFA_AGENT_ROLE: 'main' };
-	const app = repo('app');
+	const work = repo('work');
 	const result = await coreModule.handlers['session.start']!(
-		{ name: 'session.start', source: 'startup', harness: 'claude', cwd: app },
-		{ project: project(app), settings: DEFAULT_SETTINGS, env, capabilities: new Set() } as never,
+		{ name: 'session.start', source: 'startup', harness: 'claude', cwd: work },
+		{ project: project(work), settings: DEFAULT_SETTINGS, env, capabilities: new Set() } as never,
 	);
 	assert.match(result?.context ?? '', /^This session: Agent work \(it owns this repository; store github.com\/o\/work\), main session\.$/m);
 	assert.ok(result?.context?.startsWith('This session: Agent work'), result?.context);

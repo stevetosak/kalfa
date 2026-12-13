@@ -9,10 +9,9 @@ import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { agentJson, jsonOption, printJson } from '../json.ts';
 
-function agentLines({ name, store, repositories, systems }: Agent): string[] {
+function agentLines({ name, store, systems }: Agent): string[] {
 	return [
 		`${name}: ${store ? `store ${store}` : 'no store yet'}`,
-		`  repositories: ${repositories.length ? repositories.join(', ') : 'none'}`,
 		...(systems.length ? [`  live systems: ${systems.join(', ')}`] : []),
 	];
 }
@@ -37,7 +36,7 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 };
 
 export const agentCommand: Command = {
-	summary: 'List the Agents of the registry, each with its Store, repositories and live systems',
+	summary: 'List the Agents of the registry, each with its Store (the repository it owns) and live systems',
 	usage: 'kalfa agent list [--json]',
 	async run(args, io) {
 		const [sub, ...rest] = args;

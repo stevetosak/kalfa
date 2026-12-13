@@ -91,7 +91,7 @@ kalfa request worker <id> --repo <project key> --branch <type>/<name> "<goal>" \
   --done-when "<what is true when the worker's Task is done, and its proof>"
 ```
 
-`--repo` is a repository this Agent owns (`kalfa agent list`). The command
+`--repo` is this Agent's repository, its store (`kalfa agent list`). The command
 makes a worktree next to it on the new branch (from origin's default branch;
 `--base <ref>` for another start), starts the worker's Task there with the
 thread in its record, starts the worker session through booster with the Task

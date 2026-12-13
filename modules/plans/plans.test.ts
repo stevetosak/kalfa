@@ -63,7 +63,7 @@ test('defer list and show --json pin the contract of src/cli/json.ts', async () 
 		assert.deepEqual({ code, err, error, lines: out.split('\n').length }, { code: 0, err: '', error: undefined, lines: 1 });
 		return JSON.parse(out) as { schema: number };
 	};
-	assert.deepEqual(await json('list'), { schema: 1, items: [], problems: [] });
+	assert.deepEqual(await json('list'), { schema: 2, items: [], problems: [] });
 
 	await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'Quiz feature'], 'Why: later.\nSource: the Operator.');
 	await defer(repo, env, ['add', '--layer', 'project', '--summary', 'DNS writes', '--when', 'a second domain is needed']);
@@ -74,11 +74,11 @@ test('defer list and show --json pin the contract of src/cli/json.ts', async () 
 	const dns = { id: 'dns-writes', layer: 'project', key: KEY, status: 'open', summary: 'DNS writes', created: day, condition: 'a second domain is needed' };
 	const fork = { id: 'fork-the-parser', layer: 'project', key: KEY, status: 'dropped', summary: 'Fork the parser', created: day, closed: day };
 
-	assert.deepEqual(await json('list'), { schema: 1, items: [quiz, dns], problems: [] });
-	assert.deepEqual(await json('list', '--all'), { schema: 1, items: [quiz, dns, fork], problems: [] });
-	assert.deepEqual(await json('list', '--layer', 'project'), { schema: 1, items: [dns], problems: [] });
-	assert.deepEqual(await json('show', 'quiz-feature'), { schema: 1, item: { ...quiz, body: 'Why: later.\nSource: the Operator.' } });
-	assert.deepEqual(await json('show', 'dns-writes'), { schema: 1, item: { ...dns, body: '' } });
+	assert.deepEqual(await json('list'), { schema: 2, items: [quiz, dns], problems: [] });
+	assert.deepEqual(await json('list', '--all'), { schema: 2, items: [quiz, dns, fork], problems: [] });
+	assert.deepEqual(await json('list', '--layer', 'project'), { schema: 2, items: [dns], problems: [] });
+	assert.deepEqual(await json('show', 'quiz-feature'), { schema: 2, item: { ...quiz, body: 'Why: later.\nSource: the Operator.' } });
+	assert.deepEqual(await json('show', 'dns-writes'), { schema: 2, item: { ...dns, body: '' } });
 
 	writeFileSync(itemPath(projectLayerOfKey(memoryHome(env), KEY), 'broken'), 'no header\n');
 	const { items, problems } = (await json('list')) as unknown as { items: unknown[]; problems: string[] };

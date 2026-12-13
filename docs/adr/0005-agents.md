@@ -69,7 +69,9 @@ would have no reason.
 **The registry is one private file.** It names each Agent, its repository by
 project key and its live systems, and it lives in the Memory home, not in a
 repository, since every project repository is public. kalfa reports a repository
-in the Project list with no owner or with two.
+in the Project list with no owner or with two. The registry gives an Agent one
+repository key, its store. Until 2026-12-13 it could list further ones; one that
+still does is refused, and the message says what to do.
 
 **A session loads the Personal layer and the layer of its Agent's repository.**
 The session's Agent is the owner of the repository it runs in, or the Agent its
@@ -346,5 +348,7 @@ other session types into a main session, and the practices of the apps are in
 the Personal layer. The orchestrator is built in kalfa since the same day
 (`kalfa orchestrator`), but booster does not know its role yet, so none can start
 and it has not been proven with live sessions: the command says so and keeps the
-Task for a later start. The rest is decided and not built yet: until it is, the
-registry holds the first three Agents.
+Task for a later start. The registry holds one Agent per repository since the
+same day too. Decided and not built yet is the rest of what goes with the first
+model: a layer of the store apart from the repository's own, an Agent's Rule
+pack in other repositories, and the `--repo` of `kalfa worker`.

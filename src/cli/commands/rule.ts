@@ -82,7 +82,7 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 		io.out(written.length ? `Personal rules written for ${written.map((a) => a.name).join(', ')}` : "Personal rules: no harness has kalfa install's rule files yet; kalfa install writes them, and until then they load from the session report");
 	}
 	const agent = layers.find((layer) => layer.agent);
-	if (agent) io.out(`The other repositories of Agent ${agent.agent} get the rule as files at their own kalfa build; until then it loads from their session report`);
+	if (agent) io.out(`The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa build; until then it loads from the session report there`);
 	const project = loadProject(io.cwd);
 	if (!project || !layers.some((layer) => layer.name === 'project' && (layer.agent || layer.label === projectKey(project.root)))) return;
 	if (!project.file) {

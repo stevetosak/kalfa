@@ -85,7 +85,7 @@ side comes first, since kalfa calls it.
 
 - [x] **booster: a notice for a waiting result, and the mark.** A command takes the session a result waits for and one line of text. Today `internal/attention` keeps one notice per session and withdraws it when that session ends, so this notice belongs to the session the result waits for, or to the Agent when none lives. A click on it opens the Agent's main session. The mark stands on the Agent's head in the Agents tree. Built as `booster result` (booster PR #54); its README says when the notice and the mark go.
 - [x] **kalfa: a result that waits tells booster.** The Agent host (`src/core/agent-host.ts`) gets the call; an older booster without the command is no failure of the close. The call stands where each result is left (`leaveFor` in `modules/requests/results.ts`), so the end of a request thread makes it too. booster takes the mark away at the next prompt, also when a result did not fit in it; that prompt's own line says then that more wait.
-- [x] **Operator: booster is installed and its core restarted**, as in part 1. Done on 2026-12-13 with booster PR #54; only the main sessions that had been open started again. The live proof of the Done when line above is still open.
+- [x] **Operator: booster is installed and its core restarted**, as in part 1. Done on 2026-12-13 with booster PR #54; only the main sessions that had been open started again. The Operator saw the notices of two real worker closes the same day; the mark, and that both go once the session is opened, are not confirmed here yet.
 
 ## 4. The app practices in the Personal layer
 
@@ -117,25 +117,25 @@ reason.
 
 **Done when:** `kalfa agent list` shows one repository for each Agent and no problem, and `kalfa doctor` says that each Project of booster has an owner; a fresh session in booster, in symbiosis and in an app names its own Agent and loads the Personal layer and that repository's layer only; booster started no session because of the edit, and an opened new Agent gets its main session; the Work store is archived.
 
-- [ ] **Main session: nothing is under way that the edit would cut.** No live thread from or to the Work Agent, and none to the Kalfa Agent about booster or symbiosis (`kalfa request list`); no session of the Work Agent but its main session, and no worker of the Kalfa Agent in booster or symbiosis (`booster list -json`). What is live ends first.
-- [ ] **Main session, with the Operator's yes: the edit.** Copy the old file, then write the new Agents in one edit: each has its repository as its store and no other, with the name of its Project in lower case, and `infra` stays as it is. The comment at the top of the file, which gives a new repository to Work, changes too. The Work Agent leaves the registry and its store leaves booster's Project list, since `kalfa doctor` reports a Project with no owner. The Operator closes the Work main session.
-- [ ] **Main session: the checks after it.** `kalfa agent list` and `kalfa doctor` as in the Done when line; `kalfa build` in each repository, which removes the rules it wrote there for the old owner; then, more than five minutes after the edit, `booster list -json` with no new session; a fresh session in booster, in symbiosis and in an app; one new Agent opened from the Agents tree.
-- [ ] **Main session: the records follow.** The records on booster and symbiosis in kalfa's layer move to their own layers, as in part 4, and the Personal records that name the first three Agents are superseded.
-- [ ] **Operator: the Work store's repository is archived** on GitHub, after all checks hold.
+- [x] **Main session: nothing is under way that the edit would cut.** No live thread from or to the Work Agent, and none to the Kalfa Agent about booster or symbiosis (`kalfa request list`); no session of the Work Agent but its main session, and no worker of the Kalfa Agent in booster or symbiosis (`booster list -json`). What is live ends first. Done on 2026-12-13, as were the other ticked steps of this part.
+- [x] **Main session, with the Operator's yes: the edit.** Copy the old file, then write the new Agents in one edit: each has its repository as its store and no other, with the name of its Project in lower case, and `infra` stays as it is. The comment at the top of the file, which gives a new repository to Work, changes too. The Work Agent leaves the registry and its store leaves booster's Project list, since `kalfa doctor` reports a Project with no owner. The Operator closes the Work main session.
+- [x] **Main session: the checks after it.** `kalfa agent list` and `kalfa doctor` as in the Done when line; `kalfa build` in each repository, which removes the rules it wrote there for the old owner; then, more than five minutes after the edit, `booster list -json` with no new session; a fresh session in booster, in symbiosis and in an app; one new Agent opened from the Agents tree.
+- [ ] **Main session: the records follow.** The records on booster and symbiosis in kalfa's layer move to their own layers, as in part 4, and the Personal records that name the first three Agents are superseded. The Personal records are done. Three records on booster are still in kalfa's layer, because the index of booster's layer is over its limit.
+- [x] **Operator: the Work store's repository is archived** on GitHub, after all checks hold.
 
 ## 6. The role orchestrator in booster
 
 **Done when:** `booster new` takes the role `orchestrator`; such a session keeps its Agent and role over a core restart; the Agents tree shows it under its Agent with the workers it started and a way to the threads it sent, and in amber when it waits for the Operator; booster's checks pass, and it is installed.
 
-- [ ] **booster: the role.** One more value in the role list (`internal/kalfa/agent.go`), with its place in the order of an Agent's sessions, and kept in the saved session list.
-- [ ] **booster: the view.** The orchestrator stands in the Agents tree over the workers it started, as a request thread stands over its own. How the threads it sent show is settled in this step, since a thread stands today only under the Agent that received it.
-- [ ] **Operator: booster is installed and its core restarted**, as in part 1.
+- [x] **booster: the role.** One more value in the role list (`internal/kalfa/agent.go`), with its place in the order of an Agent's sessions, and kept in the saved session list. Built with the view in booster PR #56.
+- [x] **booster: the view.** The orchestrator stands in the Agents tree over the workers it started, as a request thread stands over its own. How the threads it sent show is settled in this step, since a thread stands today only under the Agent that received it. Settled: each live thread it sent is one small line under it that leads to the thread, which stays under its receiver.
+- [x] **Operator: booster is installed and its core restarted**, as in part 1. Done on 2026-12-13 at 16:57 with booster PR #56.
 
 ## 7. The orchestrator in kalfa
 
 **Done when:** in scratch repositories with a test registry, a main session starts an orchestrator with a goal and a finish line and ends its turn; the orchestrator starts a worker in its own repository and sends a request to another Agent, gets both results as prompts, and its Task Record lists both parts with the state read from them; after a Reset it goes on from that record; it closes its Task, the result waits for the main session, and its session closes; a main session, a request session and a worker keep their ways of working; local checks pass.
 
-The steps are built, and one run of the built command line with a stand-in booster went from the start to the close; the proof with live sessions waits until part 6 is installed, since the booster before it refuses the role.
+The steps are built, and one run of the built command line with a stand-in booster went from the start to the close. The booster that knows the role is installed since 2026-12-13 (part 6), so orchestrators can start; the proof with live sessions that the line above asks for is still open.
 
 - [x] **kalfa: the role and its text.** `orchestrator` in `ROLES` (`src/core/agents.ts`), and its own lines at the session start: what it starts, what it never does itself, where it asks the Operator. No result waits for it, since it gets its results as prompts (part 2). A main session's start does not name the orchestrator yet, because its booster may refuse the role; the worker skill does, and says what to do then.
 - [x] **kalfa: the parts in the Task Record.** One new field lists the Tasks of its workers and its request threads. `kalfa worker` and `kalfa request new` add to it when an orchestrator runs them, and the Handoff and `kalfa task show --json` give each part with the state read from its own record. Built as `parts:` (`src/core/task-record.ts`, read in `src/modules/parts.ts`). A part whose record cannot be read is named with the reason.
@@ -152,7 +152,7 @@ The steps are built, and one run of the built command line with a stand-in boost
 
 **Done when:** the registry refuses an Agent with several repositories, `kalfa build` writes no Agent's Rule pack into another repository, and `kalfa worker` runs without `--repo`; booster reads the new form of `kalfa agent list --json`; ADR 0005 says that its amendments are built; local checks pass.
 
-- [ ] **booster, then kalfa: one repository in the registry.** The `repositories` of an Agent leave the schema and the JSON output. booster reads that output (`internal/kalfa/types.go`), so it accepts both forms first.
+- [x] **booster, then kalfa: one repository in the registry.** The `repositories` of an Agent leave the schema and the JSON output. booster reads that output (`internal/kalfa/types.go`), so it accepts both forms first. Built in kalfa on 2026-12-13: an Agent owns its store and nothing else (`src/core/agents.ts`), and a registry that still has the key is refused with a message that names the Agent and says what to do. `agents.yaml` keeps schema 1, since a file without the key reads as before. The JSON output has schema 2, in every document: a booster that knows only 1 then refuses the output, where with 1 it would show each Agent with no repository and say nothing. So the new booster is installed before this kalfa goes live. booster's part, which accepts both forms and both numbers, is booster PR #57.
 - [ ] **kalfa: one layer, one Rule pack.** The layer of the store between the Personal layer and the repository's own goes, and so do the rules `kalfa build` writes for an Agent beside the repository's own; `--layer agent` stays for a session in a folder that no Agent owns.
 - [ ] **kalfa: `kalfa worker` and `kalfa request worker` without `--repo`.** The repository is the one of the session's Agent.
 - [ ] **kalfa: the ADR and the terms.** What this changes in ADR 0005 says what is built, and `CONTEXT.md` loses what was only for the first model.
@@ -172,7 +172,7 @@ other unless the table says more.
 | 6. The role in booster | 5 by choice, as the first work of the Booster Agent; it needs only 1 | 7 |
 | 7. The role in kalfa | 2 | 5 and 6; its proof in scratch repositories needs 6 installed |
 | 8. The proof | 3, 5, 6 and 7 | nothing |
-| 9. The cleanup | all of 5, since the way back needs the old form of the registry; its first step may be the change of 8 | nothing |
+| 9. The cleanup | the archive in 5, since the way back needs the old form of the registry; its first step may be the change of 8 | nothing |
 
 The hard order is part 1 before part 5, since the registry edit starts sessions
 nobody asked for when it is broken. Part 4 comes before part 5 so that no app is
