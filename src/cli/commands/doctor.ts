@@ -6,10 +6,11 @@
 // Capabilities each harness lacks with what the Core and the Modules do
 // without them, the size of the last session start's context against the
 // harness's cap, each layer's Rule pack against its Instruction files, and
-// whether the build is up to date, and the Agents: the registry, each project
-// of booster's Project list with no owner, and this session's Agent (ADR 0005).
-// A broken part is
-// reported and the next part still runs; only a broken project file stops it.
+// whether the build is up to date, the Memory home with its format number and
+// what stops a write there, and the Agents: the registry, each project of
+// booster's Project list with no owner, and this session's Agent (ADR 0005).
+// A broken part is reported and the next part still runs; only a broken project
+// file stops it.
 // `--smoke` runs the clean-state smoke instead (see smoke.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -20,7 +21,8 @@ import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
-import { type Layer, memoryHome, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { homeProblems, type Layer, memoryHome, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { homeFormat } from '../../core/memory/home-format.ts';
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
@@ -188,6 +190,15 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 	return ['', ...lines];
 }
 
+/** Where the Memory home is, its format number, and what stands in the way of a write or a read there. */
+function homeLines(env: NodeJS.ProcessEnv): string[] {
+	const home = memoryHome(env);
+	if (!existsSync(home)) return [`${home} (none yet; the first write makes it)`];
+	const problems = homeProblems(home);
+	if (problems.length) return [home, ...problems.map((p) => `problem: ${p}`)];
+	return [`${home} (format: ${homeFormat(home) ?? 'none yet; the next write adds it'})`];
+}
+
 /** The registry, its problems, the projects of booster's list that no Agent owns, and this session's Agent. */
 function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
 	const home = memoryHome(env);
@@ -232,6 +243,7 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
+			part(io, 'Memory home', () => homeLines(io.env));
 			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));

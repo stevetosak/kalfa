@@ -81,7 +81,7 @@ const fileSchema = z.strictObject({
 });
 type ThreadFile = z.infer<typeof fileSchema>;
 
-const fileFormat: VersionedFormat<ThreadFile> = { name: 'request thread', current: 1, schema: fileSchema };
+export const threadFormat: VersionedFormat<ThreadFile> = { name: 'request thread', current: 1, schema: fileSchema };
 
 export interface Thread extends Omit<ThreadFile, 'schema'> {
 	id: string;
@@ -91,7 +91,7 @@ export const requestsDir = (home: string): string => join(home, 'requests');
 export const threadPath = (home: string, id: string): string => join(requestsDir(home), `${id}.yaml`);
 
 export function parseThread(text: string, path: string, id: string): Thread {
-	const { schema: _, ...file } = parseVersioned(text, path, fileFormat);
+	const { schema: _, ...file } = parseVersioned(text, path, threadFormat);
 	return { id, ...file };
 }
 

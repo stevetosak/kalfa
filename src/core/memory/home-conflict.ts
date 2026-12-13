@@ -1,0 +1,44 @@
+// What a person has to end in a Memory home before kalfa writes to it: a merge
+// or a rebase that stopped, and two texts that were not joined. A write
+// commits every hand edit first, so without this check it would put conflict
+// markers into the history as if someone had meant them (ADR 0004).
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/** A file of the home that differs from its last commit: git's two letters for it, and its path in the home. */
+export interface ChangedFile {
+	code: string;
+	path: string;
+}
+
+/** What git keeps in `.git` while a command waits for a person. A rebase comes first: it can leave the marks of the others too. */
+const STOPPED = [
+	['rebase-merge', 'rebase'],
+	['rebase-apply', 'rebase'],
+	['MERGE_HEAD', 'merge'],
+	['CHERRY_PICK_HEAD', 'cherry-pick'],
+	['REVERT_HEAD', 'revert'],
+] as const;
+
+/** git's letters for a file it could not merge. */
+const UNMERGED = /^(?:DD|AA|.U|U.)$/;
+/** A line git puts around two texts; its middle line alone is a Markdown heading's underline. */
+const MARKER = /^(?:<{7}|>{7})(?:\s|$)/m;
+
+const hasMarker = (path: string): boolean => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isFile()) && MARKER.test(readFileSync(path, 'utf8'));
+const names = (files: readonly ChangedFile[]) => files.map((f) => f.path).join(', ');
+
+/**
+ * Why nothing may be written to the home now, with the way out; none when it is
+ * free. Only the changed files are searched for markers: one that is committed
+ * holds them because someone meant them, such as a record on git.
+ */
+export function conflictIn(home: string, changed: readonly ChangedFile[]): string | undefined {
+	const unmerged = changed.filter((f) => UNMERGED.test(f.code));
+	const stopped = STOPPED.find(([file]) => existsSync(join(home, '.git', file)))?.[1];
+	if (stopped) return `${home} has an unfinished ${stopped}${unmerged.length ? ` (in conflict: ${names(unmerged)})` : ''}; end it there with git ${stopped} --continue or git ${stopped} --abort`;
+	if (unmerged.length) return `${home} has files that git could not merge: ${names(unmerged)}; join the texts and git add each file there`;
+	const marked = changed.filter(({ path }) => hasMarker(join(home, path)));
+	if (marked.length) return `${home} has conflict markers in ${names(marked)}; join the texts there, or git commit the file by hand when the lines are meant`;
+	return undefined;
+}

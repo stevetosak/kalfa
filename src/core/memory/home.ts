@@ -9,6 +9,8 @@ import { KalfaError } from '../errors.ts';
 import { machineDataDir } from '../machine-paths.ts';
 import type { Project } from '../project.ts';
 import { sleepSync } from '../sleep.ts';
+import { type ChangedFile, conflictIn } from './home-conflict.ts';
+import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
 import { withHomeLock } from './home-lock.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
@@ -165,8 +167,10 @@ export function projectCheckpointsDir(home: string, project: Project): string {
 }
 
 // The home's git runs with no hooks, no signing and its own identity, so a
-// write never waits on a prompt or on the Operator's global git settings.
-const GIT_CONFIG = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=kalfa', '-c', 'user.email=kalfa@localhost'];
+// write never waits on a prompt or on the Operator's global git settings. A
+// status takes no index lock to note what it saw: a session start runs it
+// without the home's lock, beside the writes of others.
+const GIT_OPTIONS = ['--no-optional-locks', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=kalfa', '-c', 'user.email=kalfa@localhost'];
 
 /** How long a write waits for a git that kalfa's lock does not cover; with the lock's own wait it stays under a hook's 10 s. */
 const INDEX_WAIT_MS = 2_000;
@@ -191,7 +195,7 @@ function freeIndex(home: string): void {
 }
 
 function git(home: string, args: string[]): string {
-	const run = () => spawnSync('git', [...GIT_CONFIG, ...args], { cwd: home, encoding: 'utf8' });
+	const run = () => spawnSync('git', [...GIT_OPTIONS, ...args], { cwd: home, encoding: 'utf8' });
 	let out = run();
 	if (out.status !== 0 && out.stderr?.includes('index.lock')) {
 		freeIndex(home);
@@ -205,6 +209,29 @@ function git(home: string, args: string[]): string {
 function ensureHome(home: string): void {
 	mkdirSync(home, { recursive: true });
 	if (!existsSync(join(home, '.git'))) git(home, ['init', '-q']);
+}
+
+/** Every file of the home that differs from its last commit, the new ones too. */
+function changedFiles(home: string): ChangedFile[] {
+	return git(home, ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all'])
+		.split('\0')
+		.filter(Boolean)
+		.map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
+}
+
+/** What stands in the way of this kalfa in the home: a conflict that stops every write, or a format that is newer. For the session start and `kalfa doctor`. */
+export function homeProblems(home: string): string[] {
+	const problemOf = (check: () => string | undefined): string | undefined => {
+		try {
+			return check();
+		} catch (error) {
+			if (!(error instanceof KalfaError)) throw error;
+			return error.message;
+		}
+	};
+	const conflict = problemOf(() => (existsSync(join(home, '.git')) ? conflictIn(home, changedFiles(home)) : undefined));
+	const format = problemOf(() => newerFormat(homeFormat(home)));
+	return [conflict && `nothing can be written: ${conflict}`, format].filter((problem) => problem !== undefined);
 }
 
 /** Puts `text` at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. */
@@ -225,9 +252,12 @@ export interface HomeChange {
 /**
  * Writes and removes files in the Memory home and commits them as one change
  * with `message`. Changes made by hand since the last write are committed
- * first, on their own, so the history says who changed what. It holds the
- * home's lock; a caller whose text comes from a file of the home takes the lock
- * itself before it reads (withHomeLock).
+ * first, on their own, so the history says who changed what; a merge that
+ * stopped and conflict markers are no such changes, so they refuse the write
+ * (home-conflict.ts). The first write of a kalfa with a newer format raises the
+ * home's number in the same commit (home-format.ts). It holds the home's lock;
+ * a caller whose text comes from a file of the home takes the lock itself
+ * before it reads (withHomeLock).
  */
 export function commitHome(home: string, change: HomeChange, message: string): void {
 	withHomeLock(home, () => commitLocked(home, change, message));
@@ -241,11 +271,15 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		if (!rel || rel.startsWith('..')) throw new KalfaError(`Memory home: ${path} is outside ${home}`);
 		return rel;
 	};
-	if (git(home, ['status', '--porcelain']).trim()) {
+	const changed = changedFiles(home);
+	const conflict = conflictIn(home, changed);
+	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	const format = formatWrites(home);
+	if (changed.length) {
 		git(home, ['add', '-A']);
 		git(home, ['commit', '-q', '-m', 'hand edits']);
 	}
-	const written = (change.write ?? []).map(({ path, text }) => {
+	const written = [...format, ...(change.write ?? [])].map(({ path, text }) => {
 		const rel = inside(path);
 		replaceFile(home, path, text);
 		return rel;

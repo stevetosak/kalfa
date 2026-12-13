@@ -61,7 +61,7 @@ const registrySchema = z.strictObject({
 		}),
 });
 
-const registryFormat: VersionedFormat<z.infer<typeof registrySchema>> = { name: REGISTRY_FILE, current: 1, schema: registrySchema };
+export const registryFormat: VersionedFormat<z.infer<typeof registrySchema>> = { name: REGISTRY_FILE, current: 1, schema: registrySchema };
 
 export interface Agent {
 	name: string;
