@@ -20,6 +20,18 @@ export function defaultBranch(root: string): string {
 	return has('main') || !has('master') ? 'main' : 'master';
 }
 
+/** The commit checked out at `root`, and how many commits up to it no remote branch known here has: all of them without a remote. `undefined` before the first commit or outside git. */
+export function headCommit(root: string): { commit: string; unpushed: number } | undefined {
+	const head = git(root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
+	if (head.status !== 0) return undefined;
+	const commit = head.stdout.trim();
+	const count = git(root, ['rev-list', '--count', commit, '--not', '--remotes']);
+	return count.status === 0 ? { commit, unpushed: Number(count.stdout.trim()) } : undefined;
+}
+
+/** Whether the repository at `root` has the commit `commit`. */
+export const hasCommit = (root: string, commit: string): boolean => git(root, ['cat-file', '-e', `${commit}^{commit}`]).status === 0;
+
 /** The commit time of HEAD; `undefined` outside git or before the first commit. */
 export function headTime(root: string): Date | undefined {
 	const out = git(root, ['log', '-1', '--format=%cI']);

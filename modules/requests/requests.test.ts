@@ -12,7 +12,7 @@ import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo, otherNames } from '../../test/helpers.ts';
-import { end, fakeHost, handlerContext, inSession, machine, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
+import { end, fakeHost, handlerContext, inSession, machine, named, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { cloned } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
@@ -41,8 +41,8 @@ test('a request of a worker goes through its states in a request session of its 
 	const opened = readThread([memoryHome(base)], id);
 	assert.equal(opened.status, 'open');
 	assert.match(asked.out, /^Do not wait in this turn: the answer comes as a later prompt\.$/m);
-	assert.deepEqual(opened.from, { agent: 'work', session: { host: 'booster', id: 'w1' } });
-	assert.deepEqual(opened.sessions, { receiver: { host: 'booster', id: 'new2' } }, 'the request session is written in the thread');
+	assert.deepEqual(opened.from, { agent: 'work', session: named('w1') });
+	assert.deepEqual(opened.sessions, { receiver: named('new2') }, 'the request session is written in the thread');
 	assert.ok(opened.nudged, 'a nudge that reached the receiver is written');
 
 	const infraMain = inSession(base, 'new2');
@@ -68,7 +68,7 @@ test('a request of a worker goes through its states in a request session of its 
 		thread.messages.map((m) => `${m.verb} ${m.by}`),
 		['request work', 'take infra', 'ask infra', 'reply work', 'answer infra', 'done work'],
 	);
-	assert.deepEqual(thread.taker, { host: 'booster', id: 'new2' });
+	assert.deepEqual(thread.taker, named('new2'));
 	assert.deepEqual(homeLog(base).filter((m) => m.startsWith('request')), [
 		`request new ${id}: work → infra, hop 1`,
 		`request nudged ${id} (infra)`,
@@ -126,7 +126,7 @@ test('a nudge finds the session on the thread, else starts a request session in 
 	const asking = await request(infra, receiver, ['ask', 'start-me'], 'Why?', host);
 	assert.match(asking.out, /started request session new3 of Agent work for the thread/);
 	assert.deepEqual(calls.shift()?.slice(0, 4), ['start', '/stores/work', 'work', 'request']);
-	assert.deepEqual(thread().sessions, { receiver: { host: 'booster', id: 'new2' }, asker: { host: 'booster', id: 'new3' } });
+	assert.deepEqual(thread().sessions, { receiver: named('new2'), asker: named('new3') });
 	await request(app, inSession(base, 'new3'), ['reply', 'start-me'], 'Because.', host);
 	assert.deepEqual(calls.shift()?.slice(0, 2), ['prompt', 'new2']);
 	// The session that took it ended: the next reply starts another request session for the receiver.
@@ -135,7 +135,7 @@ test('a nudge finds the session on the thread, else starts a request session in 
 	end(sessions, 'new2');
 	const replied = await request(app, inSession(base, 'new3'), ['reply', 'start-me'], 'Falkenstein.', host);
 	assert.match(replied.out, /started request session new4 of Agent infra for the thread/);
-	assert.deepEqual(thread().sessions?.receiver, { host: 'booster', id: 'new4' }, 'the new request session is written for its side');
+	assert.deepEqual(thread().sessions?.receiver, named('new4'), 'the new request session is written for its side');
 	assert.ok(calls.every((c) => c[1] !== 'im' && c[1] !== 'wm'), 'no nudge goes to a main session');
 });
 
@@ -380,7 +380,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 
 	const record = readRecord(repo.main, 'feat-bigger');
 	assert.deepEqual([record?.header.thread, record?.header.branch, record?.header['done-when'], record?.header.status], [id, 'feat/bigger', 'the change is merged', 'open']);
-	const line = readLine(base, { host: 'booster', id: 'new2' });
+	const line = readLine(base, named('new2'));
 	assert.deepEqual([line?.task, line?.repo], ['feat-bigger', worktree], "the worker's Resets go on with its Task");
 	const thread = readThread([memoryHome(base)], id);
 	assert.equal(thread.status, 'taken');
@@ -548,13 +548,13 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	assert.equal(started.error, undefined);
 	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
 	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
-	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: { host: 'booster', id: 'i1' } }, 'feat-own', 'feat/own')]]);
+	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: named('i1') }, 'feat-own', 'feat/own')]]);
 	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
 	assert.ok(!calls[0]![4]!.includes('\n'), 'the host types the prompt, so it is one line');
 	const header = readRecord(repo.main, 'feat-own')?.header;
-	assert.deepEqual([header?.goal, header?.starter, header?.thread, header?.['done-when']], ['Make my change', { host: 'booster', id: 'i1' }, undefined, 'it is merged']);
-	assert.equal(readLine(base, { host: 'booster', id: 'new3' })?.task, 'feat-own', "the worker's Resets go on with its Task");
+	assert.deepEqual([header?.goal, header?.starter, header?.thread, header?.['done-when']], ['Make my change', named('i1'), undefined, 'it is merged']);
+	assert.equal(readLine(base, named('new3'))?.task, 'feat-own', "the worker's Resets go on with its Task");
 });
 
 test("a worker's folder is named as it is on disk, as git and booster name it, when the Project list has its repository by another name", async () => {

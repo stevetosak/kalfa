@@ -5,7 +5,9 @@
 // comes once. A result is for the session that started the work; when that one
 // does not live, it is for the Agent's main session, the one that lives or the
 // next one that starts. booster keeps a session's id when its core starts
-// again, and a /clear does not change it.
+// again, and a /clear does not change it. One on another machine (ADR 0004) has
+// not ended: nothing is left for it, since nobody here would bring it, and the
+// Task Record or the thread, which travels, holds the result for it.
 //
 // The host types the prompt only when the session is free, so a prompt of the
 // Operator's can come first. That one brings the result as background, and the
@@ -31,16 +33,16 @@ import { AGENT_ENV, ROLE_ENV } from '../../src/core/agents.ts';
 import type { AgentHost, HostAgentSession, HostOf } from '../../src/core/agent-host.ts';
 import { isOperatorHostSession } from '../../src/core/delegation.ts';
 import type { Background, CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf, isElsewhere, sameSession, sessionHere } from '../../src/core/host-session.ts';
 import type { HandlerContext } from '../../src/core/modules.ts';
 import { isNotification } from '../../src/core/notification.ts';
 import { leaveResult, promptOfResult, removeResults, resultOfPrompt, type WaitingResult, waitingResults } from '../../src/core/waiting-results.ts';
 
 const plural = (n: number) => (n === 1 ? '1 result' : `${n} results`);
 
-/** The live session of `host` that `ref` names. In a shell no agent listens, so it counts as none. */
-export const liveSession = (sessions: readonly HostAgentSession[], host: AgentHost, ref: HostSession | undefined): HostAgentSession | undefined =>
-	ref?.host === host.name ? sessions.find((s) => s.id === ref.id && !s.shell) : undefined;
+/** The live session of `host` that `ref` names. In a shell no agent listens, so it counts as none, and so does one of another machine, which `host` does not know. */
+export const liveSession = (sessions: readonly HostAgentSession[], host: AgentHost, ref: HostSession | undefined, env: NodeJS.ProcessEnv): HostAgentSession | undefined =>
+	ref?.host === host.name && !isElsewhere(ref, env) ? sessions.find((s) => s.id === ref.id && !s.shell) : undefined;
 
 const NO_HOST = 'no session host with Agents (booster) on this machine';
 
@@ -50,12 +52,12 @@ export interface Receiver {
 	failed?: string;
 }
 
-/** The one a result for `asked` goes to: that session, else the main session of `agent`; none when neither lives. */
-export function receiverOf(asked: HostSession | undefined, agent: string, host: AgentHost | undefined): Receiver {
+/** The one a result for `asked`, a session of this machine, goes to: that session, else the main session of `agent`; none when neither lives. */
+export function receiverOf(asked: HostSession | undefined, agent: string, host: AgentHost | undefined, env: NodeJS.ProcessEnv): Receiver {
 	if (!host) return { failed: NO_HOST };
 	try {
 		const sessions = host.sessions();
-		return { session: liveSession(sessions, host, asked) ?? sessions.find((s) => !s.shell && s.agent === agent && s.role === 'main') };
+		return { session: liveSession(sessions, host, asked, env) ?? sessions.find((s) => !s.shell && s.agent === agent && s.role === 'main') };
 	} catch (error) {
 		return { failed: (error as Error).message };
 	}
@@ -135,17 +137,17 @@ export function leaveFor(left: Left, receiver: Receiver, host: AgentHost | undef
 }
 
 /** Whether `actor`, the session that ends the work, is the one that would get its result: it knows it already. */
-export const isActor = ({ session }: Receiver, actor: HostSession | undefined, host: AgentHost | undefined): boolean => !!host && !!session && sameSession({ host: host.name, id: session.id }, actor);
+export const isActor = ({ session }: Receiver, actor: HostSession | undefined, host: AgentHost | undefined, env: NodeJS.ProcessEnv): boolean => !!host && !!session && sameSession(sessionHere(host.name, session.id, env), actor);
 
 /** Whether `session` gets nudges and results as prompts with nothing left for it: the Operator does not talk to it, and an agent listens there. */
 export const takesPrompts = (session: HostAgentSession, env: NodeJS.ProcessEnv): boolean => !session.shell && !isOperatorHostSession(session, env);
 
-/** Whether each result's session lives; when the host cannot say, each counts as live, so its results stay for it. */
-function liveCheck(host: AgentHost | undefined): (result: WaitingResult) => boolean {
+/** Whether each result's session lives; when the host cannot say, each counts as live, so its results stay for it. Results lie in this machine's cache, and each waits for a session of this machine. */
+function liveCheck(host: AgentHost | undefined, env: NodeJS.ProcessEnv): (result: WaitingResult) => boolean {
 	if (!host) return () => true;
 	try {
 		const sessions = host.sessions();
-		return ({ session }) => !!liveSession(sessions, host, session);
+		return ({ session }) => !!liveSession(sessions, host, session, env);
 	} catch {
 		return () => true;
 	}
@@ -165,7 +167,7 @@ export function resultsHere(env: NodeJS.ProcessEnv, hostOf: HostOf): WaitingResu
 	const mainOf = env[ROLE_ENV] === 'main' ? env[AGENT_ENV] : undefined;
 	const isAgents = (result: WaitingResult) => !isOwn(result) && result.agent === mainOf;
 	if (!all.some(isAgents)) return all.filter(isOwn);
-	const lives = liveCheck(hostOf(env));
+	const lives = liveCheck(hostOf(env), env);
 	return all.filter((result) => isOwn(result) || (isAgents(result) && !lives(result)));
 }
 
