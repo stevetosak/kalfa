@@ -95,10 +95,10 @@ export function scanDeferred(layer: Layer): DeferredScan {
 	return scan;
 }
 
-/** Writes one item and commits it in the Memory home with `message`. */
-export function writeItem(home: string, layer: Layer, item: DeferredItem, message: string): string {
+/** Writes one item and commits it in the layer's Memory home with `message`. */
+export function writeItem(layer: Layer, item: DeferredItem, message: string): string {
 	const path = itemPath(layer, item.id);
-	commitHome(home, { write: [{ path, text: renderItem({ header: checkItemHeader(item.header), body: item.body }) }] }, message);
+	commitHome(layer.home, { write: [{ path, text: renderItem({ header: checkItemHeader(item.header), body: item.body }) }] }, message);
 	return path;
 }
 

@@ -15,13 +15,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
-import { ownersOf, readRegistry, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
+import { ownersOf, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
-import { homeProblems, type Layer, memoryHome, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { placeOfProject } from '../../core/memory/homes.ts';
 import { homeFormat } from '../../core/memory/home-format.ts';
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
@@ -192,8 +193,7 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 }
 
 /** Where the Memory home is, its format number, and what stands in the way of a write or a read there. */
-function homeLines(env: NodeJS.ProcessEnv): string[] {
-	const home = memoryHome(env);
+function homeLines(home: string): string[] {
 	if (!existsSync(home)) return [`${home} (none yet; the first write makes it)`];
 	const problems = homeProblems(home);
 	if (problems.length) return [home, ...problems.map((p) => `problem: ${p}`)];
@@ -202,8 +202,9 @@ function homeLines(env: NodeJS.ProcessEnv): string[] {
 
 /** The registry, its problems, the projects of booster's list that no Agent owns, and this session's Agent. */
 function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
-	const home = memoryHome(env);
-	const agents = readRegistry(home);
+	const { agent, notes, place } = sessionContext(env, project);
+	const home = place.home;
+	const agents = readRegistries(place.reads);
 	if (!agents.length) return [`none (no Agents in ${registryPath(home)})`];
 	const lines = [`${agents.length} in ${registryPath(home)}: ${agents.map((a) => a.name).join(', ')}`, ...registryProblems(agents).map((p) => `problem: ${p}`)];
 	const listed = projects();
@@ -213,7 +214,6 @@ function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projec
 		lines.push(unowned.length ? `${unowned.length} of booster's ${listed.length} projects have no owner; name one in the registry` : `each of booster's ${listed.length} projects has an owner`);
 		lines.push(...unowned.map((p) => `  no owner: ${p.name} (${p.key})`));
 	}
-	const { agent, notes } = sessionContext(env, project);
 	lines.push(agent ? `this session: ${sessionAgentLine(agent)}` : 'this session: no Agent', ...notes.map((n) => `note: ${n}`));
 	return lines;
 }
@@ -244,7 +244,7 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
-			part(io, 'Memory home', () => homeLines(io.env));
+			part(io, 'Memory home', () => homeLines(placeOfProject(io.env, project).home));
 			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));

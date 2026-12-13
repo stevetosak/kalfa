@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../../src/core/events.ts';
-import { commitHome, memoryHome, projectKey, projectTasksDir, scanLayer } from '../../src/core/memory/home.ts';
+import { commitHome, type Layer, layerTasksDir, projectKey, scanLayer } from '../../src/core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { type GateContext, type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
 import { ownOpenTask } from '../../src/core/own-task.ts';
@@ -253,11 +253,12 @@ function promptSubmit(event: CoreEvent, context: HandlerContext): HandlerResult 
 function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | undefined {
 	if (event.name !== 'task.close' || !context.project) return undefined;
 	const project = context.project;
-	const home = memoryHome(context.env);
+	const { projectLayer, hostedLayer } = sessionContext(context.env, project);
+	// A session in a project always has its layer.
+	const layer = projectLayer!;
 	const text = readFileSync(event.record, 'utf8');
 	const record = parseRecord(text, event.record, event.task);
-	const key = projectKey(project.root);
-	const copied = copyRecord(home, project, record.id, text);
+	const copied = copyRecord(layer, record.id, text);
 	const findings = rememberFindings(record);
 	const missed: MissedCleanup[] = missedCleanups(listRecords(project.root))
 		.filter((r) => r.id !== record.id)
@@ -268,16 +269,15 @@ function taskClose(event: CoreEvent, context: HandlerContext): HandlerResult | u
 		`kalfa: memory: ${copied}; the Cleanup has ${plural(findings.length, 'finding')}`,
 		...(takenIn.length ? [`kalfa: memory: the Cleanup takes in ${plural(takenIn.length, 'missed Cleanup')}: ${takenIn.join(', ')}`] : []),
 		...(upkeep.length ? [`kalfa: memory: the Cleanup holds the upkeep of ${upkeep.map((u) => u.layer).join(', ')} (over budget)`] : []),
-		...windowNotice(project, home, settingsOf(context)['window-days']),
+		...windowNotice(project, layer, settingsOf(context)['window-days']),
 	].join('\n');
-	const agent = sessionContext(context.env, project).hostedLayer?.agent;
-	return { context: cleanupSteps({ id: record.id, key, agent }, findings, upkeep, missed), notice };
+	return { context: cleanupSteps({ id: record.id, key: layer.label, agent: hostedLayer?.agent }, findings, upkeep, missed), notice };
 }
 
-/** Copies the closed Task Record into the Memory home, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. */
-function copyRecord(home: string, project: Project, id: string, text: string): string {
+/** Copies the closed Task Record into the project's layer in the Memory home, and says so; a failure is only reported, since the Cleanup matters more and the move to the archive writes the record again. */
+function copyRecord(layer: Layer, id: string, text: string): string {
 	try {
-		commitHome(home, { write: [{ path: join(projectTasksDir(home, project), `${id}.md`), text }] }, `close task ${id} (${projectKey(project.root)}): copy the record`);
+		commitHome(layer.home, { write: [{ path: join(layerTasksDir(layer), `${id}.md`), text }] }, `close task ${id} (${layer.label}): copy the record`);
 		return 'Task Record copied to the Memory home';
 	} catch (error) {
 		return `the Task Record is not copied to the Memory home; it stays in .kalfa until its move to the archive (${(error as Error).message})`;
@@ -285,9 +285,9 @@ function copyRecord(home: string, project: Project, id: string, text: string): s
 }
 
 /** Moves the records outside the window to the archive; a failure keeps them and is only reported, since the close and its Cleanup matter more. */
-function windowNotice(project: Project, home: string, days: number): string[] {
+function windowNotice(project: Project, layer: Layer, days: number): string[] {
 	try {
-		const moved = archiveOutsideWindow(project, home, days);
+		const moved = archiveOutsideWindow(project, layer, days);
 		return moved.length ? [`kalfa: memory: ${plural(moved.length, 'closed Task Record')} left the Short-term window for the archive in the Memory home: ${moved.join(', ')}`] : [];
 	} catch (error) {
 		return [`kalfa: memory: the move to the archive failed, so the closed Task Records stay in .kalfa: ${(error as Error).message}`];

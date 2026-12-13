@@ -55,8 +55,8 @@ test('the dry run names the records the Migration would mark and move, and write
 });
 
 test('the Migration marks each closed record that has no mark reconciled, then moves the records outside the window with their Checkpoints', () => {
-	const { root, home, project } = repository();
-	const result = migrate(project, home, 5, MIGRATION_DAY);
+	const { root, home, layer, project } = repository();
+	const result = migrate(project, layer, 5, MIGRATION_DAY);
 	assert.deepEqual(result, { marked: ['feat-old', 'feat-planned', 'feat-recent'], moved: ['feat-done', 'feat-old'] });
 	assert.equal(markOf(root, 'feat-recent'), '2026-03-10');
 	assert.equal(markOf(root, 'feat-planned'), '2026-03-10');
@@ -69,16 +69,16 @@ test('the Migration marks each closed record that has no mark reconciled, then m
 	assert.equal(readdirSync(archived(home, 'checkpoints', 'feat-old')).length, 1);
 	assert.deepEqual(homeLog(home), [`archive 2 Task Records (${KEY}): feat-done, feat-old`]);
 
-	assert.deepEqual(migrate(project, home, 5, new Date('2026-03-11T12:00:00')), { marked: [], moved: [] }, 'a second run finds nothing');
+	assert.deepEqual(migrate(project, layer, 5, new Date('2026-03-11T12:00:00')), { marked: [], moved: [] }, 'a second run finds nothing');
 	assert.equal(markOf(root, 'feat-recent'), '2026-03-10', 'a second run does not mark again');
 	assert.equal(homeLog(home).length, 1);
 });
 
 test('a failed move keeps the marks and every file, and returns the failure', () => {
-	const { root, home, project } = repository();
+	const { root, home, layer, project } = repository();
 	mkdirSync(archived(home), { recursive: true });
 	writeFileSync(archived(home, 'checkpoints'), 'a file where the folder goes');
-	const result = migrate(project, home, 5, MIGRATION_DAY);
+	const result = migrate(project, layer, 5, MIGRATION_DAY);
 	assert.deepEqual(result.marked, ['feat-old', 'feat-planned', 'feat-recent']);
 	assert.deepEqual(result.moved, []);
 	assert.ok(result.failure, 'the failure is returned');

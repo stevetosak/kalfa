@@ -17,7 +17,8 @@
 import { agentHostOf, type HostAgentSession, type HostOf } from './agent-host.ts';
 import { AGENT_ENV, ROLE_ENV, type SessionAgent, sessionAgent } from './agents.ts';
 import { hostSessionOf } from './host-session.ts';
-import { memoryHome, projectKey } from './memory/home.ts';
+import { projectKey } from './memory/home.ts';
+import { placeOf } from './memory/homes.ts';
 import { sessionContext } from './memory/session-layers.ts';
 import { type HandlerContext, isModuleOn } from './modules.ts';
 import { repoRootOf } from './project.ts';
@@ -40,7 +41,8 @@ export function isOperatorHostSession(session: HostAgentSession, env: NodeJS.Pro
 	if (session.shell) return false;
 	const root = repoRootOf(session.dir);
 	const given = { [AGENT_ENV]: session.agent, [ROLE_ENV]: session.role };
-	return isWithOperator(sessionAgent(memoryHome(env), given, root ? projectKey(root) : undefined).agent);
+	const key = root ? projectKey(root) : undefined;
+	return isWithOperator(sessionAgent(placeOf(env, key).reads, given, key).agent);
 }
 
 /** Whether this session gives each repository change to a worker session instead of doing it. */

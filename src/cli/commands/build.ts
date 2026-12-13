@@ -7,7 +7,8 @@
 import type { Adapter } from '../../adapters/adapter.ts';
 import { applyHarness, type BuildOptions, type BuildState, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
 import { KalfaError } from '../../core/errors.ts';
-import { layerTitle, memoryHome, projectLayer } from '../../core/memory/home.ts';
+import { layerTitle } from '../../core/memory/home.ts';
+import { projectLayer } from '../../core/memory/homes.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadModuleSource, type ModuleSource } from '../../core/module-source.ts';
 import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
@@ -70,7 +71,7 @@ export function buildProject(
 	const { skills, pins } = composeSkills(sources, cacheRoot(env), previous, options.offline ?? false, report);
 	let changes = report.length;
 
-	const layer = projectLayer(memoryHome(env), project);
+	const layer = projectLayer(env, project);
 	const pack = readPack(layer);
 
 	const state: BuildState = { schema: 1, harnesses: { ...previous.harnesses }, pins };
