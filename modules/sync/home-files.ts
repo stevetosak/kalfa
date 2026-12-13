@@ -50,7 +50,7 @@ export function kindOf(path: string): { parse: Parser; id: string } | undefined 
 	return undefined;
 }
 
-/** Why the file at `path` cannot be used with this content; none when it can. */
+/** Why the file at `path` cannot be used with this content; none when it can. Whatever a parser throws is a fault of the file: the live home must not get one that a read stumbles over. */
 export function faultOf(path: string, content: Buffer): string | undefined {
 	const kind = kindOf(path);
 	if (!kind) return undefined;
@@ -58,7 +58,7 @@ export function faultOf(path: string, content: Buffer): string | undefined {
 		kind.parse(content.toString('utf8'), path, kind.id);
 		return undefined;
 	} catch (error) {
-		if (!(error instanceof KalfaError)) throw error;
-		return error.message;
+		const { message } = error as Error;
+		return error instanceof KalfaError ? message : `${path}: ${message.split('\n')[0]}`;
 	}
 }

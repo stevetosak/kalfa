@@ -76,7 +76,13 @@ export function parseRule(text: string, ruleName: string, path: string): Rule {
 	const normal = text.replace(/\r\n/g, '\n');
 	const match = FRONTMATTER.exec(normal);
 	if (!match) return { name: ruleName, body: normal };
-	const header = ruleHeader.safeParse(parse(match[1]!) ?? {});
+	let raw: unknown;
+	try {
+		raw = parse(match[1]!);
+	} catch (error) {
+		throw new KalfaError(`${path}: the frontmatter is not valid YAML: ${(error as Error).message}`);
+	}
+	const header = ruleHeader.safeParse(raw ?? {});
 	if (!header.success) throw new KalfaError(`${path}: a rule's frontmatter holds only \`paths:\`:\n${z.prettifyError(header.error)}`);
 	return { name: ruleName, paths: header.data.paths, body: normal.slice(match[0].length) };
 }
