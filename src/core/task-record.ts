@@ -81,7 +81,7 @@ const headerSchema = z.strictObject({
 
 export type TaskHeader = z.infer<typeof headerSchema>;
 
-const headerFormat: VersionedFormat<TaskHeader> = { name: 'Task Record', current: 1, schema: headerSchema };
+export const taskRecordFormat: VersionedFormat<TaskHeader> = { name: 'Task Record', current: 1, schema: headerSchema };
 
 /** Parts by name, in the order they were written. */
 export type Parts = Map<string, string>;
@@ -214,7 +214,7 @@ export function renderRecord(record: Omit<TaskRecord, 'id' | 'path'>): string {
 export function parseRecord(text: string, path: string, id: string): TaskRecord {
 	const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
 	if (!match) throw new KalfaError(`${path}: a Task Record starts with a --- YAML header ---`);
-	const header = parseVersioned(match[1]!, path, headerFormat);
+	const header = parseVersioned(match[1]!, path, taskRecordFormat);
 	const record: TaskRecord = { id, path, header, sections: [] };
 	// Parts were checked when written; reading accepts any Module part, so a
 	// Module turned off later does not make old records unreadable.

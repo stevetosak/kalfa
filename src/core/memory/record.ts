@@ -59,7 +59,7 @@ const headerSchema = z
 
 export type RecordHeader = z.infer<typeof headerSchema>;
 
-const headerFormat: VersionedFormat<RecordHeader> = { name: 'Memory record', current: 1, schema: headerSchema };
+export const recordFormat: VersionedFormat<RecordHeader> = { name: 'Memory record', current: 1, schema: headerSchema };
 
 export interface MemoryRecord {
 	id: string;
@@ -76,7 +76,7 @@ export function renderMemoryRecord(record: Pick<MemoryRecord, 'header' | 'body'>
 export function parseMemoryRecord(text: string, path: string, id: string): MemoryRecord {
 	const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
 	if (!match) throw new KalfaError(`${path}: a Memory record starts with a --- YAML header ---`);
-	return { id, header: parseVersioned(match[1]!, path, headerFormat), body: match[2]!.trim() };
+	return { id, header: parseVersioned(match[1]!, path, recordFormat), body: match[2]!.trim() };
 }
 
 /** Checks a header built in code (the CLI), with the same rules as a file. */

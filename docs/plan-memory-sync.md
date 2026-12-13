@@ -7,7 +7,7 @@ topics: [agents, tooling]
 ---
 
 [ADR 0004](adr/0004-memory-on-more-than-one-machine.md) holds the design and its
-reasons; it stays proposed until Part 1 has tried a push with a deploy key.
+reasons; it is accepted since 2026-12-13.
 Memory, the open Task Records and the request threads exist on one machine only,
 so work that stops in the middle of a Task cannot go on on another machine. After
 this Plan both machines have the same memory, the same open Tasks and the same
@@ -52,9 +52,9 @@ Part 2 here places the homes.
 - [x] Decide the open points of ADR 0004. Decided on 2026-12-13: the sync is a Module, booster's notes travel through the Shared home and its Project list does not, and booster gets its window on macOS. Two rules were confirmed with them: a request between a Shared and a Local project is refused, and work that a session on the other machine holds starts nothing here until the Operator goes on with it.
 - [x] The request to the Booster Agent for its window on macOS. Sent on 2026-12-13, and the Booster Agent took it. The request for the notes is a step of Part 2, since booster needs the place to write them.
 - [x] ~~Read the second machine's layer counts.~~ Skipped: the design holds whatever its home contains, because that home becomes the Local home.
-- [ ] After the Operator's yes: a private test repository and a deploy key with write access, created by the Operator; push, fetch, a forced push of a machine's ref and a refused push to another repository; then delete both.
-- [ ] Measure a fetch and a push with that key, and set the session start's limit from it.
-- [ ] Accept ADR 0004; its terms in `CONTEXT.md` lose the word proposed as their parts are built.
+- [x] A private test repository and a deploy key with write access, created by the Operator, and the test with them on 2026-12-13 (git 2.34.1). A push, a clone and a twice forced push of a machine's ref worked. A push to another repository of the owner was refused, and so was a read of a private one. A read of the test repository without a login failed, so that check tells a private remote. The Operator deletes both after it.
+- [x] Measure a fetch and a push with that key. Ten rounds: a push took 2.5 to 2.7 s, a fetch with one new commit 1.9 to 2.1 s, and one with nothing new 1.8 to 1.9 s. Most of it is the SSH login: over a connection that ssh keeps open a fetch with nothing new took 0.62 s, and only the first one 1.8 s. The session start's limit is 4 s; Part 5 has the reason.
+- [x] Accept ADR 0004. Its terms in `CONTEXT.md` say that they are not built yet until their parts are.
 
 ## 2. Two homes
 
@@ -66,16 +66,16 @@ Part 2 here places the homes.
 - [ ] The local personal rules load only in the Local projects.
 - [ ] A registry per home. A Local project's session reads both, a Shared project's only the shared one; `kalfa doctor` checks booster's Project list against both and names a Local project only in a Local project.
 - [ ] A thread lies in the home of both its Agents, and `kalfa request new` refuses one that would cross, with the reason.
-- [ ] `kalfa memory promote <id>`: shows the text, then moves a record from the Local home to the shared one.
+- [ ] `kalfa memory promote <id>`: shows the text, then moves a record from the Local home to the shared one, under the locks of both homes, taken in one fixed order.
 - [ ] The place of booster's notes in a Project's layer, one file per note, and the command that names it to booster. kalfa does not read them. Then the request to the Booster Agent: the notes go there, and booster offers to clone or add the repositories the registry names and its Project list does not have.
 
 ## 3. Safe writes and the format number
 
 **Done when:** two processes that write to one home at the same time both succeed and lose nothing; a write in a home with an unfinished merge or with conflict markers is refused with the reason; a home with a newer format number is not fast-forwarded and is still readable; local checks pass.
 
-- [ ] A lock around `commitHome`, which a crashed process cannot hold for ever. Parallel workers need it today already, so it comes before the rest of the Plan: it is being built since 2026-12-13, in the branch `feat/memory-home-lock`.
-- [ ] `commitHome` refuses an unfinished merge or rebase and conflict markers, instead of committing them as hand edits.
-- [ ] The format number, and a test that fails when a file format changes without it: records, Rule packs, Task Records, the registry, threads, deferred items.
+- [x] A lock on the home (PR #94). `withHomeLock` holds it from the read of a file to its commit, not around `commitHome` alone, since a lock around the commit still lets the second writer put back what the first changed. The kernel ends it with the process; at 5 s a write fails with the reason.
+- [x] `commitHome` refuses an unfinished merge or rebase and conflict markers, instead of committing them as hand edits. The refusal names the files and the way out, and the session start and `kalfa doctor` name them too. Only changed files are searched for markers, because a committed record can be about them.
+- [x] The format number, in `format.yaml` at the root of the home, and a test that fails when a file format changes without it: records, Rule packs, Task Records, the registry, threads, deferred items. The test holds the formats against the snapshot of the current number and reads a home of every number there was. Nothing fast-forwards a home yet; the check that Part 5 asks first is there and tested on a fetched commit.
 
 ## 4. Task Records in the home
 
@@ -90,12 +90,41 @@ Part 2 here places the homes.
 
 ## 5. Sync
 
-**Done when:** on two homes and one remote, tests cover: changes to different files on both sides that merge; a record superseded on both sides, an id made twice, one Task Record with a Section from each side and one thread with a message from each side, which all stop the sync, leave the live files byte for byte as they were and are named at the session start; a repair that keeps both Sections and takes in what was written meanwhile; a clean merge whose result does not parse, which stops the same way; a remote that does not answer, a refused key, a remote that is not private, an interrupted push that the next sync completes, several turn ends at the same moment, and a turn end that changed nothing and pushes nothing; with the Module off, no event reaches the remote; the session start stays within its limit in each case; local checks pass.
+A session start has to fetch before the rules are read, and a fetch takes about
+2 s (Part 1). Two numbers follow from that.
+
+**The limit is 4 s for the whole sync of a session start.** That is twice the
+slowest fetch that was measured, so a slower network still gets through, and the
+merge and the check of its result fit in: reading all 1,700 records and rules of
+a home takes 0.3 to 0.5 s. It leaves more than half of the 10 s after which the
+harness ends the hook. What is not done by then is left to the sync at the end of
+the next turn, which runs in the background with no one waiting for it.
+
+**No fetch when the last try was less than 2 minutes ago** (recommended).
+Workers, request sessions and Resets start in the middle of work on the machine
+in use, mostly soon after a turn whose end has synced, and several at once share
+one fetch, so few of them wait. The wait stays where the fetch is worth it, at
+the first session after the Operator comes from the other machine. The window is
+that short because a change from there is missed only when the Operator has worked
+on the other machine and is back within it, and the next sync brings that too. A
+try that failed counts as well, so without a network not every start waits for
+the limit; the report still names the last sync that succeeded.
+
+Two other ways were weighed. A connection that ssh keeps open brings a fetch to
+0.6 s, but the first one, the one on arrival, still takes 1.8 s. It leaves a
+process behind that is logged in with the key, it can hang after the machine
+slept or changed its network, and its socket path has a limit of 104 bytes on
+macOS. It can be added later if the 2 s are felt. A fetch beside the start makes
+nobody wait, but the report and the rules of that session are then the old ones
+exactly on arrival, which is what the sync is for, and what comes late needs a
+second way into the session.
+
+**Done when:** on two homes and one remote, tests cover: changes to different files on both sides that merge; a record superseded on both sides, an id made twice, one Task Record with a Section from each side and one thread with a message from each side, which all stop the sync, leave the live files byte for byte as they were and are named at the session start; a repair that keeps both Sections and takes in what was written meanwhile; a clean merge whose result does not parse, which stops the same way; a remote that does not answer, a refused key, a remote that is not private, an interrupted push that the next sync completes, several turn ends at the same moment, a turn end that changed nothing and pushes nothing, and a remote with a newer format number, to which the live files do not move; a second session start within the window that does not fetch; with the Module off, no event reaches the remote; the session start stays within its limit in each case; local checks pass.
 
 - [ ] The Module, which a machine turns on in its settings, and the place in the Core that runs its sync before the rules are read. `kalfa sync init` turns it on and writes the sync list.
-- [ ] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file.
+- [ ] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file. The fast-forward runs inside `withHomeLock`, so it is synchronous and short; the fetch and the merge stay outside, and the sync compares the home's HEAD again once it has the lock. It moves to no commit that `newerFormat` refuses, and not at all while `commitHome` would refuse a write.
 - [ ] The stop: what git cannot merge leaves the live files alone, and the worktree stays for the repair. `kalfa sync` shows both texts and finishes a repaired merge. No resolver.
-- [ ] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes; one push for the writes of a turn, and one sync at a time on a machine.
+- [ ] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes; one push for the writes of a turn. One sync at a time on a machine, held by a lock of its own, since a sync takes longer than a write waits for the home's. At the session start, the limit and the window from above.
 - [ ] Its own key, no prompt, no hook, no signing; refuse a remote that is not private.
 - [ ] A changed rule or skill reaches the session that synced it.
 - [ ] The sync line in the session report and in `kalfa doctor`.
@@ -156,14 +185,14 @@ first step on, CI checks their work on macOS too.
 
 ## Order
 
-Part 1 decides whether the rest is built. Two pieces do not wait for it, because
-they are useful without the sync: the lock of Part 3, and Part 9. Parts 2 and 3
-come before anything syncs, because they hold what must never go wrong: a Local
-project in the Shared home, and a broken record in a commit. Parts 4 and 8 change
-file formats, so they come before the first push, which fixes those formats for
-two machines. Part 6 needs the names of machines from Part 4 and the remote and
-the turn end of Part 5, and Part 7 needs the machine's ref of Part 6. Part 10 is
-last and the only one that touches the remote for real.
+Part 1 decided that the rest is built. Part 9 runs beside the other Parts,
+because it is useful without the sync. Parts 2 and 3 come before anything syncs,
+because they hold what must never go wrong: a Local project in the Shared home,
+and a broken record in a commit. Parts 4 and 8 change file formats, so they come
+before the first push, which fixes those formats for two machines. Part 6 needs
+the names of machines from Part 4 and the remote and the turn end of Part 5, and
+Part 7 needs the machine's ref of Part 6. Part 10 is last and the only one that
+touches the remote for real.
 
 booster's work is the Booster Agent's and runs beside this Plan. Its window on
 macOS is wanted at the go-live, but the sync does not depend on it: until booster

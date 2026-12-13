@@ -30,7 +30,7 @@ import { basename } from 'node:path';
 import { markActiveDay } from '../core/active-days.ts';
 import { writeCheckpoint } from '../core/checkpoint.ts';
 import { delegatesWork } from '../core/delegation.ts';
-import { type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
+import { homeProblems, type Layer, type LayerScan, memoryHome, scanLayer } from '../core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../core/memory/session-layers.ts';
 import { sessionAgentLine } from '../core/agents.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
@@ -239,7 +239,8 @@ function memoryReport(project: Project | undefined, settings: Settings, env: Nod
 	const blocks = views.map(renderLayer).filter(Boolean);
 	// A broken file is left out and named; the other records still load.
 	const unreadable = all.flatMap(({ scan }) => scan.problems.map((p) => `kalfa: memory: left out: ${p}`));
-	const notices = [...views.map((v) => overBudgetNotice(v, budgetOf(v.layer, budgets))).filter(Boolean), ...unreadable];
+	const home = homeProblems(memoryHome(env)).map((p) => `kalfa: Memory home: ${p}`);
+	const notices = [...home, ...views.map((v) => overBudgetNotice(v, budgetOf(v.layer, budgets))).filter(Boolean), ...unreadable];
 	const rules = views.reduce((n, v) => n + v.rules.length, 0);
 	const lines = views.reduce((n, v) => n + v.index.length, 0);
 	const stored = views.reduce((n, v) => n + v.stored.length, 0);
