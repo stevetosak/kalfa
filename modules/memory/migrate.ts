@@ -5,6 +5,7 @@
 // It runs once per repository. A later run would also mark a record that missed its
 // Cleanup, so the dry run names each record before the real one.
 import { localDay } from '../../src/core/active-days.ts';
+import type { Layer } from '../../src/core/memory/home.ts';
 import type { Project } from '../../src/core/project.ts';
 import { listRecords, type TaskRecord, writeRecord } from '../../src/core/task-record.ts';
 import { archiveOutsideWindow, outsideWindow } from './window.ts';
@@ -35,11 +36,11 @@ export function migrationPlan(project: Project, days: number, now = new Date()):
  * failed move keeps the marks and every file, and is returned as the
  * failure: the next Task close moves the records.
  */
-export function migrate(project: Project, home: string, days: number, now = new Date()): Migration {
+export function migrate(project: Project, layer: Layer, days: number, now = new Date()): Migration {
 	const waiting = listRecords(project.root).filter(awaitsMark);
 	for (const record of waiting) writeRecord(project.root, withMark(record, localDay(now)));
 	try {
-		return { marked: ids(waiting), moved: archiveOutsideWindow(project, home, days) };
+		return { marked: ids(waiting), moved: archiveOutsideWindow(project, layer, days) };
 	} catch (error) {
 		return { marked: ids(waiting), moved: [], failure: (error as Error).message };
 	}

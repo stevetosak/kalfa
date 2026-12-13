@@ -4,7 +4,8 @@
 // so no copy can go stale. A part whose record cannot be read is named with the
 // reason, and the others still show. A thread is the requests Module's record,
 // so this stands here and not in the Core.
-import { memoryHome } from '../core/memory/home.ts';
+import { projectKey } from '../core/memory/home.ts';
+import { placeOf } from '../core/memory/homes.ts';
 import { oneLine } from '../core/one-line.ts';
 import { handoffView, nextLine, readRecord, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
 import { readThread } from '../../modules/requests/threads.ts';
@@ -41,14 +42,15 @@ function taskState(id: string, repo: string): PartState {
 	return { kind: 'task', id, status, title: goal, verdict: status === 'closed' ? verdictOf(record) : undefined, next: nextLine(record) };
 }
 
-function threadState(id: string, env: NodeJS.ProcessEnv): PartState {
-	const { status, summary, to, waits } = readThread(memoryHome(env), id);
+/** A thread that a session in the repository at `root` reads. */
+function threadState(id: string, root: string, env: NodeJS.ProcessEnv): PartState {
+	const { status, summary, to, waits } = readThread(placeOf(env, projectKey(root)).reads, id);
 	return { kind: 'thread', id, status, title: summary, to, waits };
 }
 
 function partState(part: WorkPart, root: string, env: NodeJS.ProcessEnv): PartState {
 	try {
-		return 'task' in part ? taskState(part.task, part.repo ?? root) : threadState(part.thread, env);
+		return 'task' in part ? taskState(part.task, part.repo ?? root) : threadState(part.thread, root, env);
 	} catch (error) {
 		const problem = oneLine((error as Error).message, PROBLEM_MAX);
 		return 'task' in part ? { kind: 'task', id: part.task, problem } : { kind: 'thread', id: part.thread, problem };

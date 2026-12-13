@@ -9,7 +9,7 @@ import { taskCloseHandler } from '../modules/requests/handlers.ts';
 import type { AgentHost, HostAgentSession } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
 import { KalfaError } from '../src/core/errors.ts';
-import { memoryHome } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import type { HandlerContext } from '../src/core/modules.ts';
 import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';

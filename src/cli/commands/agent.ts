@@ -1,8 +1,7 @@
 // `kalfa agent`: the Agents of the registry (ADR 0005), for the Operator and
 // for programs such as booster. The registry is written by hand; this command
 // reads and checks it.
-import { type Agent, readRegistry, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
-import { memoryHome } from '../../core/memory/home.ts';
+import { type Agent, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { sessionContext } from '../../core/memory/session-layers.ts';
 import { loadProject } from '../../core/project.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
@@ -19,16 +18,15 @@ function agentLines({ name, store, systems }: Agent): string[] {
 const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
 	async list(args, io) {
 		const { values } = parseCommandArgs(args, jsonOption);
-		const home = memoryHome(io.env);
-		const agents = readRegistry(home);
+		const { place, agent, notes } = sessionContext(io.env, loadProject(io.cwd));
+		const agents = readRegistries(place.reads);
 		const problems = registryProblems(agents);
 		if (values.json) {
-			printJson(io, { registry: registryPath(home), agents: agents.map(agentJson), problems });
+			printJson(io, { registry: registryPath(place.home), agents: agents.map(agentJson), problems });
 			return 0;
 		}
-		if (!agents.length) io.out(`no Agents: name them in ${registryPath(home)} (ADR 0005)`);
+		if (!agents.length) io.out(`no Agents: name them in ${registryPath(place.home)} (ADR 0005)`);
 		for (const agent of agents) io.out(agentLines(agent).join('\n'));
-		const { agent, notes } = sessionContext(io.env, loadProject(io.cwd));
 		if (agent) io.out(`\nThis session: ${sessionAgentLine(agent)}`);
 		for (const problem of [...problems, ...notes]) io.err(`kalfa: ${problem}`);
 		return 0;

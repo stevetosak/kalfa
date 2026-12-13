@@ -85,17 +85,20 @@ export const threadFormat: VersionedFormat<ThreadFile> = { name: 'request thread
 
 export interface Thread extends Omit<ThreadFile, 'schema'> {
 	id: string;
+	/** The Memory home that holds it, the one of both its Agents; not in the file. */
+	home: string;
 }
 
 export const requestsDir = (home: string): string => join(home, 'requests');
 export const threadPath = (home: string, id: string): string => join(requestsDir(home), `${id}.yaml`);
 
-export function parseThread(text: string, path: string, id: string): Thread {
-	const { schema: _, ...file } = parseVersioned(text, path, threadFormat);
-	return { id, ...file };
+function readThreadFile(home: string, id: string): Thread {
+	const path = threadPath(home, id);
+	const { schema: _, ...file } = parseVersioned(readFileSync(path, 'utf8'), path, threadFormat);
+	return { id, home, ...file };
 }
 
-export function renderThread({ id: _, ...thread }: Thread): string {
+export function renderThread({ id: _id, home: _home, ...thread }: Thread): string {
 	const file: ThreadFile = { schema: 1, ...thread };
 	const checked = fileSchema.safeParse(file);
 	if (!checked.success) throw new KalfaError(`the request thread is not valid:\n${z.prettifyError(checked.error)}`);
@@ -108,45 +111,48 @@ export interface ThreadScan {
 	problems: string[];
 }
 
-/** Every thread of the home, oldest first. */
-export function scanThreads(home: string): ThreadScan {
+/** Every thread of the homes, oldest first. */
+export function scanThreads(homes: readonly string[]): ThreadScan {
 	const scan: ThreadScan = { threads: [], problems: [] };
-	const dir = requestsDir(home);
-	if (!existsSync(dir)) return scan;
-	for (const name of readdirSync(dir).filter((n) => n.endsWith('.yaml'))) {
-		const path = join(dir, name);
-		try {
-			scan.threads.push(parseThread(readFileSync(path, 'utf8'), path, basename(name, '.yaml')));
-		} catch (error) {
-			scan.problems.push((error as Error).message);
+	for (const home of homes) {
+		const dir = requestsDir(home);
+		if (!existsSync(dir)) continue;
+		for (const name of readdirSync(dir).filter((n) => n.endsWith('.yaml'))) {
+			try {
+				scan.threads.push(readThreadFile(home, basename(name, '.yaml')));
+			} catch (error) {
+				scan.problems.push((error as Error).message);
+			}
 		}
 	}
 	scan.threads.sort((a, b) => a.created.localeCompare(b.created) || a.id.localeCompare(b.id));
 	return scan;
 }
 
-export function readThread(home: string, id: string): Thread {
+/** The thread `id` of the homes a session reads; the last of them, its own, comes before another that has the same id. */
+export function readThread(homes: readonly string[], id: string): Thread {
 	if (!recordId.safeParse(id).success) throw new KalfaError(`'${id}' is not a thread id`);
-	const path = threadPath(home, id);
-	if (!existsSync(path)) throw new KalfaError(`no request thread '${id}' (kalfa request list --all)`);
-	return parseThread(readFileSync(path, 'utf8'), path, id);
+	const home = homes.findLast((home) => existsSync(threadPath(home, id)));
+	if (!home) throw new KalfaError(`no request thread '${id}' (kalfa request list --all)`);
+	return readThreadFile(home, id);
 }
 
-/** Writes the thread and commits it in the Memory home with `message`. Whoever changes a thread holds the home's lock from its read on (withHomeLock). */
-export function writeThread(home: string, thread: Thread, message: string): void {
-	commitHome(home, { write: [{ path: threadPath(home, thread.id), text: renderThread(thread) }] }, message);
+/** Writes the thread and commits it in its Memory home with `message`. Whoever changes a thread holds the home's lock from its read on (withHomeLock). */
+export function writeThread(thread: Thread, message: string): void {
+	commitHome(thread.home, { write: [{ path: threadPath(thread.home, thread.id), text: renderThread(thread) }] }, message);
 }
 
-/** A new id from the summary, unique in the home. */
-export function newThreadId(home: string, summary: string): string {
+/** A new id from the summary, unique in the homes the session reads. */
+export function newThreadId(homes: readonly string[], summary: string): string {
 	const base = slugOf(summary) || 'request';
-	const taken = (id: string) => existsSync(threadPath(home, id));
+	const taken = (id: string) => homes.some((home) => existsSync(threadPath(home, id)));
 	if (!taken(base)) return base;
 	for (let n = 2; ; n++) if (!taken(`${base}-${n}`)) return `${base}-${n}`;
 }
 
 export interface NewThread {
 	id: string;
+	home: string;
 	summary: string;
 	from: Thread['from'];
 	to: string;
@@ -157,11 +163,12 @@ export interface NewThread {
 }
 
 /** A new open thread, one hop past its parent; past MAX_HOPS it waits for the Operator. */
-export function openThread({ id, summary, from, to, text, at, parent }: NewThread): Thread {
+export function openThread({ id, home, summary, from, to, text, at, parent }: NewThread): Thread {
 	if (from.agent === to) throw new KalfaError(`Agent ${to} cannot ask itself; work of its own is a Task`);
 	const hops = parent ? parent.hops + 1 : 1;
 	return {
 		id,
+		home,
 		summary,
 		from,
 		to,
@@ -230,8 +237,8 @@ export function applyVerb(thread: Thread, verb: Exclude<Verb, 'request'>, act: A
 /** Adds a step of the receiver's work to the thread as it is now, in one commit; returns the thread with it. `what` names the step in the history. */
 export function noteStep(home: string, id: string, step: Pick<Act, 'by' | 'at' | 'text'>, what: string): Thread {
 	return withHomeLock(home, () => {
-		const next = applyVerb(readThread(home, id), 'note', { side: 'receiver', ...step });
-		writeThread(home, next, `request note ${id} (${step.by}): ${what}`);
+		const next = applyVerb(readThread([home], id), 'note', { side: 'receiver', ...step });
+		writeThread(next, `request note ${id} (${step.by}): ${what}`);
 		return next;
 	});
 }

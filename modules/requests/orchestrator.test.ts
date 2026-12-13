@@ -13,7 +13,7 @@ import { dispatch } from '../../src/core/dispatcher.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent } from '../../src/core/events.ts';
 import { readLine, writeLine } from '../../src/core/line-of-work.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { memoryHome } from '../../src/core/memory/homes.ts';
 import { readRecord, writeRecord } from '../../src/core/task-record.ts';
 import { waitingResults } from '../../src/core/waiting-results.ts';
 import { coreModule } from '../../src/modules/core.ts';
@@ -166,7 +166,7 @@ test('its worker and its request become parts of its Task, once each, with the s
 	const asked = await request(root, own.env, ['new', '--to', 'tools', '--summary', 'Read the new field'], 'What: …', host);
 	assert.match(asked.out, /^Task both-tools lists it as a part\.$/m);
 	assert.deepEqual(readRecord(root, own.task)?.header.parts, [{ task: 'feat-own' }, { thread: 'read-the-new-field' }], 'names only, so no state can go stale');
-	assert.equal(readThread(memoryHome(base), 'read-the-new-field').hops, 1, 'each request of an orchestrator is the first of its chain');
+	assert.equal(readThread([memoryHome(base)], 'read-the-new-field').hops, 1, 'each request of an orchestrator is the first of its chain');
 	assert.deepEqual(states(), [
 		{ kind: 'task', id: 'feat-own', status: 'open', title: 'Make my change', verdict: undefined, next: undefined },
 		{ kind: 'thread', id: 'read-the-new-field', status: 'open', title: 'Read the new field', to: 'tools', waits: undefined },

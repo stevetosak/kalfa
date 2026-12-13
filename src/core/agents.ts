@@ -65,6 +65,8 @@ export const registryFormat: VersionedFormat<z.infer<typeof registrySchema>> = {
 
 export interface Agent {
 	name: string;
+	/** The Memory home whose registry names it, so the one that holds its request threads. */
+	home: string;
 	/** The project key of the one repository it owns; an Agent with none owns no repository. */
 	store?: string;
 	systems: string[];
@@ -75,8 +77,11 @@ export const registryPath = (home: string) => join(home, REGISTRY_FILE);
 /** The Agents in the registry, in the file's order; none when there is no registry. */
 export function readRegistry(home: string): Agent[] {
 	const file = readVersioned(registryPath(home), registryFormat);
-	return Object.entries(file?.agents ?? {}).map(([name, { store, systems }]) => ({ name, store, systems }));
+	return Object.entries(file?.agents ?? {}).map(([name, { store, systems }]) => ({ name, home, store, systems }));
 }
+
+/** The Agents of the registries of `homes`, in the order of the homes. */
+export const readRegistries = (homes: readonly string[]): Agent[] => homes.flatMap(readRegistry);
 
 /** The Agent named `name`, if the registry has one. */
 export const agentNamed = (agents: readonly Agent[], name: string): Agent | undefined => agents.find((agent) => agent.name === name);
@@ -109,14 +114,15 @@ export interface SessionAgentResult {
 }
 
 /**
- * The Agent of a session in the repository `key` (none outside a repository).
+ * The Agent of a session in the repository `key` (none outside a repository),
+ * from the registries of the homes the session reads.
  * The owner of the repository wins over the name the session host gives, so a
  * session never works in a repository as an Agent that does not own it.
  */
-export function sessionAgent(home: string, env: NodeJS.ProcessEnv, key: string | undefined): SessionAgentResult {
+export function sessionAgent(homes: readonly string[], env: NodeJS.ProcessEnv, key: string | undefined): SessionAgentResult {
 	let agents: Agent[];
 	try {
-		agents = readRegistry(home);
+		agents = readRegistries(homes);
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
 		return { notes: [`the Agent registry is left out: ${error.message}`] };
@@ -138,7 +144,7 @@ export function sessionAgent(home: string, env: NodeJS.ProcessEnv, key: string |
 	}
 	if (!named) return { notes };
 	const agent = agentNamed(agents, named);
-	if (!agent) return { notes: [...notes, `${AGENT_ENV}=${named} names no Agent in ${registryPath(home)}`] };
+	if (!agent) return { notes: [...notes, `${AGENT_ENV}=${named} names no Agent in ${homes.map(registryPath).join(' or ')}`] };
 	return { agent: { agent, by: 'host', role }, notes };
 }
 

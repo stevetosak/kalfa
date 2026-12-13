@@ -11,7 +11,8 @@ import { z } from 'zod';
 import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
 import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
-import { commitHome, homeProblems, memoryHome, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
+import { commitHome, homeProblems, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat } from '../src/core/memory/home-format.ts';
 import { type MemoryRecord, recordFormat, renderMemoryRecord } from '../src/core/memory/record.ts';
 import { ruleHeader } from '../src/core/module-source.ts';
@@ -65,6 +66,7 @@ const item: Required<DeferredItem> = {
 };
 const thread: Required<Thread> = {
 	id: 'a-request',
+	home: '/home',
 	summary: 'A request.',
 	from: { agent: 'work', session },
 	to: 'infra',
@@ -138,7 +140,7 @@ test('a home of every format there was is read whole', () => {
 			writeFileSync(join(home, path), text);
 		}
 		const layer = layerOf(home);
-		const [records, pack, items, threads] = [scanLayer(layer), scanPack(layer), scanDeferred(layer), scanThreads(home)];
+		const [records, pack, items, threads] = [scanLayer(layer), scanPack(layer), scanDeferred(layer), scanThreads([home])];
 		assert.deepEqual([records, pack, items, threads].flatMap((scan) => scan.problems), [], `format ${format}`);
 		assert.deepEqual([records.records.length, pack.rules.length, items.items.length, threads.threads.length], [1, 3, 1, 1], `format ${format}`);
 		assert.equal(readRegistry(home).length, 1);

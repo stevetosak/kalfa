@@ -5,7 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { commitHome, homeProblems, memoryHome, personalLayer, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
+import { commitHome, homeProblems, personalLayer, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { seedRecord, tempDir } from './helpers.ts';
 
 /** A home with one record per layer, and a branch `other` that changed the personal one in another way. */
@@ -14,13 +15,13 @@ function parted() {
 	const home = memoryHome(env);
 	const layers = { personal: personalLayer(home), project: projectLayerOfKey(home, 'example.org/team/app') };
 	const git = (...args: string[]) => spawnSync('git', ['-C', home, '-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false', '-c', 'core.editor=true', ...args], { encoding: 'utf8' });
-	seedRecord(env, layers.personal, 'shared', { type: 'fact', summary: 'As it was.' });
-	seedRecord(env, layers.project, 'healthy', { type: 'fact', summary: 'Not in conflict.' });
+	seedRecord(layers.personal, 'shared', { type: 'fact', summary: 'As it was.' });
+	seedRecord(layers.project, 'healthy', { type: 'fact', summary: 'Not in conflict.' });
 	const main = git('branch', '--show-current').stdout.trim();
 	git('checkout', '-q', '-b', 'other');
-	seedRecord(env, layers.personal, 'shared', { type: 'fact', summary: 'As the other machine has it.' });
+	seedRecord(layers.personal, 'shared', { type: 'fact', summary: 'As the other machine has it.' });
 	git('checkout', '-q', main);
-	seedRecord(env, layers.personal, 'shared', { type: 'fact', summary: 'As this machine has it.' });
+	seedRecord(layers.personal, 'shared', { type: 'fact', summary: 'As this machine has it.' });
 	const file = recordPath(layers.personal, 'shared');
 	const write = () => commitHome(home, { write: [{ path: join(home, 'new.md'), text: 'new\n' }] }, 'new');
 	return { home, layers, git, file, write };

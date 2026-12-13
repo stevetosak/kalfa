@@ -5,7 +5,7 @@
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { requireModule, requireProject } from '../../src/cli/project.ts';
-import { memoryHome } from '../../src/core/memory/home.ts';
+import { projectLayer } from '../../src/core/memory/homes.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { loadProject, type Project } from '../../src/core/project.ts';
@@ -63,7 +63,7 @@ async function migrateCommand(args: string[], io: Io): Promise<number> {
 	const project = requireProject(io);
 	const days = settingsOf({ project, settings: loadSettings(io.env) })['window-days'];
 	const dryRun = values['dry-run'] === true;
-	const result = dryRun ? migrationPlan(project, days) : migrate(project, memoryHome(io.env), days);
+	const result = dryRun ? migrationPlan(project, days) : migrate(project, projectLayer(io.env, project), days);
 	io.out(migrationLines(result, dryRun).join('\n'));
 	return result.failure ? 1 : 0;
 }

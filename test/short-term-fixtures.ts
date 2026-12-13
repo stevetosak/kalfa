@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeCheckpoint } from '../src/core/checkpoint.ts';
-import { memoryHome, projectLayerOfKey } from '../src/core/memory/home.ts';
+import { projectLayerOfKey } from '../src/core/memory/home.ts';
+import { memoryHome } from '../src/core/memory/homes.ts';
 import { loadProject, type Project } from '../src/core/project.ts';
 import { type TaskHeader, writeRecord } from '../src/core/task-record.ts';
 import { gitRepo, tempRepo } from './helpers.ts';
@@ -57,7 +58,8 @@ export function setup(settings = '') {
 	const write = (id: string, fields: Partial<TaskHeader> = {}, next = 'Nothing.') =>
 		writeRecord(root, { id, header: header(fields), sections: [{ title: `Work on ${id}`, parts: new Map([['Done', `The zeppelin work of ${id}.`], ['Next', next]]) }] });
 	const checkpoint = (task: string, at: string) => writeCheckpoint(root, { task, trigger: 'auto', at, summary: `Where ${task} stood at ${at}.` });
-	return { root, env, home: memoryHome(env), project, write, checkpoint };
+	const home = memoryHome(env);
+	return { root, env, home, layer: projectLayerOfKey(home, KEY), project, write, checkpoint };
 }
 
 /** A path in the fixture project's folder of the Memory home, where the archive is. */

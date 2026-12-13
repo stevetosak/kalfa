@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
 import { checkpointsDir } from '../../src/core/checkpoint.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { commitHome, projectCheckpointsDir, projectKey, projectTasksDir } from '../../src/core/memory/home.ts';
+import { commitHome, type Layer, layerCheckpointsDir, layerTasksDir } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { isOpenPlan, parsePlan } from '../../src/core/plans.ts';
 import type { Project } from '../../src/core/project.ts';
@@ -80,20 +80,20 @@ export function outsideWindow(root: string, records: readonly TaskRecord[], days
 
 /**
  * Moves each Task Record outside the window, with its Checkpoints, to the
- * archive in the Memory home in one commit, then removes them from the
+ * archive in the project's `layer` in one commit, then removes them from the
  * repository's state. Returns the ids of the records that left. When the
  * commit fails it throws, and the repository keeps every file. The home's lock
  * covers the list too, since two Tasks of one repository can close at once.
  */
-export function archiveOutsideWindow(project: Project, home: string, days: number): string[] {
-	return withHomeLock(home, () => archiveLocked(project, home, days));
+export function archiveOutsideWindow(project: Project, layer: Layer, days: number): string[] {
+	return withHomeLock(layer.home, () => archiveLocked(project, layer, days));
 }
 
-function archiveLocked(project: Project, home: string, days: number): string[] {
+function archiveLocked(project: Project, layer: Layer, days: number): string[] {
 	const leaving = outsideWindow(project.root, listRecords(project.root), days);
 	if (!leaving.length) return [];
-	const tasks = projectTasksDir(home, project);
-	const checkpoints = projectCheckpointsDir(home, project);
+	const tasks = layerTasksDir(layer);
+	const checkpoints = layerCheckpointsDir(layer);
 	const write = leaving.flatMap((record) => {
 		const dir = checkpointsDir(project.root, record.id);
 		return [
@@ -102,7 +102,7 @@ function archiveLocked(project: Project, home: string, days: number): string[] {
 		];
 	});
 	const ids = leaving.map((record) => record.id);
-	commitHome(home, { write }, `archive ${ids.length} Task Record${ids.length === 1 ? '' : 's'} (${projectKey(project.root)}): ${ids.join(', ')}`);
+	commitHome(layer.home, { write }, `archive ${ids.length} Task Record${ids.length === 1 ? '' : 's'} (${layer.label}): ${ids.join(', ')}`);
 	for (const record of leaving) {
 		rmSync(record.path, { force: true });
 		rmSync(checkpointsDir(project.root, record.id), { recursive: true, force: true });
