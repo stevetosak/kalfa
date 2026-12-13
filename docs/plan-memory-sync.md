@@ -89,7 +89,7 @@ an Agent the session host named for a folder no Agent owns.
 - [x] A part of an orchestrator's Task names its repository by project key, not by the folder of the checkout. A part that has the folder still reads.
 - [x] Active days as one file per machine, in `active-days/` of the layer. A session start waits for the lock only a moment and else leaves the day to the next one.
 - [x] The migration, `kalfa task migrate` with `--dry-run` and `--back`, proved on copies of every repository here with Task Records; it gives the existing names of sessions, in the records and in the request threads of the repository's Agent, the machine they ran on.
-- [ ] The migration run on the live repositories, one after the other.
+- [x] The migration run on the live repositories, one after the other (2026-12-14). Every Task Record, Checkpoint and Active day is in the home, and each command gave the same output before and after but for the places and the name of the machine. The backups stay, so `kalfa task migrate --back` still works in each of them.
 
 ## 5. Sync
 
