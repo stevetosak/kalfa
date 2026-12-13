@@ -19,7 +19,7 @@ import { ownOpenTask } from '../../src/core/own-task.ts';
 import type { Project } from '../../src/core/project.ts';
 import { readRecord } from '../../src/core/task-record.ts';
 import type { UsageSource } from '../../src/core/usage.ts';
-import { handoffOf } from '../../src/modules/parts.ts';
+import { handoffPart } from '../../src/modules/parts.ts';
 import { COMPACT_AT, GUARD_FROM, RESET_FROM } from './budget.ts';
 import { claimReset, endClaimOf } from './claim.ts';
 import { AUTO_START, autoOn, decide, type Verdict } from './guard.ts';
@@ -88,8 +88,10 @@ function afterReset(event: CoreEvent, context: HandlerContext): HandlerResult | 
 	const record = readRecord(repo, task);
 	if (!record) return undefined;
 	const state = record.header.status === 'open' ? 'open' : 'closed';
+	const handoff = handoffPart(record, repo, context.env);
 	return {
-		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (kalfa task show --handoff --task ${task}):\n\n${handoffOf(record, repo, context.env)}`,
+		context: `Auto mode reset this session at a logical point of Task ${task} (${state}); its record, with the question or report the Operator may answer in Next (${handoff.show}):\n\n${handoff.text}`,
+		gives: [handoff],
 		notice: `kalfa: Handoff of Task ${task} loaded`,
 	};
 }

@@ -16,7 +16,7 @@ export async function raise(payload: Payload, project: Project, io: Io, adapters
 	const sessionId = adapter?.currentSession?.(io.env);
 	const transcript = sessionId ? adapter?.usage?.transcriptOf(io.env, sessionId) : undefined;
 	const event = { ...payload, harness: adapter?.name ?? 'cli', cwd: io.cwd, ...(sessionId && { sessionId }), ...(transcript && { transcript }) } as CoreEvent;
-	return dispatch(event, registry, { project, settings: loadSettings(io.env), env: io.env, capabilities: adapter?.capabilities ?? new Set(), usage: adapter?.usage, contextCap: adapter?.contextCap });
+	return dispatch(event, registry, { project, settings: loadSettings(io.env), env: io.env, capabilities: adapter?.capabilities ?? new Set(), usage: adapter?.usage });
 }
 
 /** Prints what the handlers said: context for the agent on stdout, notices on stderr. */

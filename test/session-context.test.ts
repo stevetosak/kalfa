@@ -173,24 +173,25 @@ test('the hook records the session start size; doctor reads it against the cap',
 	assert.deepEqual(contextSizes(env, repo), {});
 	recordContextSize(env, repo, 'claude', { chars: 9500, cap: 10_000, at: '2026-11-12T20:00:00.000Z' });
 	const size = contextSizes(env, repo).claude!;
-	assert.equal(contextSizeLine('claude', size), 'claude: 9500 of 10000 characters at the last session start (2026-11-12 20:00); warning: near the cap');
+	assert.equal(contextSizeLine('claude', size, 'Europe/Skopje'), 'claude: 9500 of 10000 characters at the last session start (2026-11-12 21:00 CET); warning: near the cap');
+	assert.match(contextSizeLine('claude', size, 'UTC'), /\(2026-11-12 20:00 UTC\)/);
 	assert.match(contextSizeLine('claude', { ...size, chars: 18064 }), /problem: over the cap/);
 	assert.match(contextSizeLine('claude', { ...size, chars: 6000 }), /within the cap$/);
 });
 
-test('the hook warns from 90% of the cap and above it, and records the size', async () => {
+test('the hook warns from 90% of the cap, says what the context lost above it, and records the size', async () => {
 	const sized = (chars: number) => ({ name: 'core', handlers: { 'session.start': () => ({ context: 'x'.repeat(chars) }) } });
-	const notice = async (chars: number) => {
+	const notice = async (chars: number, recorded = chars) => {
 		const home = tempDir();
 		const hook = hookCommand(new Map([['fake', { ...fakeAdapter, contextCap: 1000 }]]), registry(sized(chars)));
 		const io = captureIo(home, { HOME: home }, JSON.stringify({ cwd: home }));
 		await hook.run(['fake', 'session.start'], io);
-		assert.equal(contextSizes({ HOME: home }, undefined).fake!.chars, chars);
+		assert.equal(contextSizes({ HOME: home }, undefined).fake!.chars, recorded);
 		return (JSON.parse(io.stdout.join('')) as { notice: string[] }).notice.join('\n');
 	};
 	assert.equal(await notice(800), '');
 	assert.match(await notice(950), /950 characters, near the fake cap of 1000; close finished Tasks/);
-	assert.match(await notice(1200), /1200 characters, over the fake cap of 1000; the agent sees only its start/);
+	assert.match(await notice(1200, 1000), /the context for session\.start was too long for fake\. Cut here to stay under the harness's cap of 1000 characters: the end of what the Module core says\. .* close finished Tasks/);
 });
 
 test('a session start with goals, finish lines and Next steps of 5,000 characters stays under the cap, and the Handoff has them whole', async () => {
