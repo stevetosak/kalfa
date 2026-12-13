@@ -76,13 +76,18 @@ still does is refused, and the message says what to do.
 **A session loads the Personal layer and the layer of its Agent's repository.**
 The session's Agent is the owner of the repository it runs in, or the Agent its
 session host names for a session in a free folder, which then loads the layer of
-that Agent's repository. No new kind of layer is needed, because the
-repository's Project layer is the Agent's layer. While an Agent owned several
-repositories, its store's layer loaded in each of them between the two, and
-`kalfa build` wrote the Agent's Rule pack into each beside the repository's own;
-with one repository per Agent (since 2026-12-12) the two are the same. In the
-Cleanup a finding about one repository goes to that repository's layer, and one
-that holds for several, such as a practice of every app, to the Personal layer.
+that Agent's repository beside the folder's own, if that is a repository too. No
+new kind of layer is needed, because the repository's Project layer is the
+Agent's layer. While an Agent owned several repositories, its store's layer
+loaded in each of them between the two, and `kalfa build` wrote the Agent's Rule
+pack into each beside the repository's own. With one repository per Agent the two
+are the same, so a build writes one Rule pack and removes what an earlier one
+left of the other (built 2026-12-13). Only a session in a free folder still has a
+layer from elsewhere: the rules of its Agent load there from the session report,
+since no build writes them into a folder the Agent does not own, and `--layer
+agent` is how it writes to that layer. In the Cleanup a finding about one
+repository goes to that repository's layer, and one that holds for several, such
+as a practice of every app, to the Personal layer.
 
 **An Agent's main session is the Operator's way in, and only that.** It starts in
 the Agent's repository. The Operator plans and talks there and watches the other
@@ -240,8 +245,9 @@ of the same day). `kalfa worker` (added 2026-12-12) gives the Operator's own wor
 to a worker with no thread: until then a worker started only for a thread, so the
 main session did the Operator's larger work itself, or the Operator opened a
 session in the right repository by hand, which is the question of where to prompt
-that the main session was meant to end. The Task Record names the session that
-started the worker, and the close reports the result to it. A thread from an
+that the main session was meant to end. Neither command takes a repository, since
+it is always the one of the session's Agent. The Task Record names the session
+that started the worker, and the close reports the result to it. A thread from an
 Agent to itself was rejected for this, since a thread carries a request across
 owners and has a take, hops and a request session that this work does not need. A
 worker whose Done when holds closes its own session once its turn has ended, for
@@ -379,6 +385,8 @@ Operator of one that no session took, and the practices of the apps are in the
 Personal layer. The orchestrator is built in kalfa and booster since the same
 day: one has run with live sessions up to its result in the main session, but
 not yet with a worker or over a Reset. The registry holds one Agent per
-repository since the same day too. Decided and not built yet is the rest of what
-goes with the first model: a layer of the store apart from the repository's own,
-an Agent's Rule pack in other repositories, and the `--repo` of `kalfa worker`.
+repository since the same day too, and what kalfa held only for an Agent with
+several is gone: the layer of the store apart from the repository's own, an
+Agent's Rule pack in other repositories, and the `--repo` of `kalfa worker`. So
+these amendments are built; what the Plan still has open is their proof in use
+and the move of a few records.
