@@ -15,7 +15,7 @@ import { commonPersonalLayer, homeOfKey, isShared, memoryHome, placeOf, twoHomes
 import { loadSettings, settingsPath } from '../src/core/settings.ts';
 import { listShares, syncListProblems } from '../src/core/sync-list.ts';
 import { as, COMMON, filled, git, LOCAL, machine, registry, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
-import { tempRepo } from './helpers.ts';
+import { tempDir, tempRepo } from './helpers.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HOMES = join('src', 'core', 'memory', 'homes.ts');
