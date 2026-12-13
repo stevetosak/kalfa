@@ -497,7 +497,7 @@ test("kalfa worker gives the Operator's own work to a worker with no thread, its
 	const started = await worker(infra, main, ownArgs(), host);
 	assert.equal(started.error, undefined);
 	assert.match(started.out, /^Started worker session new3 of Agent infra in .*feat-own on Task feat-own\.$/m);
-	assert.match(started.out, /^The result of its Task waits for this session and comes with a later prompt of the Operator: do not wait in this turn\.$/m);
+	assert.match(started.out, /^Its Task close tells this session the result, as a later prompt: do not wait in this turn\.$/m);
 	assert.deepEqual(calls, [['start', worktree, 'infra', 'worker', workerPrompt('infra', { starter: { host: 'booster', id: 'i1' } }, 'feat-own', 'feat/own')]]);
 	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.match(calls[0]![4]!, /^kalfa worker: Agent infra gives this session work the Operator asked for in session i1 as Task feat-own, in this worktree on branch feat\/own\. /);
@@ -527,14 +527,14 @@ test('kalfa worker is refused where the work or its report has no place', async 
 	assert.match((await worker(infra, main, ownArgs(), host)).error ?? '', /worker session new3 already works in .*feat-own; name another branch/);
 });
 
-test("the close of the Operator's own worker leaves its result for the session that started it, and a worker that is done closes", async () => {
+test("the close of the Operator's own worker brings its result to the session that started it, and a worker that is done closes", async () => {
 	for (const role of ['main', undefined] as const) {
 		const setup = ownMachine();
 		const starter = role ? setup.main : { ...inSession(setup.base, 'i2') };
 		const { id, closeIn, worker: own } = await ownClose(setup, starter, 'holds — merged as abc123');
 		const asked = role ? 'i1' : 'i2';
-		assert.equal((await closeIn(own))?.context, `the result of Task feat-own waits for session ${asked}: its next prompt brings it\n${CLOSES}`);
-		assert.deepEqual(setup.calls, [['close', id]], `nothing is typed into a session with ${role ?? 'no'} role, and a result that waits is reported`);
+		assert.equal((await closeIn(own))?.context, `the result of Task feat-own waits for session ${asked}: booster types it there as a prompt of its own once that session is free\n${CLOSES}`);
+		assert.deepEqual(setup.calls.map((c) => c.slice(0, 2)), [['prompt', asked], ['close', id]], `a session with ${role ?? 'no'} role gets it as a prompt`);
 
 		setup.calls.length = 0;
 		assert.equal(await closeIn(starter), undefined, 'the starting session that closes the Task itself needs no report');
@@ -545,8 +545,8 @@ test("the close of the Operator's own worker leaves its result for the session t
 test('a worker whose Done when does not hold, or whose result has no place, stays open', async () => {
 	const notMet = ownMachine();
 	const first = await ownClose(notMet, notMet.main, 'not met — the API is missing');
-	assert.equal((await first.closeIn(first.worker))?.context, 'the result of Task feat-own waits for session i1: its next prompt brings it');
-	assert.deepEqual(notMet.calls, []);
+	assert.equal((await first.closeIn(first.worker))?.context, 'the result of Task feat-own waits for session i1: booster types it there as a prompt of its own once that session is free');
+	assert.deepEqual(notMet.calls.map((c) => c.slice(0, 2)), [['prompt', 'i1']]);
 
 	const full = ownMachine();
 	const second = await ownClose(full, full.main, 'holds — merged');

@@ -1,14 +1,21 @@
 // What ended while the Operator did not look, for a session they talk to (ADR
-// 0005, amended 2026-12-12). kalfa types nothing into such a session, so a
-// worker's closed Task and the end of a request thread wait for it
-// (src/core/waiting-results.ts) and come as background with its next prompt,
-// each once. A result is for the session that started the work; when that one
-// does not live, it is for the Agent's main session, the one that lives or the
-// next one that starts. Who that is, is decided when a prompt comes, so a
-// session that ends after the result was left loses none. booster keeps a
-// session's id when its core starts again, and a /clear does not change it.
-// The host is told of each result once it is left, so the Operator learns that
-// it waits with no window open; booster works out who gets it by the same rule.
+// 0005, amended 2026-12-12 and 2026-12-13): the closed Task of a worker or an
+// orchestrator, and the end of a request thread. Each is left for the session
+// (src/core/waiting-results.ts) and comes as background with its next prompt,
+// once. A result is for the session that started the work; when that one does
+// not live, it is for the Agent's main session, the one that lives or the next
+// one that starts. Who that is, is decided when a prompt comes, so a session
+// that ends after the result was left loses none. booster keeps a session's id
+// when its core starts again, and a /clear does not change it.
+//
+// A worker's result does not wait for the Operator: once it is left, it is also
+// sent to the live session as a prompt of its own (TYPED says which kinds are).
+// The host types that prompt only when the session is free, so a prompt of the
+// Operator's can come first and bring the result; the late one is then blocked
+// and starts no second turn. What stays to wait, because its kind is not typed,
+// no session lives or the host did not take the prompt, the host is told of, so
+// the Operator learns of it with no window open; booster works out who gets it
+// by the same rule.
 //
 // Only a prompt brings a result, never the session start: what a session start
 // gives is gone when a /clear or a core restart comes before the first turn,
@@ -24,7 +31,7 @@ import type { Background, CoreEvent, HandlerResult } from '../../src/core/events
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
 import type { HandlerContext } from '../../src/core/modules.ts';
 import { isNotification } from '../../src/core/notification.ts';
-import { leaveResult, removeResults, type WaitingResult, waitingResults } from '../../src/core/waiting-results.ts';
+import { leaveResult, promptOfResult, removeResults, resultOfPrompt, type WaitingResult, waitingResults } from '../../src/core/waiting-results.ts';
 
 const plural = (n: number) => (n === 1 ? '1 result' : `${n} results`);
 
@@ -51,23 +58,51 @@ export function receiverOf(asked: HostSession | undefined, agent: string, host: 
 	}
 }
 
-/** For whom a result for `asked` waits, in words. */
-function waitsFor(asked: HostSession | undefined, agent: string, { session, failed }: Receiver): string {
+/** For whom a result for `asked` waits, in words, and how a live session gets it. */
+function waitsFor(asked: HostSession | undefined, agent: string, { session, failed }: Receiver, how = 'its next prompt brings it'): string {
 	const main = `the main session of Agent ${agent}`;
-	if (failed) return `${asked ? `session ${asked.id}, or ${main} once that one has ended` : main}: its next prompt brings it (${failed})`;
-	if (session && session.id === asked?.id) return `session ${session.id}: its next prompt brings it`;
+	if (failed) return `${asked ? `session ${asked.id}, or ${main} once that one has ended` : main}: ${how} (${failed})`;
+	if (session && session.id === asked?.id) return `session ${session.id}: ${how}`;
 	const why = asked ? ` (no agent lives in session ${asked.id})` : '';
-	return session ? `session ${session.id}, ${main}${why}: its next prompt brings it` : `the next main session of Agent ${agent}, since none lives now${why}: its first prompt brings it`;
+	return session ? `session ${session.id}, ${main}${why}: ${how}` : `the next main session of Agent ${agent}, since none lives now${why}: its first prompt brings it`;
 }
+
+/** Whose work ended: a worker's or an orchestrator's Task, or a request thread. */
+export type ResultKind = 'worker' | 'orchestrator' | 'request';
+
+/** Whether a result of the kind starts a turn of its own in a session the Operator talks to. They chose it for a worker's (2026-12-13); the others wait for their next prompt. */
+const TYPED: Readonly<Record<ResultKind, boolean>> = { worker: true, orchestrator: false, request: false };
 
 /** A result to leave: what it says, and whom it is for. */
 export interface Left {
+	kind: ResultKind;
 	asked: HostSession | undefined;
 	agent: string;
-	/** What the session reads. */
+	/** What the session reads when it comes as background. */
 	text: string;
-	/** What the Operator reads in the host's notice: one short line, what ended and how before the rest, since a notice shows only its start. */
+	/** What ended and how, then the rest, in one short line: the host's notice shows only its start, and a prompt of its own names it up to the first comma. */
 	line: string;
+	/** The command that shows the whole. */
+	show: string;
+}
+
+/** The prompt that brings a result by itself. It stands alone, for a harness with no hook for prompts, and keeps the turn short, since the Operator cannot talk to the session while it runs. */
+const ownPrompt = ({ kind, line, show }: Left, id: string): string =>
+	promptOfResult(
+		kind,
+		id,
+		`${line}. Read its record (${show}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
+	);
+
+/** Sends the result `id` to the live session it is for; returns whether the host took it, or why not. None when it is not typed there. */
+function sendPrompt(left: Left, id: string, { session }: Receiver, host: AgentHost | undefined): { sent: boolean; why?: string } {
+	if (!TYPED[left.kind] || !host || !session) return { sent: false };
+	try {
+		host.prompt(session.id, ownPrompt(left, id));
+		return { sent: true };
+	} catch (error) {
+		return { sent: false, why: (error as Error).message };
+	}
 }
 
 /** Tells the host of a result that was left, under the Agent and the session it is kept for; returns why the Operator gets no notice. */
@@ -82,21 +117,24 @@ function noticeFailure({ asked, agent, line }: Left, host: AgentHost | undefined
 }
 
 /**
- * Leaves a result, then tells the host of it; returns for whom it waits. A host
- * that could not be asked or told is no failure: the result is kept by then, and
- * who gets it is decided when a prompt comes.
+ * Leaves a result, then sends it as a prompt, or tells the host that it waits;
+ * returns for whom it waits. It is left first, since a free session takes the
+ * prompt at once. A host that could not be asked or told is no failure: the
+ * result is kept by then, and who gets it is decided when a prompt comes.
  */
 export function leaveFor(left: Left, receiver: Receiver, host: AgentHost | undefined, env: NodeJS.ProcessEnv): string {
 	const { asked, agent, text } = left;
-	leaveResult(env, { agent, session: asked, text });
+	const id = leaveResult(env, { agent, session: asked, text });
+	const { sent, why } = sendPrompt(left, id, receiver, host);
+	if (sent) return waitsFor(asked, agent, receiver, `${host!.name} types it there as a prompt of its own once that session is free`);
 	const failure = noticeFailure(left, host);
-	const whom = waitsFor(asked, agent, receiver);
+	const whom = waitsFor(asked, agent, receiver, why && `its next prompt brings it (${why})`);
 	if (!failure) return whom;
 	// A host that could not be asked has its reason in `whom` already.
 	return `${whom}; the Operator gets no notice of it${receiver.failed ? '' : ` (${failure})`}`;
 }
 
-/** Whether `session` gets typed prompts: the Operator does not talk to it, and an agent listens there. */
+/** Whether `session` gets nudges and results as prompts with nothing left for it: the Operator does not talk to it, and an agent listens there. */
 export const takesPrompts = (session: HostAgentSession, env: NodeJS.ProcessEnv): boolean => !session.shell && !isOperatorHostSession(session, env);
 
 /** Whether each result's session lives; when the host cannot say, each counts as live, so its results stay for it. */
@@ -130,7 +168,7 @@ export function resultsHere(env: NodeJS.ProcessEnv, hostOf: HostOf): WaitingResu
 
 /** What the session does with the results, before them. */
 export const RESULTS_LEAD =
-	"Work that ended while this session waited (kalfa): background, not part of the prompt. Answer the Operator's prompt first. Then check the proof of each with read-only commands (the commit is on the default branch, the live object holds the change) and tell the Operator in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
+	"Work that ended while this session waited (kalfa): background, not part of the prompt. Act on the prompt first. Then check the proof of each with read-only commands (the commit is on the default branch, the live object holds the change) and tell the Operator in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
 
 const restLine = (n: number, more = ' more') => `${plural(n)}${more} ${n === 1 ? 'waits' : 'wait'}; the next prompt brings ${n === 1 ? 'it' : 'them'}.`;
 
@@ -144,15 +182,36 @@ export function giveResults(results: readonly WaitingResult[], room: number): Ba
 	return { context: textOf(count), notice: `kalfa: requests: ${plural(count)} given with this prompt${count < results.length ? `; ${restLine(results.length - count)}` : ''}`, given: () => removeResults(given) };
 }
 
-/** A prompt in a session that results wait for brings them, after all other context. */
+/** The other results that came with the prompt of `own`, which the prompt itself brings, so it is taken away with them. */
+function giveWith(own: WaitingResult, others: readonly WaitingResult[], room: number): Background {
+	const background = others.length ? giveResults(others, room) : {};
+	return {
+		...background,
+		given() {
+			background.given?.();
+			removeResults([own]);
+		},
+	};
+}
+
+/**
+ * A prompt in a session that results wait for brings them, after all other
+ * context. One that the host typed for a result brings that one by itself,
+ * whomever it was left for; when the result is gone, a prompt before it brought
+ * it, and the late one is blocked.
+ */
 export const promptHandler = (hostOf: HostOf) => (event: CoreEvent, { env }: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'prompt.submit' || event.subagent || isNotification(event.prompt)) return undefined;
-	const results = resultsHere(env, hostOf);
+	const named = resultOfPrompt(event.prompt);
+	const own = named && waitingResults(env).find(({ id }) => id === named.id);
+	if (named && !own) return { block: `kalfa: ${named.what}: a prompt before this one brought the result already, so this one starts no second turn.`, quiet: true };
+	const results = resultsHere(env, hostOf).filter(({ path }) => path !== own?.path);
+	if (own) return { background: (room) => giveWith(own, results, room) };
 	return results.length ? { background: (room) => giveResults(results, room) } : undefined;
 };
 
 /** What a session start tells the Operator about the results that wait for it. */
 export function waitingNotice(env: NodeJS.ProcessEnv, hostOf: HostOf): string | undefined {
 	const n = resultsHere(env, hostOf).length;
-	return n ? `kalfa: requests: ${plural(n)} of work that ended ${n === 1 ? 'waits' : 'wait'}; your next prompt brings ${n === 1 ? 'it' : 'them'}` : undefined;
+	return n ? `kalfa: requests: ${plural(n)} of work that ended ${n === 1 ? 'waits' : 'wait'}; the next prompt brings ${n === 1 ? 'it' : 'them'}` : undefined;
 }

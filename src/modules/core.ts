@@ -49,6 +49,7 @@ import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { briefView, compactFocus, listRecords, nextLine, nextStep, readRecord, type TaskRecord } from '../core/task-record.ts';
+import { resultOfPrompt } from '../core/waiting-results.ts';
 import { handoffOf } from './parts.ts';
 
 /** One part of the session report: what the agent reads, and a short summary the Operator sees. */
@@ -325,10 +326,13 @@ function linesContext(env: NodeJS.ProcessEnv, delegates: boolean, now = new Date
  * The first prompt of a session that asked for a wake (after /clear, or a host
  * session's start): a continue word loads the Handoff of the Task the wake
  * names, or the lines of work to choose from; any other prompt only uses up
- * the wake.
+ * the wake. A worker's result that the host types first is not the Operator's
+ * prompt, so the wake stays for theirs.
  */
 const continueWord: Handler = (event, { project, settings, wake, env }) => {
-	if (event.name !== 'prompt.submit' || event.subagent || !project || !wake || !isContinueWord(event.prompt)) return undefined;
+	if (event.name !== 'prompt.submit' || event.subagent || !project || !wake) return undefined;
+	if (resultOfPrompt(event.prompt)) return { wake: { event: 'prompt.submit', data: wake } };
+	if (!isContinueWord(event.prompt)) return undefined;
 	// A wake from before the lines of work (2026-12-10) names only a Task of this repository.
 	const repo = wake.repo ?? project.root;
 	const record = wake.task ? lineRecord({ task: wake.task, repo }) : undefined;

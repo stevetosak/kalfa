@@ -41,7 +41,8 @@ export interface ModuleDefinition {
 	/**
 	 * Per event, a POSIX extended regex over the raw hook payload: the shim
 	 * starts Node for this Module only on a match. It must match every payload
-	 * the handler acts on; no filter means every payload.
+	 * the handler acts on, but for a prompt while a result waits for the session,
+	 * which starts Node anyway (waiting-results.ts); no filter means every payload.
 	 */
 	filters?: Partial<Record<CoreEventName, string>>;
 	/**
@@ -53,8 +54,7 @@ export interface ModuleDefinition {
 	/**
 	 * Events whose handler acts only on a wake (`core/wake.ts`): the shim does
 	 * not start Node for them on its own, only when the session's wake marker
-	 * exists, or for a prompt when a result waits for the session
-	 * (waiting-results.ts). Per event `true`, or a gate that says whether it is so here (a
+	 * exists. Per event `true`, or a gate that says whether it is so here (a
 	 * setting can make the handler act on every event).
 	 */
 	wakeOnly?: Partial<Record<CoreEventName, true | ((context: GateContext) => boolean)>>;

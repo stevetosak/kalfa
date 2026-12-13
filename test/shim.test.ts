@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { leaveResult } from '../src/core/waiting-results.ts';
+import { requestsModule } from '../modules/requests/handlers.ts';
+import { writeMachineEventTable } from '../src/core/fast-path.ts';
+import { leaveResult, promptOfResult } from '../src/core/waiting-results.ts';
 import { tempDir, tempRepo } from './helpers.ts';
 
 const bin = tempDir();
@@ -152,6 +154,17 @@ test('a prompt starts Node while a result waits for its booster session, or for 
 	assert.equal(shimRuns(root, 'prompt.submit', session('s3', 'work', 'main')), true, 'a result that names no session');
 	leave('work', 'a/b c');
 	assert.equal(shimRuns(root, 'prompt.submit', session('a/b c')), true, 'the same change as hostTag');
+});
+
+test('a prompt that names a result starts Node also when the result is gone, so the late one can be blocked; no other prompt does', () => {
+	const dirs = machineSettings();
+	writeMachineEventTable(dirs, [requestsModule]);
+	const root = tempRepo();
+	const runs = (prompt: string) =>
+		execFileSync('bash', [shim, 'fake', 'prompt.submit'], { cwd: root, input: JSON.stringify({ session_id: 's', prompt }), env: { ...env, ...dirs, BOOSTER_SESSION_ID: 's1' } }).toString() !== '';
+	assert.equal(runs(promptOfResult('worker', '1a2b3c4d', 'Task x closed, Done when holds: "y".')), true);
+	for (const other of ['What is open?', 'kalfa worker result: Task x closed (Done when holds): y.', 'kalfa request a-database: Agent infra answered "x".', 'What does kalfa worker result 1a2b3c4d: mean?'])
+		assert.equal(runs(other), false, other);
 });
 
 test('with machine settings, the machine table decides outside a kalfa project', () => {

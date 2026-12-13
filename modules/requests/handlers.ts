@@ -22,6 +22,7 @@ import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
+import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
 import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
 import { applyVerb, isLive, isOn, readThread, scanThreads, type Thread, writeThread } from './threads.ts';
@@ -48,7 +49,7 @@ export const mainSessionLine = (agent: string): string =>
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn; each result waits and comes with a later prompt of the Operator. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
+	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn. The result of each worker comes as a prompt of its own ("kalfa worker result …") once this session is free: check its proof with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -141,7 +142,7 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 	}
 }
 
-/** Leaves the result for the session that started the Task's worker or orchestrator, or tells it; a session that closes the Task it started itself needs no report. */
+/** Brings the result to the session that started the Task's worker or orchestrator; a session that closes the Task it started itself needs no report. */
 function reportToStarter(starter: HostSession, { record, root, agent, context, host }: Closing): Report | undefined {
 	if (!agent || sameSession(hostSessionOf(context.env), starter)) return undefined;
 	const { reached, line } = reportResult(record, starter, agent, root, host, context.env);
@@ -178,9 +179,9 @@ const RELEASE = /\brequest\s+release\b/;
 
 export const requestsModule = {
 	name: 'requests',
-	filters: { 'command.before': 'request[[:space:]]+release' },
-	// The shim starts Node for a prompt when a result waits for the session (src/core/waiting-results.ts).
-	wakeOnly: { 'prompt.submit': true },
+	// A prompt that brings a result starts Node also when the result is gone, to be blocked then. Any other prompt
+	// does while a result waits for the session, which the shim sees by itself (src/core/waiting-results.ts).
+	filters: { 'command.before': 'request[[:space:]]+release', 'prompt.submit': RESULT_PROMPT_FILTER },
 	failClosed: ['command.before'],
 	handlers: {
 		'session.start': sessionStartHandler(agentHostOf),

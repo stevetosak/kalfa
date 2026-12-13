@@ -292,8 +292,8 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 	await worker(root, main, ownArgs('feat/main'), host);
 	calls.length = 0;
 	const reported = await cli(host, root, one.env, ['task', 'close', '--task', 'feat-main'], '**Done when:** holds — done another way\n');
-	assert.match(reported.out, /^the result of Task feat-main waits for session i1: its next prompt brings it$/m);
-	assert.deepEqual(calls, [], 'only the close of its own Task ends an orchestrator');
+	assert.match(reported.out, /^the result of Task feat-main waits for session i1: booster types it there as a prompt of its own once that session is free$/m);
+	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', 'i1']], 'only the close of its own Task ends an orchestrator');
 	await cli(host, root, one.env, [...section('not its own'), '--task', 'two'], '**Done:** x\n');
 	assert.match((await cli(host, root, one.env, ['task', 'show', '--handoff'])).out, /^Task one: /);
 
