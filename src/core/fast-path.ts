@@ -10,7 +10,8 @@
 // smallest `minContext`; the regex is empty when only that counts).
 // An event a Module handles only on a wake here (`wakeOnly`) is in no table:
 // the shim starts Node for it when the session's wake marker exists
-// (core/wake.ts).
+// (core/wake.ts), and for a prompt also when a result waits for the session
+// (core/waiting-results.ts).
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CORE_EVENTS, type CoreEventName } from './events.ts';

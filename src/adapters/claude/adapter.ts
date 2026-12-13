@@ -4,7 +4,7 @@
 import { z } from 'zod';
 import type { Capability } from '../../core/capabilities.ts';
 import { KalfaError } from '../../core/errors.ts';
-import type { CoreEvent, CoreEventName, DispatchResult } from '../../core/events.ts';
+import { contextText, type CoreEvent, type CoreEventName, type DispatchResult } from '../../core/events.ts';
 import type { Adapter, HookOutput, SessionStart } from '../adapter.ts';
 import { CLAUDE_HOOKS } from './hooks.ts';
 import { claudeProject } from './project.ts';
@@ -81,7 +81,7 @@ function toEvent(name: CoreEventName, payload: unknown): CoreEvent | undefined {
  * goes out as text and a notice goes to stderr (shown in the transcript view).
  */
 function renderCompactFocus(result: DispatchResult): HookOutput {
-	const focus = result.context.join('\n\n');
+	const focus = contextText(result.context);
 	const cut = focus.length > COMPACT_INSTRUCTIONS_MAX ? `${focus.slice(0, COMPACT_INSTRUCTIONS_MAX - 1)}…` : focus;
 	return { stdout: cut || undefined, stderr: result.notice.length ? result.notice.join('\n') : undefined, exitCode: 0 };
 }
@@ -90,7 +90,7 @@ function render(event: CoreEvent, result: DispatchResult): HookOutput {
 	if (event.name === 'compact.before') return renderCompactFocus(result);
 	const hookEventName = CLAUDE_HOOKS[event.name]?.hook;
 	const output: Record<string, unknown> = {};
-	const context = result.context.join('\n\n');
+	const context = contextText(result.context);
 	const block = result.block.join('\n\n');
 	if (result.notice.length) output.systemMessage = result.notice.join('\n');
 

@@ -18,7 +18,7 @@ const guard = { name: 'guardrails', handlers: { 'command.before': () => ({ block
 
 test('the Core runs first, then the enabled Modules in the order kalfa.yaml lists them', async () => {
 	const result = await dispatch(command, registry(core, docs, guard), handlerContext(['guardrails', 'docs']));
-	assert.deepEqual(result, { context: ['from core', 'why', 'from docs'], block: ['no push'], quiet: false, stop: [], notice: ['docs notice'] });
+	assert.deepEqual(result, { context: ['from core', 'why', 'from docs'], block: ['no push'], quiet: false, stop: [], notice: ['docs notice'], given: [] });
 });
 
 test('a repository without kalfa.yaml runs the Core alone', async () => {
@@ -67,6 +67,33 @@ test('a failing fail-closed handler stops the action', async () => {
 	const strict = { ...broken, failClosed: ['command.before' as const] };
 	const result = await dispatch(command, registry(core, strict), handlerContext(['broken']));
 	assert.match(result.block[0] ?? '', /boom \(the action is stopped/);
+});
+
+test("background context comes last, into the room the others leave of the harness's cap, and not with a blocked event", async () => {
+	const prompt: CoreEvent = { harness: 'fake', cwd: '/repo', name: 'prompt.submit', prompt: 'hi' };
+	const rooms: number[] = [];
+	const given: string[] = [];
+	const late = (name: string, text: string) => ({
+		name,
+		handlers: { 'prompt.submit': () => ({ background: (room: number) => (rooms.push(room), { context: text, notice: `${name} said`, given: () => given.push(name) }) }) },
+	});
+	const full = { name: 'docs', handlers: { 'prompt.submit': () => ({ context: 'docs' }) } };
+	const context = { ...handlerContext(['plans', 'docs', 'memory']), contextCap: 100 };
+	const result = await dispatch(prompt, registry(late('plans', 'first'), full, late('memory', 'second')), context);
+	assert.deepEqual(result.context, ['docs', 'first', 'second']);
+	assert.deepEqual(rooms, [100 - 'docs\n\n'.length, 100 - 'docs\n\nfirst\n\n'.length]);
+	assert.deepEqual([result.notice, given], [['plans said', 'memory said'], []], 'the caller runs `given`, once the harness has the output');
+	for (const run of result.given) run();
+	assert.deepEqual(given, ['plans', 'memory']);
+
+	const hold = { name: 'docs', handlers: { 'prompt.submit': () => ({ block: 'held' }) } };
+	const held = await dispatch(prompt, registry(late('plans', 'first'), hold), context);
+	assert.deepEqual([held.context, held.given, rooms.length], [[], [], 2], 'not asked for');
+
+	const failing = { name: 'plans', handlers: { 'prompt.submit': () => ({ background: () => { throw new Error('boom'); } }) } };
+	const failed = await dispatch(prompt, registry(failing, full), { ...context, contextCap: undefined });
+	assert.deepEqual([failed.context, failed.given], [['docs'], []]);
+	assert.match(failed.notice.join('\n'), /Module plans failed on prompt.submit: boom/);
 });
 
 /** Two Modules that each ask a wake at session start and say what they got back on the first prompt. */

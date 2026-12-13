@@ -8,7 +8,7 @@ import type { Adapter } from '../../adapters/adapter.ts';
 import { activeModules, dispatch } from '../../core/dispatcher.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { NEAR_CAP, recordContextSize } from '../../core/context-size.ts';
-import { type CoreEventName, type DispatchResult, isCoreEventName } from '../../core/events.ts';
+import { contextText, type CoreEventName, type DispatchResult, isCoreEventName } from '../../core/events.ts';
 import { EVENT_TABLE, isTableFresh, machineEventTablePath, writeEventTable, writeMachineEventTable } from '../../core/fast-path.ts';
 import type { HandlerContext, ModuleDefinition } from '../../core/modules.ts';
 import { PRIVATE_DIR } from '../../core/private-dir.ts';
@@ -52,7 +52,7 @@ function refreshEventTables(force: boolean, context: HandlerContext, registry: R
 
 /** Warns the Operator when the context nears or passes the harness's cap, and records the session start's size for `kalfa doctor`. */
 function checkContextSize(event: CoreEventName, adapter: Adapter, root: string | undefined, result: DispatchResult, env: NodeJS.ProcessEnv): void {
-	const chars = result.context.join('\n\n').length;
+	const chars = contextText(result.context).length;
 	const cap = adapter.contextCap;
 	if (cap !== undefined && chars > cap) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, over the ${adapter.name} cap of ${cap}; the agent sees only its start (kalfa doctor)`);
 	else if (cap !== undefined && chars > cap * NEAR_CAP) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, near the ${adapter.name} cap of ${cap}; close finished Tasks and Plans, or run the memory upkeep (kalfa doctor)`);
@@ -97,6 +97,7 @@ async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Ada
 	const out = adapter.render(event, result);
 	if (out.stdout) io.out(out.stdout);
 	if (out.stderr) io.err(out.stderr);
+	for (const given of result.given) given();
 	return out.exitCode;
 }
 

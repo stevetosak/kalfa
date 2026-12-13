@@ -6,13 +6,15 @@
 // there with its source in the record (the thread, or the starting session),
 // and start the worker through the Agent host with the Task as its first
 // prompt. The Task's close reports to that source: in the thread, with a nudge
-// to the session on it, or as a prompt to the starting session. A worker whose
+// to the session on it, or to the starting session, where the result waits for
+// the Operator's next prompt (results.ts); a starting session the Operator does
+// not talk to gets it as a prompt. A result that waits is reported. A worker whose
 // Done when holds has nothing left to do, so its session closes once its turn
 // has ended; one whose Done when does not hold stays open to be looked at. A
 // worker starts no workers.
 import { startTask } from '../../src/cli/commands/task.ts';
 import type { Agent } from '../../src/core/agents.ts';
-import type { AgentHost, HostAgentSession } from '../../src/core/agent-host.ts';
+import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { HostSession } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
@@ -23,6 +25,7 @@ import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
 import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
+import { leaveFor, oneLine, receiverOf, takesPrompts } from './results.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 const MODULE = 'requests';
@@ -157,27 +160,40 @@ export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nu
 		`kalfa request ${thread.id}: the worker's Task ${record.id} closed (Done when ${verdictOf(record)}). Read its result (kalfa request show ${thread.id}; kalfa task show --handoff --task ${record.id} in ${root}), check it, then answer the thread with its proof (kalfa request answer ${thread.id}), or give what is left to another worker.`,
 	);
 
-/** The prompt that tells the starting session of its worker's result. */
+/** The prompt that tells a starting session the Operator does not talk to of its worker's result. */
 export const resultPrompt = (record: TaskRecord, root: string): string =>
 	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${record.header.goal}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then tell the Operator, or give what is left to another worker.`;
 
-/** The session a worker's result goes to: the one that started it, else the Agent's main session. A shell takes no prompt. */
-function resultSession(starter: HostSession, agent: string, host: AgentHost): HostAgentSession | undefined {
-	const live = host.sessions().filter((s) => !s.shell);
-	return live.find((s) => starter.host === host.name && s.id === starter.id) ?? live.find((s) => s.agent === agent && s.role === 'main');
+/** The most characters of a goal and of a finish line's answer in a result that waits; the Task Record holds the rest. */
+const GOAL_MAX = 200;
+const ANSWER_MAX = 300;
+
+/** The result of a worker's closed Task as it waits for a session. It names the main checkout, which holds the record, since the worktree can be gone by then. */
+export function resultText(record: TaskRecord, root: string): string {
+	return [
+		`Task ${record.id} closed by its worker: ${oneLine(record.header.goal, GOAL_MAX)}`,
+		`  Done when: ${oneLine(record.close?.get(DONE_WHEN_PART) ?? 'not answered', ANSWER_MAX)}`,
+		`  Its record: kalfa task show --handoff --task ${record.id}, in ${mainCheckout(root)}`,
+	].join('\n');
 }
 
-/** Reports a worker's closed Task to the session that started it; returns whether it reached a session, and the line that says so. */
-export function reportResult(record: TaskRecord, starter: HostSession, agent: string, root: string, host: AgentHost | undefined): { reached: boolean; line: string } {
-	const unread = (why: string) => ({ reached: false, line: `the result of Task ${record.id} reached no session (${why}); its Task Record holds it` });
-	if (!host) return unread('no session host with Agents (booster) on this machine');
+/**
+ * Reports a worker's closed Task to the session that started it: the result
+ * waits for that session, or for the Agent's main session when that one has
+ * ended; a starting session the Operator does not talk to gets a prompt.
+ * Returns whether the result is where its session finds it, and the line that
+ * says so.
+ */
+export function reportResult(record: TaskRecord, starter: HostSession, agent: string, root: string, host: AgentHost | undefined, env: NodeJS.ProcessEnv): { reached: boolean; line: string } {
+	const receiver = receiverOf(starter, agent, host);
 	try {
-		const session = resultSession(starter, agent, host);
-		if (!session) return unread(`neither session ${starter.id} nor a main session of Agent ${agent} lives`);
-		host.prompt(session.id, resultPrompt(record, root));
-		return { reached: true, line: `told session ${session.id}${session.id === starter.id ? ', which started this worker,' : `, the main session of Agent ${agent},`} of the result` };
+		if (host && receiver.session && takesPrompts(receiver.session, env)) {
+			host.prompt(receiver.session.id, resultPrompt(record, root));
+			return { reached: true, line: `told session ${receiver.session.id}, which started this worker, of the result` };
+		}
+		return { reached: true, line: `the result of Task ${record.id} waits for ${leaveFor({ asked: starter, agent, text: resultText(record, root) }, receiver, env)}` };
 	} catch (error) {
-		return unread((error as Error).message);
+		return { reached: false, line: `the result of Task ${record.id} reached no session (${(error as Error).message}); its Task Record holds it` };
 	}
 }
 

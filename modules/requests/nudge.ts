@@ -4,15 +4,19 @@
 // goes to the session on the thread for its side (the asking session or the
 // session that took it, then the request session kalfa started for that
 // side), and when none of them lives it starts a new request session in the
-// Agent's store and writes it in the thread. So a request never lands in a
-// session that works on other work, the Agent's main session included. A
+// Agent's store and writes it in the thread. A session the Operator talks to is
+// passed over, also when it asked or took the thread: the request session
+// goes on with its side, and only the end of the thread waits for it (since
+// 2026-12-13, results.ts). So a request never lands in a session that works on
+// other work, the Agent's main session included. A
 // nudge that reaches no one loses nothing: the session start of the Agent
 // lists its threads, and `kalfa request nudge` sends again to a receiver that
 // has not taken its thread. When the thread is done or dropped, its request
 // sessions close once their turn has ended.
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
-import type { HostName } from '../../src/core/host-session.ts';
+import { type HostName, sameSession } from '../../src/core/host-session.ts';
+import { leaveFor, liveSession, oneLine, receiverOf, takesPrompts } from './results.ts';
 import { type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
 /** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */
@@ -69,17 +73,24 @@ export function nudgesOf(thread: Thread, verb: Verb, side: 'asker' | 'receiver' 
 		case 'answer':
 			return [asker];
 		case 'drop': {
-			// A receiver that never saw a waiting thread has nothing to stop, and
-			// no session is started only to stop: the drop reaches a live one.
-			const receiverKnows = !before?.waits;
-			const stop = nudgeTo(thread, 'receiver', text, false);
-			if (side === 'asker') return receiverKnows ? [stop] : [];
-			if (side === 'receiver') return [asker];
-			return receiverKnows ? [stop, asker] : [asker];
+			// No session is started only to stop: the drop reaches a live one. A
+			// receiver that never saw a waiting thread has nothing to stop.
+			const stop = (to: NudgeSide) => nudgeTo(thread, to, text, false);
+			const receiver = before?.waits ? [] : [stop('receiver')];
+			if (side === 'asker') return receiver;
+			if (side === 'receiver') return [stop('asker')];
+			return [...receiver, stop('asker')];
 		}
 		default:
 			return [];
 	}
+}
+
+/** What a delivery needs from the machine. */
+export interface DeliveryDeps {
+	host: AgentHost | undefined;
+	agents: readonly Agent[];
+	env: NodeJS.ProcessEnv;
 }
 
 type Reached = { agent: string; side: NudgeSide; how: 'session'; id: string } | { agent: string; side: NudgeSide; how: 'started'; host: HostName; id: string };
@@ -87,18 +98,18 @@ export type Delivery = Reached | { agent: string; side: NudgeSide; how: 'none'; 
 
 const LISTED = 'its session start lists the thread';
 
-/** Types the nudge into a live session on the thread, or starts a request session for it in the Agent's store. */
-export function deliver(nudge: Nudge, host: AgentHost | undefined, agents: readonly Agent[]): Delivery {
+/** Types the nudge into a live session on the thread that the Operator does not talk to, or starts a request session for it in the Agent's store. */
+export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Delivery {
 	const { agent: name, side, text } = nudge;
 	const none = (why: string): Delivery => ({ agent: name, side, how: 'none', why });
 	if (!host) return none(`no session host with Agents (booster) on this machine; ${LISTED}`);
-	const live = new Set(host.sessions().map((s) => s.id));
-	const own = nudge.sessions.find((ref) => ref?.host === host.name && live.has(ref.id));
+	const live = host.sessions();
+	const own = nudge.sessions.map((ref) => liveSession(live, host, ref)).find((session) => session && takesPrompts(session, env));
 	if (own) {
 		host.prompt(own.id, text);
 		return { agent: name, side, how: 'session', id: own.id };
 	}
-	if (!nudge.start) return none('no session on the thread lives, so none has work to stop');
+	if (!nudge.start) return none('no session that takes a nudge is on the thread, so none has work to stop');
 	const agent = agentNamed(agents, name);
 	if (!agent) return none(`no Agent ${name} in the registry`);
 	if (!agent.store) return none(`Agent ${name} has no store to start a request session in; ${LISTED}`);
@@ -108,10 +119,10 @@ export function deliver(nudge: Nudge, host: AgentHost | undefined, agents: reado
 }
 
 /** Delivers each nudge; a host that fails is a Delivery with its reason, never a failed command, since the thread is already written. */
-export function deliverAll(nudges: readonly Nudge[], host: AgentHost | undefined, agents: readonly Agent[]): Delivery[] {
+export function deliverAll(nudges: readonly Nudge[], deps: DeliveryDeps): Delivery[] {
 	return nudges.map((nudge) => {
 		try {
-			return deliver(nudge, host, agents);
+			return deliver(nudge, deps);
 		} catch (error) {
 			return { agent: nudge.agent, side: nudge.side, how: 'none', why: (error as Error).message };
 		}
@@ -144,6 +155,47 @@ export function recordDeliveries(home: string, thread: Thread, deliveries: reado
 	const agents = [...new Set(deliveries.filter((d) => d.how !== 'none').map((d) => d.agent))];
 	writeThread(home, next, `request nudged ${thread.id} (${agents.join(', ')})`);
 	return next;
+}
+
+/** The most characters of a thread's summary in a result that waits. */
+const SUMMARY_MAX = 200;
+
+/** How a thread that ended reads to a session on it. */
+function endText(thread: Thread, side: NudgeSide): string {
+	const what = side === 'asker' ? `Request ${thread.id} of this Agent to Agent ${thread.to}` : `Request ${thread.id} from Agent ${thread.from.agent}, which this session took,`;
+	const by = thread.messages.at(-1)?.by;
+	const how = thread.status === 'done' ? 'is done, its answer checked' : `was dropped by ${by === 'operator' ? 'the Operator' : `Agent ${by}`}${side === 'receiver' ? ', so its work stops' : ''}`;
+	return [`${what} ${how}: ${oneLine(thread.summary, SUMMARY_MAX)}`, `  The thread: kalfa request show ${thread.id}`].join('\n');
+}
+
+/** For whom the end of a thread waits on one side; none where a prompt reaches that side, or where its session ended the thread itself. */
+function leaveEnd(thread: Thread, side: NudgeSide, actor: SessionRef | undefined, { host, env }: DeliveryDeps): string | undefined {
+	const [asked, agent] = side === 'asker' ? [thread.from.session, thread.from.agent] : [thread.taker, thread.to];
+	// Asked and ended outside the session host: whoever ends it there knows it.
+	if (!asked && !actor) return undefined;
+	const receiver = receiverOf(asked, agent, host);
+	const { session } = receiver;
+	// Only the session that took the thread has work to stop; its Agent's main session has none.
+	if (side === 'receiver' && (!session || session.id !== asked?.id)) return undefined;
+	if (host && session && (takesPrompts(session, env) || sameSession({ host: host.name, id: session.id }, actor))) return undefined;
+	return leaveFor({ asked, agent, text: endText(thread, side) }, receiver, env);
+}
+
+/**
+ * Leaves the end of `thread` (done or dropped) for the sessions on it that no
+ * nudge reaches: the one that asked, or its Agent's main session when that one
+ * has ended; and on a drop the one that took it. Returns a line for each. With
+ * no session host there is no such session, and `actor`, the session that ends
+ * the thread, knows it already.
+ */
+export function leaveEnds(thread: Thread, actor: SessionRef | undefined, deps: DeliveryDeps): string[] {
+	if (!deps.host) return [];
+	const sides: NudgeSide[] = thread.status === 'dropped' ? ['asker', 'receiver'] : ['asker'];
+	try {
+		return sides.flatMap((side) => leaveEnd(thread, side, actor, deps) ?? []).map((whom) => `the end of '${thread.id}' waits for ${whom}`);
+	} catch (error) {
+		return [`the end of '${thread.id}' reached no session (${(error as Error).message}); the thread holds it`];
+	}
 }
 
 /**

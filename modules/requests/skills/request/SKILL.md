@@ -24,24 +24,30 @@ EOF
 ```
 
 Do not wait in the turn: the answer arrives as a later prompt. Go on with other
-work, or end the turn. A request made while this session works on a taken
-thread is one hop further in its chain; if the session works on more than one,
-name the one it serves with `--for <id>`. The fourth request in a chain waits
-for the Operator; tell the Operator its id, never release it.
+work, or end the turn. In a session the Operator talks to (a main session, or
+one with no role) nothing is typed: a request session of this Agent answers the
+questions and checks the answer, and it has only the thread, so write down what
+it needs for that. The end of the thread, done or dropped, comes here as
+background with the Operator's next prompt. A request made while this session
+works on a taken thread is one hop further in its chain; if the session works on
+more than one, name the one it serves with `--for <id>`. The fourth request in a
+chain waits for the Operator; tell the Operator its id, never release it.
 
 ## Where a thread is worked
 
 Each thread has sessions of its own. A nudge goes to a live session on the
 thread for its side (the asking session, the session that took it, or the
-request session kalfa started for that side); when none lives, kalfa starts a
-request session in the Agent's store with the nudge as its first prompt. So a
-request never lands in a session that works on other work.
+request session kalfa started for that side), but never to one the Operator
+talks to; when no other lives, kalfa starts a request session in the Agent's
+store with the nudge as its first prompt. So a request never lands in a session
+that works on other work.
 
 - A request session works its side of its one thread and nothing else. When
   the thread is done or dropped, kalfa closes it once its turn has ended.
 - A main session, or a session with no role, takes or works a thread only when
-  the Operator asks. Its session start lists the Agent's threads for the
-  Operator's view; their own sessions are nudged again.
+  the Operator asks, and the nudges of that thread still go to a request
+  session. Its session start lists the Agent's threads for the Operator's view;
+  their own sessions are nudged again.
 
 ## Receive
 
@@ -90,7 +96,8 @@ it; the worker's own rules still hold (the worker skill says how it works).
 
 When the worker's Task closes, its result is noted in the thread and a prompt
 "kalfa request <id>: the worker's Task <task> closed …" comes to this session
-(or to a new request session for the thread, when this one has ended).
+(or to a request session for the thread, when this one has ended or is one the
+Operator talks to).
 Read the result (`kalfa request show <id>`, and the Task's Handoff), check its
 proof yourself, then answer the thread with that proof. When its Done when did
 not hold, start another worker for what is left, ask the asker, or drop the
@@ -99,8 +106,8 @@ thread with the reason.
 ## Check
 
 A question or an answer comes to the asking session, or to a request session
-of the asking Agent when the asking session has ended; the thread holds what
-was asked and why.
+of the asking Agent when the asking session has ended or is one the Operator
+talks to; the thread holds what was asked and why.
 
 A prompt "kalfa request <id>: Agent … answered …": read the answer, then check
 its proof yourself (the commit is on the default branch, the live object holds

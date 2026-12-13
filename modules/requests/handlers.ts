@@ -5,7 +5,8 @@
 // session, so it works none unless the Operator asks, and that it gives each
 // repository change to a worker (src/core/delegation.ts). The report of a worker's
 // Task close, in its thread with a nudge to the thread's own session, or to the
-// session that started it, and the close of a worker that is done; and the
+// session that started it, and the close of a worker that is done; the results
+// that wait for this session, with its prompt (results.ts); and the
 // refusal of `kalfa request release` in an agent's shell, since the release of
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list: its Task is its work.
@@ -14,12 +15,13 @@ import { readRegistry } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
-import { type HostSession, hostSessionOf } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
 import { memoryHome } from '../../src/core/memory/home.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
 import { readRecord, type TaskRecord } from '../../src/core/task-record.ts';
 import { deliverAll, deliveryLine, recordDeliveries } from './nudge.ts';
+import { promptHandler, waitingNotice } from './results.ts';
 import { applyVerb, isLive, isOn, readThread, scanThreads, type Thread, writeThread } from './threads.ts';
 import { threadLine } from './view.ts';
 import { closeNote, closeNudge, closeWorker, isDone, reportResult } from './worker.ts';
@@ -44,7 +46,7 @@ export const mainSessionLine = (agent: string): string =>
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn; each reports its result here. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
+	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn; each result waits and comes with a later prompt of the Operator. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -62,6 +64,13 @@ function requestSessionStart(name: string, threads: readonly Thread[], context: 
 
 export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'session.start' || event.subagent) return undefined;
+	const result = agentStart(context, hostOf);
+	const waiting = waitingNotice(context.env, hostOf);
+	return waiting ? { ...result, notice: [result?.notice, waiting].filter(Boolean).join('\n') } : result;
+};
+
+/** What the session start says by the session's role: its way of working, and the threads it works or lists. */
+function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | undefined {
 	const { agent } = sessionContext(context.env, context.project);
 	if (!agent || agent.role === 'worker') return undefined;
 	const name = agent.agent.name;
@@ -90,7 +99,7 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa request list`);
 	const notice = [`kalfa: requests: ${groups.take.length} for Agent ${name} to take, ${total} live`, left].filter(Boolean).join('\n');
 	return { context: lines.join('\n'), notice };
-};
+}
 
 /** What a Task close needs to report: the Task, its root, and the session that closes it. */
 interface Closing {
@@ -116,7 +125,7 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 		}
 		const next = applyVerb(thread, 'note', { side: 'receiver', by: agent, at: new Date().toISOString(), text: closeNote(record, root) });
 		writeThread(home, next, `request note ${id} (${agent}): Task ${record.id} closed`);
-		const deliveries = deliverAll([closeNudge(next, record, root)], host, readRegistry(home));
+		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistry(home), env: context.env });
 		recordDeliveries(home, next, deliveries, false, new Date().toISOString());
 		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...deliveries.map(deliveryLine)].join('\n') };
 	} catch (error) {
@@ -125,11 +134,10 @@ function reportInThread(id: string, { record, root, agent, context, host }: Clos
 	}
 }
 
-/** Tells the session that started the Task's worker; a session that closes the Task it started itself needs no report. */
+/** Leaves the result for the session that started the Task's worker, or tells it; a session that closes the Task it started itself needs no report. */
 function reportToStarter(starter: HostSession, { record, root, agent, context, host }: Closing): Report | undefined {
-	const own = hostSessionOf(context.env);
-	if (!agent || (own?.host === starter.host && own.id === starter.id)) return undefined;
-	const { reached, line } = reportResult(record, starter, agent, root, host);
+	if (!agent || sameSession(hostSessionOf(context.env), starter)) return undefined;
+	const { reached, line } = reportResult(record, starter, agent, root, host, context.env);
 	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa requests: ${line}` };
 }
 
@@ -160,9 +168,12 @@ const RELEASE = /\brequest\s+release\b/;
 export const requestsModule = {
 	name: 'requests',
 	filters: { 'command.before': 'request[[:space:]]+release' },
+	// The shim starts Node for a prompt when a result waits for the session (src/core/waiting-results.ts).
+	wakeOnly: { 'prompt.submit': true },
 	failClosed: ['command.before'],
 	handlers: {
 		'session.start': sessionStartHandler(agentHostOf),
+		'prompt.submit': promptHandler(agentHostOf),
 		'task.close': taskCloseHandler(agentHostOf),
 		'command.before'(event) {
 			if (event.name !== 'command.before' || !RELEASE.test(event.command)) return undefined;

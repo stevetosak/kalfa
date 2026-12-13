@@ -16,7 +16,7 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { AGENT_NAME } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type HostSession, hostSessionSchema } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionSchema, sameSession } from '../../src/core/host-session.ts';
 import { commitHome } from '../../src/core/memory/home.ts';
 import { recordId, slugOf } from '../../src/core/memory/record.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
@@ -225,8 +225,6 @@ export function applyVerb(thread: Thread, verb: Exclude<Verb, 'request'>, act: A
 	next.messages = [...thread.messages, { verb, by: act.by, at: act.at, ...(text ? { text } : {}) }];
 	return next;
 }
-
-const sameSession = (a: SessionRef | undefined, b: SessionRef | undefined) => !!a && !!b && a.host === b.host && a.id === b.id;
 
 /** The threads to `agent` that the session `session` works on now: it took them, or kalfa started it for their receiver. */
 export const heldBy = (threads: readonly Thread[], agent: string, session: SessionRef | undefined): Thread[] =>

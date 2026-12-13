@@ -58,11 +58,11 @@ repository, eight of them on 2026-12-12. So this part is installed before part
 
 ## 2. Results wait for the Operator's prompt
 
-Two facts of the code shape this part. A wake marker (`src/core/wake.ts`), which
+Two facts of the code shaped this part. A wake marker (`src/core/wake.ts`), which
 makes the prompt hook run, has the harness's session id in its name. A closing
 worker does not know that id, only the host's, and `/clear` changes it. And
-`deliver()` in `modules/requests/nudge.ts` types into the session that asked,
-also when that is a main session.
+`deliver()` in `modules/requests/nudge.ts` typed into the session that asked,
+also when that was a main session.
 
 Orchestrator, request and worker sessions still get typed prompts. booster's
 rule that a typed prompt waits while the Operator's unsent text stands in the
@@ -70,10 +70,10 @@ input (booster PR #51) therefore stays useful and is no part of this Plan.
 
 **Done when:** neither the close of a worker nor a question, an answer or the end of a request starts a turn in a session the Operator talks to; its next prompt brings each waiting result as background, once, also after a `/clear` or a Reset and when the session that started the work has ended; a request session gets its prompts as before; the tests cover each case with a fake host, and one worker's result has reached a main session this way in a scratch repository; local checks pass.
 
-- [ ] **kalfa: a waiting result has a place and a key.** It is kept by the host's session id, as the line of work is (`src/core/line-of-work.ts`), or by the Agent when that session has ended, and the shim runs the prompt hook when one waits for its session. The handler gives the result as background with the prompt, or at the session start when that comes first, and then takes it away. The text says to answer the prompt first, and then to check the proof with read-only commands and tell the Operator.
-- [ ] **kalfa: a worker's close leaves its result there.** `reportResult` (`modules/requests/worker.ts`) types nothing into a main session or one with no role. When the session that started the worker has ended, the result waits for the Agent's main session, or for the next one that starts. A result that waits counts as reported, so the worker still closes its own session.
-- [ ] **kalfa: a request of a main session goes on without it.** `deliver()` passes over an asking session the Operator talks to and nudges or starts the request session of the asking side, which answers the questions and checks the answer. The end of the thread, done or dropped, waits for the main session as a result does.
-- [ ] **kalfa: the texts say so.** The session start of a main session, the worker and the request skills, and the Module's description no longer promise a prompt with the result.
+- [x] **kalfa: a waiting result has a place and a key.** It is kept by the host's session id, as the line of work is (`src/core/line-of-work.ts`), or by the Agent when that session has ended, and the shim runs the prompt hook when one waits for its session. The handler gives the result as background with the prompt, or at the session start when that comes first, and then takes it away. The text says to answer the prompt first, and then to check the proof with read-only commands and tell the Operator. Built as one file per result (`src/core/waiting-results.ts`, `modules/requests/results.ts`). Only a prompt brings it: a session start before a second `/clear` would lose it, so the start only tells the Operator that results wait.
+- [x] **kalfa: a worker's close leaves its result there.** `reportResult` (`modules/requests/worker.ts`) types nothing into a main session or one with no role. When the session that started the worker has ended, the result waits for the Agent's main session, or for the next one that starts. A result that waits counts as reported, so the worker still closes its own session. Whether the session has ended is decided when a prompt comes, so one that ends after the close loses no result.
+- [x] **kalfa: a request of a main session goes on without it.** `deliver()` passes over an asking session the Operator talks to and nudges or starts the request session of the asking side, which answers the questions and checks the answer. The end of the thread, done or dropped, waits for the main session as a result does. A main session that took a thread for the Operator is passed over in the same way.
+- [x] **kalfa: the texts say so.** The session start of a main session, the worker and the request skills, and the Module's description no longer promise a prompt with the result.
 
 ## 3. The Operator learns of a waiting result
 

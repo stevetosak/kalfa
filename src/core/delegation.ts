@@ -7,23 +7,38 @@
 // (booster), with the requests Module on. Elsewhere, as in Herdr or a plain
 // terminal, the session does the work itself. A request session gives its
 // thread's larger work to workers by its own rule, and a worker starts none.
-// Which sessions the Operator talks to is a rule of its own here: the meter's
-// idle guard (modules/meter) lets the Operator's prompts pass in them.
-import { agentHostOf, type HostOf } from './agent-host.ts';
+// Which sessions the Operator talks to is a rule of its own here, the one
+// place that says it, for the session this runs in and for a live session of
+// the host: the meter's idle guard (modules/meter) lets the Operator's prompts
+// pass in them, and the requests Module types nothing into them, so a result
+// waits for the next prompt there (waiting-results.ts).
+import { agentHostOf, type HostAgentSession, type HostOf } from './agent-host.ts';
+import { AGENT_ENV, ROLE_ENV, type SessionAgent, sessionAgent } from './agents.ts';
 import { hostSessionOf } from './host-session.ts';
+import { memoryHome, projectKey } from './memory/home.ts';
 import { sessionContext } from './memory/session-layers.ts';
 import { type HandlerContext, isModuleOn } from './modules.ts';
+import { repoRootOf } from './project.ts';
 
 /** The Module that starts worker sessions. */
 const WORKER_MODULE = 'requests';
 
-/** Whether the Operator talks to this session: in the host of Agents (booster), an Agent's main session, or one with no role in a repository its Agent owns. */
+/** The rule: the Operator talks to an Agent's main session, and to one with no role in a repository its Agent owns. */
+const isWithOperator = (agent: SessionAgent | undefined): boolean => agent?.role === 'main' || (!!agent && !agent.role && agent.by === 'owner');
+
+/** Whether the Operator talks to the session this runs in: only in the host of Agents (booster). */
 export function isOperatorSession({ project, env }: Pick<HandlerContext, 'project' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
-	const { agent } = sessionContext(env, project);
-	const withOperator = agent?.role === 'main' || (!!agent && !agent.role && agent.by === 'owner');
-	if (!withOperator) return false;
+	if (!isWithOperator(sessionContext(env, project).agent)) return false;
 	const session = hostSessionOf(env);
 	return !!session && session.host === hostOf(env)?.name;
+}
+
+/** Whether the Operator talks to `session`, a live one of the host, by the Agent and role the host gave it and the folder it runs in; `env` finds the registry. In a shell no agent listens. */
+export function isOperatorHostSession(session: HostAgentSession, env: NodeJS.ProcessEnv): boolean {
+	if (session.shell) return false;
+	const root = repoRootOf(session.dir);
+	const given = { [AGENT_ENV]: session.agent, [ROLE_ENV]: session.role };
+	return isWithOperator(sessionAgent(memoryHome(env), given, root ? projectKey(root) : undefined).agent);
 }
 
 /** Whether this session gives each repository change to a worker session instead of doing it. */

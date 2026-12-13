@@ -11,12 +11,17 @@
 # the event (.kalfa/wake/<event>.<session>, set by a handler) starts Node once;
 # the Dispatcher removes it. The Adapter's probe reads the session id; when it
 # cannot (no jq, a harness without session ids), any marker for the event
-# starts Node, and Node takes the right one.
+# starts Node, and Node takes the right one. A prompt also starts Node while a
+# result waits for this booster session, or for the Agent of this main session
+# (core/waiting-results.ts): the file names alone say so, so a prompt with
+# nothing waiting costs one look at a small folder and no process.
 set -u
 harness=${1:-}
 event=${2:-}
 input=$(cat)
-here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+# Not `dirname`: each process counts in a hook this frequent.
+here=$(readlink -f "${BASH_SOURCE[0]}")
+here=${here%/*}
 # Not `printf | exec node`: in a pipeline exec runs in a subshell, and the
 # shim would go on and could start Node a second time.
 run() { exec "${KALFA_NODE:-node}" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
@@ -36,11 +41,24 @@ woken() {
 	return 1
 }
 
+result_waits() {
+	[[ $event == prompt.submit && -n ${BOOSTER_SESSION_ID:-} ]] || return 1
+	local results=${XDG_CACHE_HOME:-$HOME/.cache}/kalfa/results file
+	for file in "$results"/*.booster-"${BOOSTER_SESSION_ID//[^A-Za-z0-9_-]/_}".*; do [[ -e $file ]] && return; done
+	[[ ${KALFA_AGENT_ROLE:-} == main && -n ${KALFA_AGENT:-} ]] || return 1
+	for file in "$results/$KALFA_AGENT".*; do [[ -e $file ]] && return; done
+	return 1
+}
+
 case " @CORE_EVENTS@ " in *" $event "*) run "$@" ;; esac
 config=${XDG_CONFIG_HOME:-$HOME/.config}/kalfa/config.yaml
 root=$PWD
-until [[ -e $root/.git || $root == / ]]; do root=$(dirname "$root"); done
+until [[ -e $root/.git || $root == / ]]; do
+	root=${root%/*}
+	root=${root:-/}
+done
 [[ -e $root/.git ]] && woken && run "$@"
+result_waits && run "$@"
 if [[ -e $root/.git && -f $root/kalfa.yaml ]]; then
 	table=$root/.kalfa/events
 	[[ $table -nt $root/kalfa.yaml ]] || run "$@"
