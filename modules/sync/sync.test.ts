@@ -313,7 +313,7 @@ test('a note that changes after the commit of hand edits is never written over: 
 	one.write({ [NOTE]: '{"text":"first"}' });
 	await one.synced();
 	await two.synced();
-	one.write({ [NOTE]: '{"text":"of one"}' });
+	one.write({ [NOTE]: '{"text":"of one"}', [A]: recordText('Comes with it') });
 	await one.synced();
 	const release = holdNotes(two);
 	writeFileSync(join(two.home, NOTE), '{"text":"of two"}');
@@ -321,6 +321,7 @@ test('a note that changes after the commit of hand edits is never written over: 
 	assert.equal(held.outcome, 'failed');
 	assert.match(held.reason!, /the Shared home was written to during each try; the next sync goes on/);
 	assert.equal(two.read(NOTE), '{"text":"of two"}');
+	assert.notEqual(two.read(A), one.read(A), 'no other file moved without it');
 	assert.equal(git(two.home, 'show', `HEAD:${NOTE}`), '{"text":"first"}');
 	release();
 	const { outcome, stop } = await two.sync();
@@ -603,7 +604,8 @@ test('a remote that moves between the fetch and the push is merged and pushed ag
 test('the push that makes the branch asks for a new proof and scans the whole history; a finding stops it without the secret', async () => {
 	const { one, bare } = await overSsh();
 	git(bare, 'update-ref', '-d', 'refs/heads/memory');
-	await assert.doesNotReject(one.sync({ ask: async () => 'none' }));
+	noteState(one.home, { private: { remote: 'git@git.test:remote.git', at: new Date().toISOString() } });
+	assert.match((await one.sync({ ask: async () => 'none' })).reason!, /could not show that the remote is private/, 'a proof from before is not enough');
 	assert.equal(git(bare, 'for-each-ref'), '');
 	const token = githubToken();
 	one.write({ [one.path('secret')]: recordText('A key', token) });

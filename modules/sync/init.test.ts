@@ -15,6 +15,7 @@ import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { filledOneHome, LOCAL, type Machine, machine, SHARED } from '../../test/homes-fixtures.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { githubToken } from './made-up-secrets.ts';
+import { importHome } from './init.ts';
 import { REMOTE_REF } from './remote-home.ts';
 import { filesOf, git, recordText } from './sync-fixtures.ts';
 
@@ -295,6 +296,32 @@ test('a Shared home that is not in use and changed meanwhile, and a record that 
 	assert.match(git(bare, 'show', `memory:projects/github.com/o/${SHARED}/${SHARED}-fact.md`), /superseded-by: newer/, 'the older text of the Local home does not come back');
 	assert.ok(!tree(bare).includes('personal/stays-here.md'));
 	assert.deepEqual(readdirSync(join(local, 'personal')), ['stays-here.md']);
+});
+
+test('what a session writes while init scans the new home goes along: the import starts again', async () => {
+	const world = await filledOneHome();
+	const homes = homesOf(world);
+	const path = recordPath(projectLayerOfKey(world.memory, `github.com/o/${SHARED}`), 'meanwhile');
+	let looks = 0;
+	const threadsOf = () => {
+		// It runs at the first wait, which is the scan.
+		if (!looks++) queueMicrotask(() => commitHome(world.memory, { write: [{ path, text: recordText('Meanwhile') }] }, 'meanwhile'));
+		return [];
+	};
+	await importHome(world.env, homes, threadsOf);
+	assert.equal(looks, 2);
+	assert.ok(!existsSync(path));
+	assert.equal(readFileSync(recordPath(projectLayerOfKey(homes.shared, `github.com/o/${SHARED}`), 'meanwhile'), 'utf8'), recordText('Meanwhile'));
+});
+
+test('a text that was only fetched into the Shared home is not taken for one that it has', async () => {
+	const world = await filledOneHome();
+	const homes = homesOf(world);
+	commitHome(homes.shared, {}, 'a beginning');
+	git(homes.shared, 'fetch', '-q', world.memory, 'HEAD:refs/kalfa/other');
+	const share = planShare(homes, { keys: [`github.com/o/${SHARED}`], personal: true, threads: [] });
+	assert.equal(share.known.size, 0);
+	assert.equal(share.layers.length, 2);
 });
 
 async function secondMachine(bare: string, fill = filledOneHome) {
