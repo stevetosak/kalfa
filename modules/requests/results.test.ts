@@ -91,8 +91,9 @@ test('a /clear or a Reset loses no result: the session start tells the Operator 
 	const { base, infra } = machine();
 	const { host } = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }]);
 	const main = mainOf(base, 'i1');
-	leave(base, 'i1', 'Task feat-own closed');
-	leave(base, 'i1', 'Task feat-other closed');
+	const now = Date.now();
+	leave(base, 'i1', 'Task feat-own closed', now);
+	leave(base, 'i1', 'Task feat-other closed', now + 1);
 	const started = await startIn(infra, main, host, 'clear');
 	assert.equal(started?.notice, 'kalfa: requests: 2 results of work that ended wait; your next prompt brings them');
 	assert.doesNotMatch(started?.context ?? '', /feat-own/, 'a second /clear before the first prompt would lose what the start gave');
