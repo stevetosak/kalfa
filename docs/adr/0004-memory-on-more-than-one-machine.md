@@ -1,0 +1,350 @@
+---
+status: proposed
+date: 2026-12-01
+---
+
+# Memory on more than one machine: a shared home that syncs, a local home that never does
+
+ADR 0003 keeps all memory on one machine. The Memory home is a git repository
+without a remote, and the Task Records and Checkpoints of the recent work lie in
+each repository's git-ignored `.kalfa/`. Since [ADR 0005](0005-agents.md) the
+home also holds the Agent registry and the request threads, so who owns a
+repository and what one Agent asked of another is known on one machine only as
+well. A second machine gets the code through git and nothing else: it does not
+know which Tasks are open, what their Sections found or what comes next. Work
+that stops in the middle of a Task can only go on where it started.
+
+The Operator's machines should hold the same memory, the same open Tasks and the
+same requests, so work that stopped on one goes on on another. Not every project
+belongs in that: some are done for someone else, and their memory is worth
+keeping where it is. What syncs is therefore a property of the project. kalfa has
+no notion of a kind of machine, and the same choice holds on each of them.
+
+**One machine is in use at a time** (the Operator's choice, 2026-12-13). The
+design is made for work on one machine after the other. Two at once must stay
+safe, not smooth: nothing that was written on either may be lost or half merged,
+but a person may have to join two texts. Two histories still part with one
+Operator, because a machine is closed before its push, is offline, or has a
+worker that goes on after the Operator left it.
+
+**A machine has two homes.** The Shared home holds the Personal layer and the
+Project layers on the sync list, and it has a remote. The Local home holds every
+other layer and never has one. The sync list is patterns over project keys, such
+as `github.com/<owner>/*`, or `**` for every project, with `!` to exclude;
+`kalfa sync init` asks for it and proposes the owners of the projects it finds.
+It describes the projects, so it is the same on every machine, but it is a
+setting of each: neither a repository nor the remote can widen what leaves a
+machine. A project that no pattern matches is a Local project, and its session
+start says that its memory stays on this machine and how to share it. Without a
+sync list there is one home, as today.
+
+Sharing every project by default, with an exclude list, was rejected: the list
+would have to name projects that do not exist yet, and a project shared by
+mistake stays in the history of the remote, while one kept local by mistake is
+shared with one line. Turning memory off in the other projects would need no
+second home, but their memory is worth as much to the work in them. A separate
+user account on the machine would be the strongest boundary, at the price of a
+second setup of every tool. One home with an ignore list was rejected because
+the remote gets whole commits with their history, so one commit made before a
+line was added to the list is enough to publish it.
+
+**The boundary holds in both directions.** In a Local project, a write to the
+Personal layer, whether a record, a rule or a deferred item, goes to the Local
+home's own Personal layer, which a session there reads beside the shared one. A
+session in a Shared project does not read the Local home at all, because what it
+reads can end up in a record of the Shared home. The local personal rules are for
+that reason not written to the user's Instruction files, which load in every
+project; they come with the Instruction files or the session report of the Local
+projects. A session outside any repository has no project key, so no pattern
+matches it and it counts as a Local project. When its session host names an
+Agent, it still reads that Agent's layer, but `--layer agent` writes nothing
+there if the layer is in the Shared home. Moving a record from the Local home to
+the shared one is an explicit command that shows the text first. Letting the
+agent judge which finding is confidential was rejected, because one wrong answer
+cannot be taken back.
+
+The Agent registry and the request threads follow the same line. Each home has a
+registry of the Agents whose repositories it holds, so the name of a Local
+project is not in the shared one. A request thread lies in the home that holds
+the layers of both its Agents, and kalfa refuses a request between the Agent of a
+Shared project and that of a Local one: both sides read the whole thread, so text
+would cross the boundary whichever home held it. The Operator carries such a
+request by hand, as all of them were carried before ADR 0005.
+
+**The Shared home starts without the old history.** Its first commit is an
+import of the listed layers, their Agents and the threads between them as they
+are that day, scanned for secrets before the first push. The old home becomes the
+first machine's Local home with its history intact, and the history shown for an
+imported record comes from both. Pushing the old history was rejected: it holds
+every text that was ever written, including the layers of projects that are not
+listed, and a scan of it proves less than leaving it out. A home that already
+exists on the second machine becomes its Local home in the same way, so nothing
+in it moves unless it is moved by name.
+
+**Git carries it, through a private remote.** The home already is a git
+repository with one file per record, so most changes of two machines merge with
+no conflict. Four other ways were weighed:
+
+- One host that is always on, with every session on it and the other machines
+  only looking in, needs no sync at all. It was rejected (the Operator's choice,
+  2026-12-13): it is a machine to pay for and to keep free for this work, and all
+  work stops with it. Such a host can join later as one more machine.
+- An export and import command is a manual step, and forgetting it is the fault
+  this ADR answers. It stays as the fallback for a machine without a network, as
+  a `git bundle`, which merges like a fetch.
+- A file synchroniser such as Syncthing copies files without merging them, and
+  copies of a live `.git` folder can break it.
+- A server of kalfa's own, or a CRDT library such as Automerge, needs hosting,
+  accounts and an offline mode for one person on a few machines.
+
+**A merge never happens in the live files.** A spike on 2026-12-01 ran two homes
+against one remote. A `pull --rebase` that met a conflict left markers in a
+record; kalfa then refused to read or write that layer, and its next write to
+another layer committed the markers, because a write first commits everything
+that changed by hand. So kalfa fetches, merges in a temporary worktree, parses
+every file of the result, and only then moves the live files with a
+fast-forward. In the spike a conflict handled this way left the live files
+untouched and kalfa went on reading and writing. `git merge-tree --write-tree`
+was rejected because it needs git 2.38, and Ubuntu 22.04 has 2.34. One machine
+runs many sessions side by side, since each worker, request and orchestrator has
+its own. A lock shared by the writes and the fast-forward covers them, and a sync
+that finds another one running leaves the work to it. The lock is built ahead of
+the rest, because those sessions need it without any sync as well.
+
+**A conflict stops the sync, and the agent repairs it with the Operator.** What a
+plain `git merge` joins is joined. Anything else, a result that does not parse
+included, leaves the live files as they were. Every session of that machine goes
+on reading and writing, but the whole home neither sends nor receives until the
+repair, also for the projects the conflict is not about; the other machine is not
+affected. The session start and `kalfa doctor` name the file. The agent joins the
+two texts in the temporary worktree, shows the result to the Operator, and
+`kalfa sync` finishes the merge, with what was written meanwhile, and checks it
+like any other.
+
+A resolver for each conflict that can be foreseen (a record superseded on both
+machines, an id made twice, confirm dates and statuses, the Sections of a Task
+Record) was rejected for now. With one machine in use these should be rare, and
+each resolver is a rule that must be right every time without anyone looking. One
+is added when real use shows that the same repair comes back.
+
+For one Task Record this means that Sections closed on both machines always stop
+the sync, because both were added at the end of the same file. No Section is
+lost: each machine keeps its own record and goes on with it. The repair keeps the
+Sections of both in the order of their closing times and writes one Next for the
+two, which is the part that no rule could have joined, since it has to say which
+of two lines of work goes on. A Task closed on one machine and gone on with on
+the other stops in the same way. Two messages added to one request thread do too.
+
+**The open Task Records move into the home.** The Task Records and Checkpoints of
+a project live in its layer from their start, and the archive is a place in the
+same layer instead of another store. A mirror of `.kalfa/tasks` was rejected,
+because two copies that can both change need a rule for which one is right.
+`.kalfa/` keeps what belongs to one checkout: the event table, the wake markers
+and the session stamp. Active days become one file per machine in the layer, read
+together, so two machines age a closed Task alike and never write the same file.
+A record must then mean the same on every machine, so the part of an
+orchestrator's work that names a folder names the project key instead.
+
+**A Section says where it was made.** A Section has its closing time since
+2026-12-12, but nothing in it shows that its code is on another machine. It also
+gets its machine, the commit it was closed at and how many commits were not
+pushed. A session start on another machine shows them and says when that commit
+is not here, so the two likely faults, a Task that moved without its code and a
+Task that both machines go on with, are seen before the work starts. A lock on
+the Task was rejected: it is as old as the last sync, so it fails offline, where
+it is needed most, and a forgotten one blocks the machine the Operator sits at.
+
+**A session on another machine is not one that has ended.** Task Records and
+threads name sessions by the session host's id: the one that started a worker,
+the one that has an orchestrator's Task, the ones on each side of a thread. kalfa
+asks the local host whether such a session lives, and starts another or passes
+its result on when it does not. With records that travel every session of the
+other machine would count as ended, so the name of a session gets its machine.
+What a session on another machine holds, an open Task as much as a taken thread,
+stays with it until the Operator goes on with it here. Then a worker starts on
+the same Task, the command that started an orchestrator starts one again with the
+record it has, and a thread gets a request session here.
+
+An orchestrator's Task needs this most. It has no branch, and its session finds
+it by the line of work, which is kept on the machine. On another machine it is
+found by its name in the list of open Tasks, with its parts, whose own records
+travel as well.
+
+**The machine in use is a mark, not a lock.** It is the machine where the
+Operator typed last. A prompt that kalfa had the session host type, such as a
+nudge, a worker's result or the continue word of a Reset, does not move it. Only
+on that machine does the session host start request sessions, so one open thread
+does not get a session on each. The mark decides nothing else: every session goes
+on where it is, also when the mark is old or its machine is offline, and the next
+prompt the Operator types on a machine moves it there at once, without the
+remote. The price is that a request sent by work on the machine the Operator left
+waits until the one in use has synced. Two machines that are both offline can
+both hold the mark and take one thread twice, which the conflict in the thread
+shows.
+
+**A sync failure is visible and harmless.** The session start syncs with a short
+limit and goes on without the remote when it fails, with one line that says when
+the last sync succeeded and how many commits wait. The push runs in the
+background, and what was pushed is read from git, never from a note that kalfa
+sent it. A sync runs without hooks, prompts or signing, as the home's commits do,
+and with a key of its own: in the spike a merge commit under the Operator's git
+settings waited on a signing key, and a fetch through an SSH agent fails when the
+agent is not there. On GitHub the key is a deploy key with write access, one per
+machine. It opens one repository only, and a lost machine is cut off by deleting
+its key. It usually has no passphrase, so whoever reads that machine's disk can
+read and write the Shared home until the key is deleted. This ADR stays proposed
+until a push with such a key has been tried. kalfa refuses a remote that it
+cannot show to be private. The branch is `memory`, so the rule against a push to
+a protected branch holds for kalfa's own pushes too.
+
+**Each machine has a ref of its own beside the branch.** It holds the state of
+the machine (when it synced, when the Operator typed there last, and which
+worker, request and orchestrator sessions were in work, with their Tasks) and its
+Code bundles. It is replaced each time, so it makes no history, and no other
+machine writes it, so it cannot conflict and still goes out while a conflict
+holds the branch. A file per machine in the home was rejected for this, because
+every turn would be a commit.
+
+**The Shared home has a format version.** Record headers are strict, so a kalfa
+that meets a field it does not know refuses the file and every write to its
+layer, and adding a field did not raise the schema number in the past. The home
+carries a format number that every change of a file format raises, those of the
+registry, the threads and the machine's ref included. A kalfa that finds a newer
+number does not fast-forward: it keeps its last state, still writes, and says
+that it must be upgraded.
+
+**A record can name its machine.** A fact about one machine's hardware, shell or
+network is true on that machine only, but worth finding from another. Such a
+record, Hub or rule carries a `machine:` field. The session start names the
+current machine, loads the rules and recalls the records of this machine and the
+ones without the field, and search shows the others last, with their machine's
+name. The name is a machine setting, because a hostname can change with the
+network. A third layer per machine was rejected: it would hide these facts from
+the other machines, and the Local home already holds what must not travel.
+
+**The sync runs when a turn ends.** A sync that waits for a command gets
+forgotten, and a timer does not run on a machine that was just closed, which is
+the moment the Operator leaves it. Idle compaction cannot carry the sync either:
+it is the harness's own timer, and kalfa only receives its hooks. kalfa therefore
+gets a Core event at the end of each turn, a Capability that Claude Code's `Stop`
+hook provides, and syncs in the background when the turn changed the home, the
+code or the mark. A harness without that event syncs at Section close. One more
+run after ten idle minutes, a machine setting, catches what the Operator changed
+by hand after the last turn, and a turn the Operator interrupted, for which
+`Stop` does not run. The writes of a turn go out in one push, and turns of
+several sessions that end together share one. `kalfa away` does the same at once
+and shows the result.
+
+**Unfinished code travels as a Code bundle.** A Task whose code stays on the
+machine that was closed cannot go on elsewhere. A push of unfinished work to the
+project's own remote is not kalfa's to make: it starts CI, and it is public in
+an open repository. kalfa instead packs the unfinished code of a Shared
+project's checkout with `git bundle`: the branch's commits that `origin` does
+not have, and a commit built from a copy of the index with every changed tracked
+file, so the checkout and its index stay as they are. A worker's Task has a
+worktree of its own, so there is one bundle per checkout with unfinished code,
+and the end of a turn renews that of its own checkout only. In a spike on
+2026-12-01 a bundle took 40 ms and 831 bytes, and a second clone without the
+branch got both the commit and the edits from it. Untracked and ignored files
+are left out, so a local `.env` stays where it is, and the bundle names them. A
+secret scan runs before each bundle and stops it, with a line, on any finding.
+The remote can keep a replaced object for a while. The Operator gave a standing
+yes for this push, because it reaches only the private remote.
+
+On the other machine the session start names the bundle and `kalfa pickup`
+applies it; nothing applies it by itself. `kalfa pickup` makes the Task's
+worktree as a worker's start does, so it changes no checkout that another session
+works in. It fetches `origin` when the bundle's base commits are missing, and
+refuses a branch that went on there since and a worktree with changes of its own.
+A work-in-progress branch on the project's remote was rejected for the reasons
+above, and a copy of the whole checkout because it carries untracked files and
+secrets.
+
+**Arriving is visible.** The session start says when each other machine synced
+last and whether a worker was still in work there, with its Task. It lists the
+open Tasks as today, with the branches this machine does not have yet, the Code
+bundles of the other machines, and the threads that a session there holds. The
+time alone is not enough: an old one can mean a machine that was closed with
+nothing left to send, and a worker in work there means that more may come.
+
+**What belongs to a running session stays on its machine.** The transcripts of a
+harness, the live sessions, the lines of work and the results that wait do not
+travel, so a Task goes on elsewhere only from what its Sections, Checkpoints and
+Code bundles hold. A result that waits is a file in the cache, and that file is
+what makes it come once; in the Shared home each machine would give it again. The
+closed Task Record travels in its place: the session start names the Tasks of
+workers and orchestrators that closed on another machine since the last session
+of the repository here. A Task that was taken over closes on this machine, where
+its starter does not live, so its result goes to the Agent's main session here,
+as it does today when a starter has ended.
+
+**The sync is a Module that a machine turns on.** The Core must place every read
+and write in one of two homes, so the homes, the sync list, the lock, the format
+number and the names of machines in the records are its part, with or without a
+sync. The network part is the Module: the remote, the key, the merge, the
+machine's ref and the Code bundles. A machine that does not sync then runs no
+network code in its hooks, and the part can be tested and replaced as a whole,
+the reason ADR 0002 gave for the memory Module. The price is one new place in the
+Core: Modules run after the Core's own handlers, but the sync must come before
+the Core reads the rules. `kalfa sync init` turns the Module on and writes the
+sync list in one step. A sync in the Core, switched on by the sync list alone,
+would need neither the place nor a second switch. It was rejected (the Operator's
+choice, 2026-12-13) because every machine would carry the code and a fault in it
+would reach sessions that never sync.
+
+**booster's notes travel through the Shared home.** booster keeps the Operator's
+notes in one file of its state folder. It will write each note as a file of its
+own in the layer of its Project, at the place a kalfa command names, and kalfa
+carries it without reading it. So there is one remote, one key and one boundary:
+the notes of a Local project stay local by the same rule, and a note changed on
+both machines stops the sync like any other file. The price is that booster
+depends on kalfa for its notes. A sync of booster's own was rejected because the
+remote, the key, the conflicts and the boundary between projects would all be
+built a second time, and leaving the notes where they were written because an
+idea noted on one machine would be missing on the other.
+
+booster's Project list does not travel, since the path of a checkout differs per
+machine and the Agent registry, which travels, already names every repository.
+booster shows the Agents whose repository is not in its list and offers to clone
+or add it. Until then a request to such an Agent waits, as it does today for a
+repository the list does not have. booster's saved sessions, recent files and
+waiting results belong to the machine and stay.
+
+**booster gets its window on macOS, and the sync does not wait for it.** When
+this was decided, kalfa was tested on Linux only and booster ran only there.
+Without booster a machine has no main sessions, workers, orchestrators or
+nudges, so the way of working with Agents would end at a machine with macOS. The
+Operator wants booster there together with the sync, and kalfa has to run on
+macOS before it, because the sessions booster starts load kalfa's hooks and its
+views read kalfa's records. The price is a second platform to build and check
+for each change of both. The core alone with its page in the browser was
+rejected: the core needs the port all the same, the browser keeps some of the
+keys booster uses, and the page would have to be served safely outside its own
+window. No booster on macOS was rejected for the reason above.
+
+Tasks, memory and Code bundles need no booster, so the sync can go live before
+the window is ready. kalfa then says nothing of workers there and the session
+does the work itself. While such a machine is the one in use no request session
+starts anywhere, and a request sent on it waits until the Operator types on one
+with booster.
+
+## What this changes in ADR 0002, ADR 0003 and ADR 0005
+
+The Memory home becomes two homes, and the layers of a session depend on whether
+its project is on the sync list. The Task Records and Checkpoints leave `.kalfa/`
+for their layer in a home, and the archive is in the same layer. The Memory
+record, the Rule pack file, the Task Record, the request thread and the home get
+a format change (the machine, the format number). At session start the sync comes
+before the rules and the Root Hubs, the one place where a Module runs ahead of
+the Core, and a new Core event at the end of each turn syncs again. The personal
+Instruction files are rewritten at session start, after the harness has read
+them, and a layer counts as current once they are; a rule that a sync brought
+would first hold in the next session, so the report of that session carries it.
+
+Of ADR 0005, the registry and the threads are in the home of their projects, the
+name of a session holds its machine, request sessions start only on the machine
+in use, and the Task Record of an orchestrator no longer stays on one machine.
+The way nudges and results reach a session does not change on either machine.
+
+Everything else stays: the file per record, the layers keyed by `origin`, the
+Cleanup, the Root Hubs, recall and search, the Agents and what each one owns.
