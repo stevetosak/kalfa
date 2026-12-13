@@ -46,9 +46,13 @@ export const contextSizes = (env: NodeJS.ProcessEnv, root: string | undefined): 
 /** A share of the cap past which doctor warns, before the harness cuts the context. */
 export const NEAR_CAP = 0.9;
 
-/** The line doctor shows for one harness. */
-export function contextSizeLine(harness: string, size: ContextSize): string {
-	const when = size.at.slice(0, 16).replace('T', ' ');
+/** `2026-12-13 21:05 CET`: the time on the machine's clock, with its zone. */
+const localTime = (at: string, timeZone?: string): string =>
+	new Date(at).toLocaleString('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: 'short', timeZone });
+
+/** The line doctor shows for one harness, in the machine's time zone unless `timeZone` names one. */
+export function contextSizeLine(harness: string, size: ContextSize, timeZone?: string): string {
+	const when = localTime(size.at, timeZone);
 	if (size.cap === undefined) return `${harness}: ${size.chars} characters at the last session start (${when}); the harness has no cap`;
 	const over = size.chars > size.cap;
 	const near = !over && size.chars > size.cap * NEAR_CAP;

@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { localDay } from '../../core/active-days.ts';
 import { KalfaError } from '../../core/errors.ts';
+import { oneLine } from '../../core/one-line.ts';
 import { parsePlan } from '../../core/plans.ts';
 import { currentBranch } from '../../core/git.ts';
 import type { HostSession } from '../../core/host-session.ts';
 import type { ModuleDefinition } from '../../core/modules.ts';
 import { isOrchestrator, markWork, ownTaskId } from '../../core/own-task.ts';
 import type { Project } from '../../core/project.ts';
-import { checkDoneWhen, closeParts, listRecords, readRecord, sectionParts, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../core/task-record.ts';
+import { checkDoneWhen, closeParts, LISTED_MAX, listRecords, readRecord, sectionParts, type TaskRecord, taskIdOf, type WorkPart, writeRecord } from '../../core/task-record.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
@@ -134,7 +135,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 				return 0;
 			}
 			if (!records.length) io.out('no Task Records');
-			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${r.header.goal}`);
+			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${oneLine(r.header.goal, LISTED_MAX)}`);
 			return 0;
 		},
 	};

@@ -23,7 +23,7 @@ import { renderItem } from '../plans/deferred.ts';
 import { memoryCommand } from './command.ts';
 import { lint } from './lint.ts';
 import { memoryModule, SEARCHABLE_PROMPT, sourceScope } from './handlers.ts';
-import { openIndex, type SearchOptions } from './search.ts';
+import { hitLine, openIndex, type SearchOptions } from './search.ts';
 import { memorySettings } from './settings.ts';
 import { SHADOW_HITS, type ShadowEntry, shadowDir } from './shadow.ts';
 import { markdownPieces } from './sources.ts';
@@ -444,4 +444,12 @@ test('every subcommand is refused where the memory Module is off, and the projec
 	assert.equal(existsSync(memoryHome(env)), false, 'nothing was written');
 	const on = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: [memory]\n' });
 	assert.equal((await memory(on, env, ['list'])).code, 0, 'the project file turns it on');
+});
+
+test("recall shows the start of a Task's long goal with its Section, so five hits fit under a harness's cap", () => {
+	const hit = { kind: 'task' as const, ref: '/r/feat-x.md:12', snippet: '', score: 1 };
+	const line = hitLine({ ...hit, title: `Task feat-x (Build it. ${'A goal is a page long. '.repeat(220)}): The gateway is chosen` });
+	assert.ok(line.length < 450, `${line.length} characters`);
+	assert.match(line, /^- \[task\] Task feat-x \(Build it\. A goal .* … .*\): The gateway is chosen — \/r\/feat-x\.md:12$/);
+	assert.equal(hitLine({ ...hit, title: 'Task feat-x (Build it): Close' }), '- [task] Task feat-x (Build it): Close — /r/feat-x.md:12');
 });

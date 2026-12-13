@@ -164,7 +164,7 @@ export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nu
 
 /** The prompt that tells a starting session the Operator does not talk to, an orchestrator, of its worker's result. */
 export const resultPrompt = (record: TaskRecord, root: string): string =>
-	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${record.header.goal}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then go on with the parts that waited for it, or give what is left to another worker.`;
+	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${oneLine(record.header.goal, GOAL_MAX)}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then go on with the parts that waited for it, or give what is left to another worker.`;
 
 /** The most characters of a goal and of a finish line's answer in a result; the Task Record holds the rest. */
 const GOAL_MAX = 200;

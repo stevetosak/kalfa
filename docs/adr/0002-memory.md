@@ -197,7 +197,8 @@ layer's index lines fill what the Recap, the Plans and the Tasks leave, the
 rest going to the Stored tier. The open Tasks other than the branch's are
 named in one line each, only the three most recently written, with a count of
 the rest. A report past nine tenths of the cap prints a line to the Operator
-at that session start, and `kalfa doctor` shows its size against the cap.
+at that session start, and `kalfa doctor` shows its size against the cap. The
+amendment of 2026-12-13 on parts that give way says what happens past the cap.
 
 ## Amendment 2026-12-13: one writer at a time
 
@@ -238,3 +239,37 @@ it stops with the reason before it has written anything, and the command can run
 again. A git command run by hand in the home is waited for in the same way, for
 2 s. An index lock older than a minute was left by a git that was killed, and
 the next write removes it.
+
+## Amendment 2026-12-13: parts of the context give way at the cap
+
+The budget of the session report (2026-11-12) held only for what the Core
+measured. Goals grew to some thousand characters once sessions wrote them for
+workers and orchestrators, each Module added lines of its own, and nothing
+looked at the sum: a session start had up to 23,100 characters, a Handoff after
+a Reset 23,900, and the recall of a first prompt 15,800. What a harness cuts
+then is the end, whatever stands there, and the agent is not told.
+
+**A handler names what can give way.** Beside its context it gives the parts of
+it that can get shorter: what each is, the command that shows it whole, and how
+it looks in less room. The Dispatcher adds up the contexts of all Modules and,
+past the cap, shortens those parts in one order (`core/context-fit.ts`), each
+only as far as needed. The last line of the context names what was cut with its
+command, and the Operator reads the same line. Every event of a hook goes
+through this, not the session start alone. The output of a command that raises
+an event, such as the Cleanup's steps, is no hook context and has no cap.
+
+**What one command shows again gives way first.** The order is the open Plans,
+the Tasks of other sessions, the recall, the Root Hubs and index lines, the
+Recap, the request threads, the Handoff, and last the rules, which bind also an
+agent that does not look them up. The Agent, the role's way of working and the
+session's own Task in short never give way. A single order for every role was
+chosen over one per role, since a reader can then tell from one list what a
+session has lost.
+
+**A Handoff is cut inside, never at its end.** Its Next stands last and matters
+most, so each text keeps its start, the parts of an orchestrator's work keep
+their state, and the first line tells the agent to read the whole with
+`kalfa task show --handoff` before it goes on.
+
+Giving each Module a fixed share of the cap was set aside: most sessions have
+room, and a share would cut texts that fit.

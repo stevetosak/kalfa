@@ -1,3 +1,4 @@
+import type { ContextPart } from './context-fit.ts';
 import type { Section } from './task-record.ts';
 
 // The harness-neutral moments of a session. An Adapter turns a harness hook
@@ -52,6 +53,8 @@ export type CoreEvent = EventBase &
 export interface HandlerResult {
 	/** Text the agent reads; on `compact.before`, what the summary must keep. */
 	context?: string;
+	/** The parts of `context` that can give way when the context of all handlers passes the harness's cap (context-fit.ts). */
+	gives?: readonly ContextPart[];
 	/** Stops the action, with the reason the agent reads. Honoured on `prompt.submit` and `command.before`. */
 	block?: string;
 	/** With `block` on `prompt.submit`: the prompt is answered by the hook and is not kept in the session. */
@@ -84,6 +87,8 @@ export interface Background {
 /** The merged result of all handlers for one event. */
 export interface DispatchResult {
 	context: string[];
+	/** What the context lost to stay under the harness's cap, in one line, which the agent reads too. */
+	cut?: string;
 	block: string[];
 	/** Every block asked to be quiet. */
 	quiet: boolean;

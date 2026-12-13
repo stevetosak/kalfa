@@ -312,6 +312,8 @@ test('a starting session the Operator does not talk to gets the result as a prom
 	const result = await taskCloseHandler(() => setup.host)({ harness: 'fake', name: 'task.close', task: 'feat-own', record: record.path, cwd: setup.worktree } as CoreEvent, handlerContext(setup.worktree, own));
 	assert.match(result?.context ?? '', /^told session f1, which started this work, of the result$/m);
 	assert.deepEqual(setup.calls[0], ['prompt', 'f1', resultPrompt(closed, setup.worktree)]);
+	const longGoal = { ...closed, header: { ...closed.header, goal: 'a page long '.repeat(400) } };
+	assert.ok(resultPrompt(longGoal, '/r').length < 600, 'the prompt names the goal, the record holds it');
 	assert.ok(promptsOf(setup.calls).every(isAgentPrompt));
 	assert.deepEqual(waitingResults(setup.base), []);
 	assert.deepEqual(setup.told, [], 'what is typed needs no notice');

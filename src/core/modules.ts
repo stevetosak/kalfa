@@ -17,7 +17,7 @@ export interface HandlerContext {
 	capabilities: ReadonlySet<Capability>;
 	/** The token use of the session, from an Adapter with the `usage` Capability. */
 	usage?: UsageSource;
-	/** The Adapter's cap on one hook's context (`Adapter.contextCap`). */
+	/** The Adapter's cap on one hook's context (`Adapter.contextCap`); none for an event a command raises, whose output is no hook's. */
 	contextCap?: number;
 	/** Where the Adapter writes the layers' rules (`UserFiles.rules`, `ProjectFiles.rules`). */
 	rules?: RuleLayouts;

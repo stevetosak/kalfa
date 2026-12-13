@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { KalfaError } from './errors.ts';
 import { hostSessionSchema } from './host-session.ts';
 import { recordId } from './memory/record.ts';
+import { cutText } from './cut-text.ts';
 import { oneLine } from './one-line.ts';
 import { stateDir, statePath } from './private-dir.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
@@ -314,40 +315,51 @@ export function briefView(record: TaskRecord): string {
 	].join('\n');
 }
 
-/** The short view a fresh session reads to go on with the Task. `parts` are the lines on an orchestrator's parts: `handoffOf` (src/modules/parts.ts) reads them and is what a command or a handler calls. */
-export function handoffView(record: TaskRecord, parts: readonly string[] = []): string {
+const cutPart = (text: string, max: number): string => (text.length > max ? `${cutText(text, max - 2)} …` : text);
+
+/**
+ * The short view a fresh session reads to go on with the Task. `parts` are the lines on an orchestrator's parts: `handoffOf` (src/modules/parts.ts) reads them and is what a command or a handler calls.
+ * With `max`, each text of the record has at most that many characters.
+ */
+export function handoffView(record: TaskRecord, parts: readonly string[] = [], max = Number.POSITIVE_INFINITY): string {
 	const { header, sections } = record;
+	const cut = (text: string) => cutPart(text, max);
 	const last = sections.at(-1);
-	const lines = [`Task ${record.id}: ${header.goal} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
-	if (header['done-when']) lines.push(`Done when: ${header['done-when']}`);
+	const lines = [`Task ${record.id}: ${cut(header.goal)} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
+	if (header['done-when']) lines.push(`Done when: ${cut(header['done-when'])}`);
 	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa request show ${header.thread}); the Task's close reports there`);
 	if (header.starter) lines.push(`Started by ${header.starter.host} session ${header.starter.id}; the Task's close reports there`);
 	lines.push(`Record: ${record.path}`, ...parts);
-	if (sections.length) lines.push(`Sections closed: ${sections.map((s) => s.title).join('; ')}`);
-	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, last.parts.get('Found')!);
+	if (sections.length) lines.push(`Sections closed: ${cut(sections.map((s) => s.title).join('; '))}`);
+	if (last?.parts.get('Found')) lines.push('', `Found in "${last.title}":`, cut(last.parts.get('Found')!));
 	const remember = sections.flatMap((s) => (s.parts.get(REMEMBER_PART) ? [s.parts.get(REMEMBER_PART)!] : []));
-	if (remember.length) lines.push('', `${REMEMBER_PART}:`, ...remember);
-	lines.push('', `Next: ${nextPart(record) ?? 'not recorded'}`);
+	if (remember.length) lines.push('', `${REMEMBER_PART}:`, cut(remember.join('\n')));
+	lines.push('', `Next: ${cut(nextPart(record) ?? 'not recorded')}`);
 	return lines.join('\n');
 }
 
 /** The longest compact focus; the harness's own limit is larger, and its summary needs room for the rest. */
 export const COMPACT_FOCUS_MAX = 6000;
+/** The most characters of the Next part and of the Section titles in it. */
+const FOCUS_NEXT_MAX = 2000;
+const FOCUS_TITLES_MAX = 1000;
 
 /**
  * What a context summary must keep so the session goes on with the Task: the
  * goal, the finish line, the Decisions of the Sections (the newest first when
- * they do not all fit) and the next step.
+ * they do not all fit) and the next step. A long text is cut: the session gets
+ * the Handoff again after the compaction.
  */
 export function compactFocus(record: TaskRecord): string {
-	const { header, sections } = record;
+	const { sections } = record;
+	const { goal, doneWhen } = taskInShort(record);
 	const head = [
 		`This session works on kalfa Task ${record.id} (record: ${record.path}). Keep these in the summary, word for word where you can:`,
-		`- Goal: ${header.goal}`,
-		...(header['done-when'] ? [`- Done when: ${header['done-when']}`] : []),
-		...(sections.length ? [`- Sections closed: ${sections.map((s) => s.title).join('; ')}`] : []),
+		`- Goal: ${goal}`,
+		...(doneWhen ? [`- Done when: ${doneWhen}`] : []),
+		...(sections.length ? [`- Sections closed: ${cutPart(sections.map((s) => s.title).join('; '), FOCUS_TITLES_MAX)}`] : []),
 	];
-	const next = `- Next: ${nextPart(record) ?? 'not recorded; keep the step the session was on'}`;
+	const next = `- Next: ${cutPart(nextPart(record) ?? 'not recorded; keep the step the session was on', FOCUS_NEXT_MAX)}`;
 	const tail = [next, 'Keep also what the Next step needs that the record does not hold: the files changed since the last Section, the commands run and their results, and open questions to the Operator.'];
 
 	const decisions = recentDecisions(sections, COMPACT_FOCUS_MAX - [...head, ...tail].join('\n').length - 30);

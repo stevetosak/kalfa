@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cutText } from '../../src/core/cut-text.ts';
 import { personalLayer, projectLayerOfKey } from '../../src/core/memory/home.ts';
 import type { MemoryRecord, RecordStatus, RecordType } from '../../src/core/memory/record.ts';
-import { cutText, rootHubFindings, rootHubText } from './root-hubs.ts';
+import { rootHubFindings, rootHubText } from './root-hubs.ts';
 
 const personal = personalLayer('/home');
 const project = projectLayerOfKey('/home', 'github.com/someone/project');
