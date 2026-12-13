@@ -140,7 +140,7 @@ The Project layer of an Agent's Store. A session in the Store has it as its Proj
 _Avoid_: Agent layer as a third kind of Memory layer (it is a Project layer)
 
 **Agent registry**:
-The private file in the Memory home that names each Agent, its Store and its live systems; each repository is the Store of exactly one Agent.
+The private file in the Memory home that names each Agent, its Store and its live systems; each repository is the Store of exactly one Agent. With two homes each has its own, for the Agents of its projects.
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
@@ -160,7 +160,7 @@ A session an Agent's other session starts to do one Task, in its own worktree of
 _Avoid_: subagent, child session
 
 **Request**:
-A thread from one Agent to another in the Memory home, with a status (open, taken, question, answered, done, dropped) and its messages in order, among them the receiver's notes of each step of its work; the thread is the record, and the session host's prompt that names it is only a nudge.
+A thread from one Agent to another, in the Memory home that holds both (none goes between a Shared and a Local project), with a status (open, taken, question, answered, done, dropped) and its messages in order, among them the receiver's notes of each step of its work; the thread is the record, and the session host's prompt that names it is only a nudge.
 _Avoid_: brief (what a request's first message holds), message, ticket
 
 **Nudge**:
@@ -210,23 +210,23 @@ The private layer of one repository: its decisions, environment facts and rules.
 _Avoid_: local memory, repo notes
 
 **Memory home**:
-The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository. It carries one format number for all its files, so an older kalfa can tell that it must be upgraded. ADR 0004 gives a machine that syncs two of them, a Shared home and a Local home (not built yet).
+The one private place, with its own history, that holds the Personal layer and every Project layer. It is never inside a project repository. It carries one format number for all its files, so an older kalfa can tell that it must be upgraded. A machine with a sync list has two of them, a Shared home and a Local home (ADR 0004).
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004, not built yet): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. It syncs through a private remote.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it. That it syncs through a private remote, and holds the open Task Records, is not built yet.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:
-The Memory home whose content never leaves its machine (ADR 0004, not built yet): every layer that is not in the Shared home, with a Personal layer and an Agent registry of its own.
+The Memory home whose content never leaves its machine (ADR 0004): every layer that is not in the Shared home, with a Personal layer, an Agent registry and the Requests between its Agents. A session in a Shared project reads nothing of it.
 _Avoid_: private home, offline memory
 
 **Shared project**:
-A project that the Operator's sync list matches (ADR 0004, not built yet); its Project layer is in the Shared home.
+A project that the Operator's sync list matches (ADR 0004); its Project layer is in the Shared home, where `kalfa sync add` moves it.
 _Avoid_: synced project, listed project, remote project
 
 **Local project**:
-A project that the sync list does not match (ADR 0004, not built yet); its Project layer is in the Local home of each machine that works on it. A session outside any repository counts as one.
+A project that the sync list does not match (ADR 0004); its Project layer is in the Local home of each machine that works on it. Its sessions read both Personal layers and write to that of the Local home. A session outside any repository counts as one.
 _Avoid_: private project, unlisted project, excluded project
 
 **Machine in use**:
