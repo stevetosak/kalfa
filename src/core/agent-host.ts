@@ -1,8 +1,9 @@
 // The session host as the host of Agents (ADR 0005): it lists its live
 // sessions with the Agent and role each was started with, starts a session for
 // an Agent with its first prompt, types a prompt into a live session, and
-// closes a session once its turn has ended. The nudge of a request thread and
-// the close of its request sessions go through it. booster is the only such host:
+// closes a session once its turn has ended. It also tells the Operator that a
+// result waits for a session (waiting-results.ts). The nudge of a request thread
+// and the close of its request sessions go through it. booster is the only such host:
 // Herdr knows no Agents, so a session in Herdr gets its threads at its session
 // start instead.
 import { type Role, ROLES } from './agents.ts';
@@ -36,6 +37,12 @@ export interface AgentHost {
 	prompt(id: string, text: string): void;
 	/** Ends the session `id` once its agent's turn has ended, after the prompts that wait in it; so a session may close itself. */
 	closeWhenIdle(id: string): void;
+	/**
+	 * Tells the Operator that a result waits: for the session `session`, or for the
+	 * main session of `agent` when that one does not live or none is given. `line`
+	 * says what ended. Throws why, in a few words, when the host tells no one.
+	 */
+	resultWaits(agent: string, session: string | undefined, line: string): void;
 }
 
 /** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, a worker's first prompt, or its result where the Operator does not talk to the session. Another session's work waits on it. */
@@ -43,7 +50,14 @@ export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|w
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
-/** booster through its command line: `list -json`, `project list -json`, `new`, `prompt` and `close -idle`. */
+/** Why `booster result` failed, in a few words: booster's status 2 is a command it does not know, with its whole usage text on stderr. */
+function resultFailure(error: unknown): string {
+	const { status, stderr, message } = error as { status?: number; stderr?: string; message: string };
+	if (status === 2) return 'this booster does not know the command result';
+	return (stderr?.trim() || message).split('\n', 1)[0]!;
+}
+
+/** booster through its command line: `list -json`, `project list -json`, `new`, `prompt`, `close -idle` and `result`. */
 export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 	return {
 		name: 'booster',
@@ -65,6 +79,13 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 		start: (dir, agent, role, prompt) => exec(['new', '-kind', 'claude', '-dir', dir, '-agent', agent, '-role', role, '-prompt', prompt]).trim(),
 		prompt: (id, text) => void exec(['prompt', id, text]),
 		closeWhenIdle: (id) => void exec(['close', '-idle', id]),
+		resultWaits(agent, session, line) {
+			try {
+				exec(['result', '-agent', agent, ...(session ? ['-session', session] : []), line]);
+			} catch (error) {
+				throw new KalfaError(resultFailure(error));
+			}
+		},
 	};
 }
 

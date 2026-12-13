@@ -34,9 +34,10 @@ export function machine(modules = '[requests]') {
 	return { base, app: repoWithOrigin('app'), infra: repoWithOrigin('infra'), tools: repoWithOrigin('tools') };
 }
 
-/** booster as the tests see it: the live sessions, the Project list, and every start and prompt. */
+/** booster as the tests see it: the live sessions, the Project list, every start and prompt, and each result it was told of (Agent, session, line). */
 export function fakeHost(sessions: HostAgentSession[] = [], folders: Record<string, string> = {}) {
 	const calls: string[][] = [];
+	const told: (string | undefined)[][] = [];
 	let count = sessions.length;
 	const host: AgentHost = {
 		name: 'booster',
@@ -50,8 +51,9 @@ export function fakeHost(sessions: HostAgentSession[] = [], folders: Record<stri
 		},
 		prompt: (id, text) => void calls.push(['prompt', id, text]),
 		closeWhenIdle: (id) => void calls.push(['close', id]),
+		resultWaits: (agent, session, line) => void told.push([agent, session, line]),
 	};
-	return { host, calls, sessions };
+	return { host, calls, sessions, told };
 }
 
 /** Every prompt the host was given, at a start or typed into a live session; each must pass the idle guard as another session's. */
@@ -96,7 +98,7 @@ export const ownArgs = (branch = 'feat/own', repo = 'github.com/o/infra') => ['-
 export function ownMachine() {
 	const { base, infra, app } = machine();
 	const repo = cloned();
-	const { host, calls, sessions } = fakeHost(
+	const { host, calls, sessions, told } = fakeHost(
 		[
 			{ id: 'i1', dir: infra, agent: 'infra', role: 'main' },
 			{ id: 'i2', dir: infra },
@@ -105,7 +107,7 @@ export function ownMachine() {
 		{ 'github.com/o/infra': repo.main },
 	);
 	const main = { ...inSession(base, 'i1'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' };
-	return { base, infra, app, repo, host, calls, sessions, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
+	return { base, infra, app, repo, host, calls, sessions, told, main, worktree: join(repo.dir, 'proj.worktrees', 'feat-own') };
 }
 
 /** Starts the worker from `env`, closes its Task with `doneWhen`, and returns what its close does. */

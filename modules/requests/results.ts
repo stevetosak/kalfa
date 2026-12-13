@@ -7,6 +7,8 @@
 // next one that starts. Who that is, is decided when a prompt comes, so a
 // session that ends after the result was left loses none. booster keeps a
 // session's id when its core starts again, and a /clear does not change it.
+// The host is told of each result once it is left, so the Operator learns that
+// it waits with no window open; booster works out who gets it by the same rule.
 //
 // Only a prompt brings a result, never the session start: what a session start
 // gives is gone when a /clear or a core restart comes before the first turn,
@@ -36,6 +38,8 @@ export function oneLine(text: string, max: number): string {
 export const liveSession = (sessions: readonly HostAgentSession[], host: AgentHost, ref: HostSession | undefined): HostAgentSession | undefined =>
 	ref?.host === host.name ? sessions.find((s) => s.id === ref.id && !s.shell) : undefined;
 
+const NO_HOST = 'no session host with Agents (booster) on this machine';
+
 /** Who gets a result now: a live session, none, or why the host cannot say. */
 export interface Receiver {
 	session?: HostAgentSession;
@@ -44,7 +48,7 @@ export interface Receiver {
 
 /** The one a result for `asked` goes to: that session, else the main session of `agent`; none when neither lives. */
 export function receiverOf(asked: HostSession | undefined, agent: string, host: AgentHost | undefined): Receiver {
-	if (!host) return { failed: 'no session host with Agents (booster) on this machine' };
+	if (!host) return { failed: NO_HOST };
 	try {
 		const sessions = host.sessions();
 		return { session: liveSession(sessions, host, asked) ?? sessions.find((s) => !s.shell && s.agent === agent && s.role === 'main') };
@@ -66,13 +70,35 @@ function waitsFor(asked: HostSession | undefined, agent: string, { session, fail
 export interface Left {
 	asked: HostSession | undefined;
 	agent: string;
+	/** What the session reads. */
 	text: string;
+	/** What the Operator reads in the host's notice: one short line, what ended and how before the rest, since a notice shows only its start. */
+	line: string;
 }
 
-/** Leaves a result; returns for whom it waits. A host that could not be asked is no failure, since who gets it is decided when a prompt comes. */
-export function leaveFor({ asked, agent, text }: Left, receiver: Receiver, env: NodeJS.ProcessEnv): string {
+/** Tells the host of a result that was left, under the Agent and the session it is kept for; returns why the Operator gets no notice. */
+function noticeFailure({ asked, agent, line }: Left, host: AgentHost | undefined): string | undefined {
+	if (!host) return NO_HOST;
+	try {
+		host.resultWaits(agent, asked?.host === host.name ? asked.id : undefined, line);
+		return undefined;
+	} catch (error) {
+		return (error as Error).message;
+	}
+}
+
+/**
+ * Leaves a result, then tells the host of it; returns for whom it waits. A host
+ * that could not be asked or told is no failure: the result is kept by then, and
+ * who gets it is decided when a prompt comes.
+ */
+export function leaveFor(left: Left, receiver: Receiver, host: AgentHost | undefined, env: NodeJS.ProcessEnv): string {
+	const { asked, agent, text } = left;
 	leaveResult(env, { agent, session: asked, text });
-	return waitsFor(asked, agent, receiver);
+	const failure = noticeFailure(left, host);
+	const whom = waitsFor(asked, agent, receiver);
+	if (!failure) return whom;
+	return `${whom}; the Operator gets no notice of it${failure === receiver.failed ? '' : ` (${failure})`}`;
 }
 
 /** Whether `session` gets typed prompts: the Operator does not talk to it, and an agent listens there. */
