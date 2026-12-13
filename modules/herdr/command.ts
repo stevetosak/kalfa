@@ -179,7 +179,7 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 				return 0;
 			}
 			const settings = spaceSettings(loadSettings(io.env), loadProject(io.cwd));
-			const context: SpaceContext = { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun };
+			const context: SpaceContext = { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun, env: io.env };
 			if (sub === 'new') return spaceForm(rest, io, context, deps.prompter);
 
 			const { values, positionals } = parseCommandArgs(

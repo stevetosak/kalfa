@@ -256,6 +256,19 @@ a thread as well: the result is in the Task Record, and finished workers would
 fill the Operator's view of the Agent. One whose Done when does not hold, or
 whose result could not be reported, stays open. A worker starts no workers.
 
+The worktree is built before the session starts (added 2026-12-13;
+`src/cli/task-worktree.ts`, also for `kalfa space open --task`), since the
+harness reads rule files and skills only at its start. Until then the rules of
+the repository came in the session start text, and where the Rule pack is large
+the open Plans and the Root Hubs gave way to it under the harness's cap. A
+worktree that exists is built again, so its rules are the current ones. The
+build writes only what git ignores there, so the worker finds no change it did
+not make. Where git does not ignore the files or the branch tracks one, and after
+any other fault, the worker starts with the rules in its text as before, and the
+command says why. Claude Code reads the skills of the main checkout in a worktree
+that has none, and only the worktree's own in one that has some: a skill put into
+the main checkout by hand does not reach a worker there.
+
 **Work with several parts gets an orchestrator session** (added 2026-12-12, the
 Operator's choice). Such work spans several repositories, or takes several
 workers of one repository that depend on each other, so someone has to act on

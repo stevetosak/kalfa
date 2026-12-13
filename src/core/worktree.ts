@@ -2,7 +2,8 @@
 // made from origin's default branch (or a base) when the branch is new. The
 // herdr Module's `kalfa space open --task` and the requests Module's worker
 // sessions (ADR 0005) give a Task its own checkout this way, so it never
-// changes the checkout another session works in.
+// changes the checkout another session works in. They get it through
+// src/cli/task-worktree.ts, which also builds it.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';

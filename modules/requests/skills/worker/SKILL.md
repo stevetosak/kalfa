@@ -38,8 +38,9 @@ kalfa worker --branch <type>/<name> "<goal>" \
 
 The worker works in this Agent's repository. The command makes a worktree next
 to its main checkout on the new branch (from origin's default branch; `--base
-<ref>` for another start), starts the Task there with this session as its
-starter, and starts the worker through booster with the Task as its first
+<ref>` for another start), runs `kalfa build` there, so the worker has the
+repository's rules and skills as files, starts the Task there with this session
+as its starter, and starts the worker through booster with the Task as its first
 prompt. Tell the Operator in one line per worker which one runs and where, then
 end the turn: never wait for a worker in it, since the Operator cannot talk to
 this session while it waits. A plan page, an issue or a Memory record that the
