@@ -48,6 +48,9 @@ export function clearMerge(home: string): void {
 	git.run(['worktree', 'prune']);
 }
 
+/** An edit must never land in another file than the one it was made in. `ort`, git's own choice, ignores that wish in every git before 2.50; `recursive` follows it, and is a name for the repaired `ort` since. */
+const STRATEGY = ['--strategy', 'recursive', '--strategy-option', 'no-renames'];
+
 /** Merges the commit `theirs` into `ours`; the live files of `home` stay as they are. */
 export function mergeCommits(home: string, ours: string, theirs: string, message: string, now: Date): Merged {
 	const git = homeGit(home);
@@ -58,7 +61,7 @@ export function mergeCommits(home: string, ours: string, theirs: string, message
 	mkdirSync(dirname(dir), { recursive: true });
 	git.run(['worktree', 'add', '--quiet', '--detach', dir, ours]);
 	const there = homeGit(dir);
-	const { ok, said } = there.attempt(['merge', '--quiet', '--no-ff', '--no-commit', '-m', message, theirs]);
+	const { ok, said } = there.attempt(['merge', '--quiet', ...STRATEGY, '--no-ff', '--no-commit', '-m', message, theirs]);
 	const unmerged = unmergedIn(there);
 	if (!ok && !unmerged.length) {
 		clearMerge(home);

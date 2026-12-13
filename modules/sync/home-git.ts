@@ -12,9 +12,6 @@ const CONFIG = {
 	'core.attributesFile': '/dev/null',
 	'core.excludesFile': '/dev/null',
 	'core.autocrlf': 'false',
-	// An edit must never land in another file than the one it was made in.
-	'merge.renames': 'false',
-	'merge.directoryRenames': 'false',
 	// What comes from the remote is checked as it comes in.
 	'transfer.fsckObjects': 'true',
 };
