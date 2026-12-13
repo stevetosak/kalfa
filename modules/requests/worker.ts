@@ -8,24 +8,26 @@
 // prompt. The Task's close reports to that source: in the thread, with a nudge
 // to the session on it, or to the starting session, where the result waits for
 // the Operator's next prompt (results.ts); a starting session the Operator does
-// not talk to gets it as a prompt. A result that waits is reported. A worker whose
-// Done when holds has nothing left to do, so its session closes once its turn
-// has ended; one whose Done when does not hold stays open to be looked at. A
-// worker starts no workers.
+// not talk to, an orchestrator, gets it as a prompt. A result that waits is
+// reported. A worker whose Done when holds has nothing left to do, so its session
+// closes once its turn has ended; one whose Done when does not hold stays open to
+// be looked at. A worker starts no workers. An orchestrator's Task reports and
+// ends its session the same way (orchestrator.ts starts one).
 import { startTask } from '../../src/cli/commands/task.ts';
-import type { Agent } from '../../src/core/agents.ts';
+import type { Agent, Role } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { HostSession } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
+import { oneLine } from '../../src/core/one-line.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import type { Settings } from '../../src/core/settings.ts';
-import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { DONE_WHEN_PART, readRecord, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
 import { type GitRun, prepareWorktree, type Worktree } from '../../src/core/worktree.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
-import { leaveFor, oneLine, receiverOf, takesPrompts } from './results.ts';
+import { leaveFor, receiverOf, takesPrompts } from './results.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 const MODULE = 'requests';
@@ -44,8 +46,8 @@ export interface WorkerOrder {
 /** Whom the work is for, and so where the Task's close reports: a request thread, or the session that starts the worker. */
 export type WorkSource = { thread: string } | { starter: HostSession };
 
-/** What a worker start needs from the machine. */
-export interface WorkerDeps {
+/** What the start of a worker or an orchestrator needs from the machine. */
+export interface StartDeps {
 	host: AgentHost;
 	env: NodeJS.ProcessEnv;
 	settings: Settings;
@@ -78,8 +80,8 @@ export function workerPrompt(agent: string, source: WorkSource, task: string, br
 	].join(' ');
 }
 
-/** Whether the Task Record is one an earlier start for the same source made. */
-const isFrom = (record: TaskRecord, source: WorkSource): boolean => ('thread' in source ? record.header.thread === source.thread : !!record.header.starter);
+/** Whether the Task Record is one an earlier start for the same source made; an orchestrator's Task has a starter too and is no worker's. */
+const isFrom = ({ header }: TaskRecord, source: WorkSource): boolean => ('thread' in source ? header.thread === source.thread : !!header.starter && !header.parts);
 
 /** The Task of an earlier start for this source, so a start that failed after the Task is made can run again. */
 function earlierTask(root: string, task: string, source: WorkSource): TaskRecord | undefined {
@@ -91,17 +93,23 @@ function earlierTask(root: string, task: string, source: WorkSource): TaskRecord
 	return record;
 }
 
+/** The main checkout of the repository `repo`, from the host's Project list; refused where the Module is off, since the Task close of `who` could not report there. */
+export function reportingCheckout(repo: string, who: Role, { host, settings }: Pick<StartDeps, 'host' | 'settings'>): string {
+	const folder = host.folderOf(repo);
+	if (!folder) throw new KalfaError(`${repo} is not in ${host.name}'s Project list, so kalfa cannot find its folder`);
+	const main = mainCheckout(folder);
+	if (!isModuleOn(MODULE, loadProject(main), settings)) {
+		throw new KalfaError(`the ${MODULE} Module is not on in ${main}, so the ${who}'s Task close could not report; turn it on (modules: in its kalfa.yaml, or in the machine settings)`);
+	}
+	return main;
+}
+
 /** Starts a worker of `agent` for `source`, after the checks that keep its close able to report. */
-export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): WorkerStart {
+export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: StartDeps): WorkerStart {
 	if (!agent.repositories.includes(order.repo)) {
 		throw new KalfaError(`Agent ${agent.name} does not own ${order.repo} (it owns ${agent.repositories.join(', ') || 'none'}); work in another Agent's repository is a request to that Agent`);
 	}
-	const folder = deps.host.folderOf(order.repo);
-	if (!folder) throw new KalfaError(`${order.repo} is not in ${deps.host.name}'s Project list, so kalfa cannot find its folder`);
-	const main = mainCheckout(folder);
-	if (!isModuleOn(MODULE, loadProject(main), deps.settings)) {
-		throw new KalfaError(`the ${MODULE} Module is not on in ${main}, so the worker's Task close could not report; turn it on (modules: in its kalfa.yaml, or in the machine settings)`);
-	}
+	const main = reportingCheckout(order.repo, 'worker', deps);
 	const task = taskIdOf(order.branch);
 	const earlier = earlierTask(main, task, source);
 	const worktree = prepareWorktree(main, order.branch, deps.git, order.base);
@@ -127,7 +135,7 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 }
 
 /** Starts a worker for a taken thread; returns the thread with the start noted, to be written. */
-export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: WorkerDeps): { started: WorkerStart; noted: Thread } {
+export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: StartDeps): { started: WorkerStart; noted: Thread } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
 	const { session, task, worktree } = started;
@@ -135,10 +143,7 @@ export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrd
 	return { started, noted: applyVerb(thread, 'note', { side: 'receiver', by: agent.name, at: deps.now, text }) };
 }
 
-/** `holds` or `not met`, from the close's Done when part. */
-const verdictOf = (record: TaskRecord): string => /^(holds|not met)/i.exec(record.close?.get(DONE_WHEN_PART) ?? '')?.[1]?.toLowerCase() ?? 'not answered';
-
-/** Whether the worker's work is done: its finish line holds. */
+/** Whether the Task's work is done: its finish line holds. */
 export const isDone = (record: TaskRecord): boolean => verdictOf(record) === 'holds';
 
 /** The note a worker's Task close writes in its thread: the Task's result. */
@@ -160,18 +165,21 @@ export const closeNudge = (thread: Thread, record: TaskRecord, root: string): Nu
 		`kalfa request ${thread.id}: the worker's Task ${record.id} closed (Done when ${verdictOf(record)}). Read its result (kalfa request show ${thread.id}; kalfa task show --handoff --task ${record.id} in ${root}), check it, then answer the thread with its proof (kalfa request answer ${thread.id}), or give what is left to another worker.`,
 	);
 
-/** The prompt that tells a starting session the Operator does not talk to of its worker's result. */
+/** The prompt that tells a starting session the Operator does not talk to, an orchestrator, of its worker's result. */
 export const resultPrompt = (record: TaskRecord, root: string): string =>
-	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${record.header.goal}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then tell the Operator, or give what is left to another worker.`;
+	`kalfa worker result: Task ${record.id} closed (Done when ${verdictOf(record)}): ${record.header.goal}. Read its result (kalfa task show --handoff --task ${record.id} in ${root}), check its proof, then go on with the parts that waited for it, or give what is left to another worker.`;
 
 /** The most characters of a goal and of a finish line's answer in a result that waits; the Task Record holds the rest. */
 const GOAL_MAX = 200;
 const ANSWER_MAX = 300;
 
-/** The result of a worker's closed Task as it waits for a session. It names the main checkout, which holds the record, since the worktree can be gone by then. */
+/** Who did the Task: an orchestrator's has parts. */
+const doerOf = (record: TaskRecord): Role => (record.header.parts ? 'orchestrator' : 'worker');
+
+/** The result of a closed Task as it waits for the session that started its worker or orchestrator. It names the main checkout, which holds the record, since the worktree can be gone by then. */
 export function resultText(record: TaskRecord, root: string): string {
 	return [
-		`Task ${record.id} closed by its worker: ${oneLine(record.header.goal, GOAL_MAX)}`,
+		`Task ${record.id} closed by its ${doerOf(record)}: ${oneLine(record.header.goal, GOAL_MAX)}`,
 		`  Done when: ${oneLine(record.close?.get(DONE_WHEN_PART) ?? 'not answered', ANSWER_MAX)}`,
 		`  Its record: kalfa task show --handoff --task ${record.id}, in ${mainCheckout(root)}`,
 	].join('\n');
@@ -181,7 +189,7 @@ export function resultText(record: TaskRecord, root: string): string {
 export const resultLine = (record: TaskRecord): string => `Task ${record.id} closed, Done when ${verdictOf(record)}: ${oneLine(record.header.goal, GOAL_MAX)}`;
 
 /**
- * Reports a worker's closed Task to the session that started it: the result
+ * Reports the closed Task of a worker or an orchestrator to the session that started it: the result
  * waits for that session, or for the Agent's main session when that one has
  * ended; a starting session the Operator does not talk to gets a prompt.
  * Returns whether the result is where its session finds it, and the line that
@@ -192,7 +200,7 @@ export function reportResult(record: TaskRecord, starter: HostSession, agent: st
 	try {
 		if (host && receiver.session && takesPrompts(receiver.session, env)) {
 			host.prompt(receiver.session.id, resultPrompt(record, root));
-			return { reached: true, line: `told session ${receiver.session.id}, which started this worker, of the result` };
+			return { reached: true, line: `told session ${receiver.session.id}, which started this work, of the result` };
 		}
 		return { reached: true, line: `the result of Task ${record.id} waits for ${leaveFor({ asked: starter, agent, text: resultText(record, root), line: resultLine(record) }, receiver, host, env)}` };
 	} catch (error) {
@@ -200,13 +208,13 @@ export function reportResult(record: TaskRecord, starter: HostSession, agent: st
 	}
 }
 
-/** Closes the worker's own session once its turn has ended, so the Cleanup of its Task still runs in it. */
-export function closeWorker(session: HostSession | undefined, host: AgentHost | undefined): string | undefined {
+/** Closes the own session of a worker or an orchestrator once its turn has ended, so the Cleanup of its Task still runs in it. */
+export function closeOwnSession(role: Role, session: HostSession | undefined, host: AgentHost | undefined): string | undefined {
 	if (!host || session?.host !== host.name) return undefined;
 	try {
 		host.closeWhenIdle(session.id);
-		return 'This worker session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.';
+		return `This ${role} session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.`;
 	} catch (error) {
-		return `this worker session stays open: ${(error as Error).message}`;
+		return `this ${role} session stays open: ${(error as Error).message}`;
 	}
 }

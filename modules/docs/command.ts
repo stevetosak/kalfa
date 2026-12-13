@@ -24,7 +24,7 @@ export function docsCommand(today = () => new Date().toISOString().slice(0, 10))
 			if (sub === 'draft') {
 				const { values } = parseCommandArgs(rest, { task: { type: 'string' }, out: { type: 'string' } });
 				requireModule(project, 'docs', io.env);
-				const id = taskId(project, values.task);
+				const id = taskId(project, values.task, io.env);
 				const record = readRecord(project.root, id);
 				if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa task start "<goal>" --done-when "<finish line>"`);
 				const draft = logDraft(record, today());

@@ -88,10 +88,10 @@ test('a typed prompt into a cold, large session is held once; sending it again g
 });
 
 test("another session's prompt goes through a cold, large session, which has no one there to send it again", () => {
-	for (const prompt of ['kalfa request a-database: Agent infra answered "A database". Check its proof.', 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.', 'kalfa worker: Agent infra gives this session work.']) {
+	for (const prompt of ['kalfa request a-database: Agent infra answered "A database". Check its proof.', 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.', 'kalfa worker: Agent infra gives this session work.', 'kalfa orchestrator: Agent infra gives this session work with several parts.']) {
 		assert.equal(decide(input({ prompt })).verdict.action, 'allow', prompt);
 	}
-	for (const prompt of ['kalfa request list shows nothing, why?', 'kalfa worker is slow: look at it']) assert.equal(decide(input({ prompt })).verdict.action, 'block', `the Operator's own words: ${prompt}`);
+	for (const prompt of ['kalfa request list shows nothing, why?', 'kalfa worker is slow: look at it', 'kalfa orchestrator did what?']) assert.equal(decide(input({ prompt })).verdict.action, 'block', `the Operator's own words: ${prompt}`);
 });
 
 test('notifications, slash commands and a scheduled loop go through; a Monitor expiry is dropped quietly', () => {
@@ -230,10 +230,10 @@ test('the idle guard offers the open Task of the branch, else a fresh session', 
 	const root = gitRepo({ '.gitignore': '.kalfa/\n' });
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'feat/x']);
 	const project = { root, file: undefined };
-	assert.equal(freshStart(project), '/clear starts a fresh, small session.');
+	assert.equal(freshStart(project, {}), '/clear starts a fresh, small session.');
 	writeRecord(root, { id: 'feat-x', header: { schema: 1, goal: 'g', status: 'open', started: '2026-10-27' }, sections: [] });
-	assert.match(freshStart(project), /^Task feat-x is open: record the Section with `kalfa section close`, then \/clear shows its brief and "continue" loads its Handoff/);
-	assert.equal(freshStart(undefined), '/clear starts a fresh, small session.');
+	assert.match(freshStart(project, {}), /^Task feat-x is open: record the Section with `kalfa section close`, then \/clear shows its brief and "continue" loads its Handoff/);
+	assert.equal(freshStart(undefined, {}), '/clear starts a fresh, small session.');
 });
 
 test('the usage report sums the sessions of the projects folder', () => {

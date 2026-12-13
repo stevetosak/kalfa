@@ -10,13 +10,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { activeDays } from '../../src/core/active-days.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../../src/core/events.ts';
-import { currentBranch } from '../../src/core/git.ts';
 import { commitHome, memoryHome, projectKey, projectTasksDir, scanLayer } from '../../src/core/memory/home.ts';
 import { sessionContext, sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { type GateContext, type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
+import { ownOpenTask } from '../../src/core/own-task.ts';
 import type { Project } from '../../src/core/project.ts';
 import { memoryBudgets, type Settings } from '../../src/core/settings.ts';
-import { listRecords, parseRecord, readRecord, type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
+import { listRecords, parseRecord, type TaskRecord } from '../../src/core/task-record.ts';
 import { cleanupSteps, MISSED_PER_CLOSE, type MissedCleanup, rememberFindings, upkeepHere } from './cleanup.ts';
 import { lint } from './lint.ts';
 import { rootHubOf } from '../../src/core/memory/root-hub.ts';
@@ -47,13 +47,6 @@ export const sourceScope = (project: Project | undefined, settings: MemorySettin
 export function lintHere(project: Project | undefined, coreSettings: Settings, settings: MemorySettings, env: NodeJS.ProcessEnv) {
 	const scans = sessionLayers(env, project).map((layer) => ({ layer, scan: scanLayer(layer) }));
 	return lint({ scans, budgets: memoryBudgets(coreSettings), ageLimits: settings['age-limits'], today: today() });
-}
-
-/** The open Task of the checked-out branch, the one recall searches for. */
-function ownOpenTask(project: Project | undefined): TaskRecord | undefined {
-	const branch = project && currentBranch(project.root);
-	const record = branch ? readRecord(project.root, taskIdOf(branch)) : undefined;
-	return record?.header.status === 'open' ? record : undefined;
 }
 
 /** What recall searches with for a Task: its goal and its last Next step. */
@@ -174,7 +167,7 @@ interface PromptScope {
 }
 
 function promptScope(prompt: string, context: HandlerContext, settings: MemorySettings): PromptScope {
-	const task = ownOpenTask(context.project);
+	const task = context.project && ownOpenTask(context.project.root, context.env);
 	let hubs: Set<string> | undefined;
 	let index: SearchIndex | undefined;
 	return {

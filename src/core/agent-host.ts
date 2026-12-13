@@ -25,13 +25,16 @@ export interface HostAgentSession {
 	shell?: boolean;
 }
 
+/** The host is older than the role: it starts no session with it, and nothing was started. */
+export class UnknownRole extends KalfaError {}
+
 export interface AgentHost {
 	readonly name: HostName;
 	/** The live sessions. */
 	sessions(): HostAgentSession[];
 	/** The folder of the repository with the project key `key`, from the host's Project list. */
 	folderOf(key: string): string | undefined;
-	/** Starts an agent session for `agent` in `dir` with `prompt` as its first; returns its id. */
+	/** Starts an agent session for `agent` in `dir` with `prompt` as its first; returns its id. Throws UnknownRole when the host is older than `role`. */
 	start(dir: string, agent: string, role: Role, prompt: string): string;
 	/** Sends `text` to the session `id` as its agent's next turn: booster keeps it while the agent works or asks. */
 	prompt(id: string, text: string): void;
@@ -45,8 +48,8 @@ export interface AgentHost {
 	resultWaits(agent: string, session: string | undefined, line: string): void;
 }
 
-/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, a worker's first prompt, or its result where the Operator does not talk to the session. Another session's work waits on it. */
-export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result): /.test(prompt);
+/** Whether kalfa typed `prompt` into the session through its host: a request thread's nudge, the first prompt of a worker or an orchestrator, or a worker's result where the Operator does not talk to the session. Another session's work waits on it. */
+export const isAgentPrompt = (prompt: string): boolean => /^kalfa (request \S+|worker|worker result|orchestrator): /.test(prompt);
 
 const isRole = (value: unknown): value is Role => ROLES.some((role) => role === value);
 
@@ -60,6 +63,9 @@ function boosterFailure(command: string, error: unknown): string {
 	const [first = ''] = (stderr?.trim() || message).split('\n', 1);
 	return `booster ${command}: ${first.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d /, '')}`;
 }
+
+/** How booster's core says that it does not know a session's role. */
+const REFUSED_ROLE = /\bis not a role\b/;
 
 /** booster through its command line: `list -json`, `project list -json`, `new`, `prompt`, `close -idle` and `result`. */
 export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
@@ -80,7 +86,14 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 			);
 		},
 		folderOf: (key) => boosterProjects(exec)?.find((project) => projectKey(project.dir) === key)?.dir,
-		start: (dir, agent, role, prompt) => exec(['new', '-kind', 'claude', '-dir', dir, '-agent', agent, '-role', role, '-prompt', prompt]).trim(),
+		start(dir, agent, role, prompt) {
+			try {
+				return exec(['new', '-kind', 'claude', '-dir', dir, '-agent', agent, '-role', role, '-prompt', prompt]).trim();
+			} catch (error) {
+				const reason = boosterFailure('new', error);
+				throw REFUSED_ROLE.test(reason) ? new UnknownRole(reason) : new KalfaError(reason);
+			}
+		},
 		prompt: (id, text) => void exec(['prompt', id, text]),
 		closeWhenIdle: (id) => void exec(['close', '-idle', id]),
 		resultWaits(agent, session, line) {

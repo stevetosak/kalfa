@@ -9,6 +9,7 @@ import type { ModuleEntry } from '../core/module-catalog.ts';
 import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
 import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
+import type { PartState } from '../modules/parts.ts';
 import type { Io } from './io.ts';
 
 export const JSON_SCHEMA = 1;
@@ -37,7 +38,7 @@ export interface TaskJson {
 	doneWhen?: string;
 	/** The request thread a worker session's Task does the work of. */
 	thread?: string;
-	/** The session that started the Task's worker for the Operator's own work. */
+	/** The session that started the Task's worker or orchestrator for the Operator's own work. */
 	starter?: HostSessionJson;
 	/** The local day; `startedAt` is the exact time. */
 	started: string;
@@ -59,8 +60,31 @@ export interface TaskJson {
 	next?: string;
 }
 
+/** A part of an orchestrator's work: the Task of one of its workers, or a request thread it sent. Its state is read from the part's own record when the command runs. */
+export interface WorkPartJson {
+	kind: 'task' | 'thread';
+	/** The Task's id (`kalfa task show`), or the thread's (`kalfa request show`). */
+	id: string;
+	/** `open` or `closed` for a Task, a thread's status for a thread; absent when the record cannot be read. */
+	status?: string;
+	/** The Task's goal, or the request's summary. */
+	title?: string;
+	/** A closed Task: `holds`, `not met` or `not answered`. */
+	verdict?: string;
+	/** A Task: the first line of its Next. */
+	next?: string;
+	/** A thread: the Agent that received the request. */
+	to?: string;
+	/** A thread: `operator` while it waits for the Operator's release. */
+	waits?: 'operator';
+	/** Why the record cannot be read; `kind` and `id` are all that is known then. */
+	problem?: string;
+}
+
 /** `kalfa task show --json`: `{ schema, task: TaskDetailJson }`. */
 export interface TaskDetailJson extends TaskJson {
+	/** The parts of an orchestrator's Task, in the order they started; absent for any other Task. */
+	parts?: WorkPartJson[];
 	sections: { title: string; parts: PartJson[] }[];
 	/** The closing parts. */
 	close?: PartJson[];
@@ -223,9 +247,12 @@ export function taskJson(record: TaskRecord): TaskJson {
 	};
 }
 
-export function taskDetailJson(record: TaskRecord): TaskDetailJson {
+const workPartJson = ({ kind, id, status, title, verdict, next, to, waits, problem }: PartState): WorkPartJson => ({ kind, id, status, title, verdict, next, to, waits, problem });
+
+export function taskDetailJson(record: TaskRecord, parts?: readonly PartState[]): TaskDetailJson {
 	return {
 		...taskJson(record),
+		parts: parts?.map(workPartJson),
 		sections: record.sections.map(({ title, parts }) => ({ title, parts: partsJson(parts) })),
 		close: record.close && partsJson(record.close),
 	};
