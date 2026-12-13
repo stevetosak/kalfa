@@ -164,8 +164,12 @@ A thread from one Agent to another in the Memory home, with a status (open, take
 _Avoid_: brief (what a request's first message holds), message, ticket
 
 **Nudge**:
-The one-line prompt that names a request thread, typed through the session host into a session of the other side: a live session on the thread for that side (the asking session or the one that took it, then its request session), else a new request session started with the nudge; never a session the Operator talks to, also not when that one sent the request. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
+The one-line prompt that names a request thread, typed through the session host into a session of the other side: a live session on the thread for that side (the asking session or the one that took it, then its request session), else a new request session started with the nudge; never a session the Operator talks to, also not when that one sent or took the request. It carries nothing the thread does not hold; the session start lists what a lost nudge missed.
 _Avoid_: notification, message, delivery (the take is the proof of delivery)
+
+**Waiting result**:
+What a worker's closed Task, or the end of a request thread, leaves for a session the Operator talks to, instead of a prompt: it comes once, as background with the next prompt in that session, or in the Agent's main session when that session no longer lives. It is kept by the session host's id of the session, so a `/clear` loses none.
+_Avoid_: notification, message, wake (a handler's own request for the next event)
 
 **Hop**:
 One request in a chain of requests: a request that a session makes while it works on a taken thread is one hop further than that thread. The fourth request of a chain waits for the Operator's release; questions and answers inside one thread are no hops, and each request of an orchestrator is the first of its chain.

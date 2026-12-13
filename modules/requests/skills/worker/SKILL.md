@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in a repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:".
+description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in a repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:" or "kalfa worker result:", or the result of a worker comes as background with a prompt.
 ---
 
 # Worker sessions
@@ -51,12 +51,17 @@ when is "not met", and its Next names the worker's Task.
 
 ## The result
 
-A prompt "kalfa worker result: Task <task> closed (Done when …)" comes to this
-session (or to the Agent's main session, when this one has ended). Read the
-Task's Handoff, check its proof yourself (the commit is on the default branch,
-the live object holds the change), then tell the Operator in a few lines. When
-its Done when did not hold, start another worker for what is left, or ask the
-Operator.
+The result waits for this session, and nothing is typed here. It comes once, as
+background with the Operator's next prompt ("Work that ended while this session
+waited …: Task <task> closed by its worker …"), also after a `/clear`; when this
+session has ended, the Agent's main session gets it. Answer the prompt first.
+Then read the Task's Handoff, check its proof yourself with read-only commands
+(the commit is on the default branch, the live object holds the change), and
+tell the Operator in a few lines. When its Done when did not hold, start another
+worker for what is left, or ask the Operator.
+
+Only a session the Operator does not talk to gets the result as a prompt of its
+own, "kalfa worker result: Task <task> closed (Done when …)".
 
 A worker whose Done when holds closes its session once its turn has ended. One
 whose Done when does not hold stays open, so the Operator can look at it.

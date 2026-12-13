@@ -107,6 +107,22 @@ The price is that the main session learns of a result only when the Operator
 writes there. Auto mode still resets the main session, since that is the
 session's own upkeep.
 
+A result waits as a file of its own in the machine's cache, named by the Agent
+and by the session host's id of the session that started the work (built
+2026-12-13). That id outlives a `/clear` and a restart of booster's core, and a
+closing worker knows no other; a wake marker, which makes the prompt hook run
+once, was rejected as the place because its name holds the harness's id. Who gets
+the result is decided when a prompt comes and not when the work ends: the
+session it names, or the Agent's main session when that one no longer lives, so
+a session that ends in between loses nothing. Only a prompt brings it. What a
+session start gives is gone when the session is cleared before its first turn,
+and the session report already takes most of what Claude Code reads of one hook,
+so the start only tells the Operator that results wait. A result is removed once
+the harness has the hook's output: a prompt that the idle guard holds does not
+use it up, and what finds no room comes with the prompt after. A harness without
+a hook for prompts brings none, and the Task Record or the thread still holds the
+work.
+
 The main session also checks the proof of a single worker then: it answers the
 Operator's prompt first, checks the proof with read-only commands and tells the
 Operator. Until that prompt the result rests on the worker's own proof and the
@@ -160,8 +176,8 @@ too, and booster keeps a nudge until the agent's turn ends, so a request was
 taken in the context of unrelated work: on 2026-12-11 the Infra main session took
 a hosting request in the context of other work the Operator did there. Since then
 (amended 2026-12-11, the Operator's choice) a nudge goes to a live session on the
-thread for its side (the asking session, unless the Operator talks to it, or the
-session that took it, then the request session kalfa started for that side); when
+thread for its side (the asking session or the one that took it, unless the
+Operator talks to it, then the request session kalfa started for that side); when
 none lives, kalfa starts a new request session (role `request`) in the Agent's
 repository with the nudge as its first prompt and records it in the thread. A
 request session works only its side of its thread: as the receiver it takes the
@@ -306,7 +322,9 @@ of its own, so a change that needs both kalfa and booster is a request between
 the two.
 
 The amendments of 2026-12-12 on the Agent per repository, the main sessions and
-the orchestrator are decided and not built yet; the Plan [An Agent per
-repository](../plan-agent-per-repository.md) builds them. Until it has, the
-registry holds the first three Agents, booster keeps each one's main session
-live, and a worker's result is typed into the session that started it.
+the orchestrator are built in steps by the Plan [An Agent per
+repository](../plan-agent-per-repository.md). Since 2026-12-13 a result waits for
+the Operator's next prompt, and no other session types into a main session. The
+rest is decided and not built yet: until it is, the registry holds the first
+three Agents, booster keeps each one's main session live, no notice tells of a
+waiting result, and there is no orchestrator.

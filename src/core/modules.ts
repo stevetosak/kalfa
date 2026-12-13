@@ -53,7 +53,8 @@ export interface ModuleDefinition {
 	/**
 	 * Events whose handler acts only on a wake (`core/wake.ts`): the shim does
 	 * not start Node for them on its own, only when the session's wake marker
-	 * exists. Per event `true`, or a gate that says whether it is so here (a
+	 * exists, or for a prompt when a result waits for the session
+	 * (waiting-results.ts). Per event `true`, or a gate that says whether it is so here (a
 	 * setting can make the handler act on every event).
 	 */
 	wakeOnly?: Partial<Record<CoreEventName, true | ((context: GateContext) => boolean)>>;
