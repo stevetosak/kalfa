@@ -22,6 +22,8 @@ export const typedPath = (home: string): string => join(folder(home), 'typed');
 export const knownHostsPath = (home: string): string => join(folder(home), 'known_hosts');
 /** The worktree a merge is made in. It is there after a sync only when that merge waits for a person. */
 export const mergeDir = (home: string): string => join(folder(home), 'merge');
+/** The worktree that `kalfa sync export` bundles from; it has no files. */
+export const exportDir = (home: string): string => join(folder(home), 'export');
 /** Where `kalfa sync init` makes a home before it is the live one. */
 export const newHomeDir = (home: string): string => join(folder(home), 'new');
 /** What a session that the Operator talks to had of a project, by its key (news.ts). */
@@ -52,6 +54,8 @@ const stateSchema = z.object({
 	fault: z.string().optional(),
 	/** Why the last one that was to send did not. One that only takes keeps it. */
 	unsent: z.string().optional(),
+	/** What a person does about `unsent`, where it does not say so. */
+	wayOut: z.string().optional(),
 });
 export type SyncState = z.infer<typeof stateSchema>;
 

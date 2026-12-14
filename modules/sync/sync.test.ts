@@ -624,7 +624,7 @@ test('the push that makes the branch asks for a new proof and scans the whole hi
 	one.write({ [one.path('secret')]: recordText('No key') });
 	const { outcome, reason } = await one.sync({ ask: refusedRead });
 	assert.equal(outcome, 'refused');
-	assert.match(reason!, /the secret scan stops the first push: projects\/github\.com\/o\/app\/secret\.md in commit [0-9a-f]{10}, line \d+ \(github\)/);
+	assert.match(reason!, /the secret scan found what must not leave this machine: projects\/github\.com\/o\/app\/secret\.md in commit [0-9a-f]{10}, line \d+ \(github\)/);
 	assert.ok(!reason!.includes(token));
 	assert.equal(git(bare, 'for-each-ref'), '');
 });

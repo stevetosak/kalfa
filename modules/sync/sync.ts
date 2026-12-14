@@ -15,12 +15,11 @@ import { changesBetween, commitOf, commitsBeyond, contains, homeGit, moveLiveFil
 import { type Deadline, timeLeft } from './limited-git.ts';
 import type { Fault } from './home-files.ts';
 import { clearMerge, faultsIn, finishMerge, mergeCommits, newerAt } from './merge.ts';
+import { type Held, putJoined, scanOutgoing, secretsFound } from './outgoing.ts';
 import { type AskWithoutLogin, provePrivate } from './private-remote.ts';
 import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
-import { scanCommits } from './scan-commits.ts';
-import { scanForSecrets, type SecretFinding } from './secret-scan.ts';
 import { type SyncTarget, syncTarget } from './settings.ts';
-import { knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop, type SyncState } from './sync-folder.ts';
+import { exportDir, knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop, type SyncState } from './sync-folder.ts';
 
 /** A merge that a person repaired, and a bundle that was imported: each is merged into the home like what a fetch brings. */
 const REPAIRED_REF = 'refs/kalfa/repaired';
@@ -37,7 +36,7 @@ export interface SyncOptions {
 	waitMs?: number;
 	/** Whether to push what the remote has not yet (default true). */
 	send?: boolean;
-	/** Look whether a merge that waited for a person is repaired, and finish it. Only a person's own command does. */
+	/** Finish what waited for a person: a merge that was repaired, and commits with a secret that is out of the files now (outgoing.ts). Only a person's own command does. */
 	finish?: boolean;
 	/** Only what is on this machine already: a repaired merge and an imported bundle. It needs no remote. */
 	offline?: boolean;
@@ -56,6 +55,10 @@ export interface SyncResult {
 	outcome: 'off' | 'recent' | 'idle' | 'busy' | 'synced' | 'failed' | 'refused' | 'stopped';
 	/** What stands in the way, when something does. */
 	reason?: string;
+	/** What a person does about it, where the reason does not say so. */
+	wayOut?: string;
+	/** How many commits this sync made into one, since the secret scan found something in them. */
+	joined?: number;
 	/** The paths in the home that this sync changed, also when it did not come to its end. */
 	changed: string[];
 	/** The commits it pushed. */
@@ -72,10 +75,12 @@ export interface SyncResult {
 export class Halt extends Error {
 	readonly outcome: 'failed' | 'refused' | 'stopped';
 	readonly stop?: Stop;
-	constructor(outcome: 'failed' | 'refused' | 'stopped', reason: string, stop?: Stop) {
+	readonly wayOut?: string;
+	constructor(outcome: 'failed' | 'refused' | 'stopped', reason: string, { stop, wayOut }: { stop?: Stop; wayOut?: string } = {}) {
 		super(reason);
 		this.outcome = outcome;
 		this.stop = stop;
+		this.wayOut = wayOut;
 	}
 }
 
@@ -91,7 +96,6 @@ export function waitingCommits(home: string): number {
 }
 
 export const faultLines = (faults: readonly Fault[]): string => faults.map(({ path, why }) => `${path}: ${why}`).join('; ');
-export const findingLines = (findings: readonly SecretFinding[]): string => findings.map(({ file, line, rule }) => `${file}, line ${line} (${rule})`).join('; ');
 
 /** Syncs the Shared home of this machine. It throws only on a fault of kalfa's own. */
 export async function syncHome(env: NodeJS.ProcessEnv, options: SyncOptions = {}): Promise<SyncResult> {
@@ -107,7 +111,7 @@ export async function syncHome(env: NodeJS.ProcessEnv, options: SyncOptions = {}
 	if (!home) return { outcome: 'off', changed: [], sent: 0, waiting: 0 };
 	const run = new SyncRun(env, home, target, options, deadline);
 	const result = await run.underLock();
-	return { ...result, changed: [...run.changed].sort(), sent: run.sent, waiting: countOrNone(home), lastSynced: readState(home).synced };
+	return { ...result, ...(run.joined && { joined: run.joined }), changed: [...run.changed].sort(), sent: run.sent, waiting: countOrNone(home), lastSynced: readState(home).synced };
 }
 
 /** What a KalfaError says; any other error is kalfa's own fault. */
@@ -152,16 +156,35 @@ async function alone<T>(home: string, work: () => T): Promise<T> {
 	}
 }
 
-/** Writes the Shared home with its history into a new file, as a git bundle that only this user can read. */
+/** Writes the Shared home with its history into a new file, as a git bundle that only this user can read. The file leaves the machine, so what the remote has not yet is scanned as before a push. */
 export async function exportHome(env: NodeJS.ProcessEnv, file: string): Promise<void> {
 	const home = homeHere(env);
 	commitHandEdits(home);
+	const git = homeGit(home);
+	const head = commitOf(git, 'HEAD')!;
+	const held = await scanOutgoing(git, home, head, commitOf(git, REMOTE_REF));
+	if (held) throw new KalfaError(`${secretsFound(held.findings, 'nothing was written')}. ${held.wayOut}`);
 	// git would replace a file that is there, and make a new one for everyone to read.
 	closeSync(openSync(file, 'wx', 0o600));
-	const { ok, said } = homeGit(home).attempt(['bundle', 'create', '--quiet', file, 'HEAD']);
+	const { ok, said } = bundleOf(git, exportDir(home), head, file);
 	if (ok) return chmodSync(file, 0o600);
 	rmSync(file, { force: true });
 	throw new KalfaError(`git made no bundle: ${said}`);
+}
+
+/** Bundles the commit `head` under the name HEAD, through a worktree `dir` that stays at it: the home can have gone on to a commit that nobody has scanned. */
+function bundleOf(git: Git, dir: string, head: string, file: string): { ok: boolean; said: string } {
+	const clear = () => {
+		rmSync(dir, { recursive: true, force: true });
+		git.run(['worktree', 'prune']);
+	};
+	clear();
+	git.run(['worktree', 'add', '--quiet', '--detach', '--no-checkout', dir, head]);
+	try {
+		return homeGit(dir).attempt(['bundle', 'create', '--quiet', file, 'HEAD']);
+	} finally {
+		clear();
+	}
 }
 
 /** Brings the commits of a bundle in, for the next sync to merge like those of a fetch. */
@@ -191,11 +214,14 @@ export async function dropRepair(env: NodeJS.ProcessEnv): Promise<boolean> {
 	});
 }
 
-type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'stop'>;
+type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'wayOut' | 'stop'>;
 
 class SyncRun {
 	readonly changed = new Set<string>();
 	sent = 0;
+	joined = 0;
+	/** The last commit that the secret scan had nothing to say of, with those before it that the remote has not. */
+	private clean?: string;
 	/** Whether the home has all of the remote, so what goes wrong now is the push. */
 	private pushing = false;
 	readonly env: NodeJS.ProcessEnv;
@@ -245,11 +271,11 @@ class SyncRun {
 		const note = (change: Partial<SyncState>) => this.remote && noteState(this.home, change);
 		try {
 			if ((await this.steps()) === 'idle') return { outcome: 'idle' };
-			note({ synced: new Date().toISOString(), fault: undefined, ...(this.options.send !== false && { unsent: undefined }) });
+			note({ synced: new Date().toISOString(), fault: undefined, ...(this.options.send !== false && { unsent: undefined, wayOut: undefined }) });
 			return { outcome: 'synced' };
 		} catch (error) {
 			const why = error instanceof Halt && error.stop ? undefined : this.reasonOf(error);
-			note(this.pushing ? { fault: undefined, unsent: why } : { fault: why });
+			note(this.pushing ? { fault: undefined, unsent: why, wayOut: error instanceof Halt ? error.wayOut : undefined } : { fault: why });
 			return this.halted(error);
 		}
 	}
@@ -260,7 +286,7 @@ class SyncRun {
 	}
 
 	private halted(error: unknown): Outcome {
-		if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
+		if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.wayOut && { wayOut: error.wayOut }), ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
 		if (error instanceof Late || error instanceof KalfaError) return { outcome: 'failed', reason: this.reasonOf(error) };
 		throw error;
 	}
@@ -281,6 +307,8 @@ class SyncRun {
 			this.take(ref);
 			if (commitOf(this.git, ref)) this.git.run(['update-ref', '-d', ref]);
 		}
+		// Before the remote is asked: an export needs it where no remote answers.
+		if (this.options.finish) await this.join();
 		if (!this.remote || !this.target) return 'done';
 		if (this.options.ifNeeded && !this.isNeeded()) return 'idle';
 		noteState(this.home, { tried: new Date().toISOString() });
@@ -353,18 +381,37 @@ class SyncRun {
 		if (faults.length) throw this.ownFault(faults);
 		const open = await provePrivate(this.home, target.remote, { first, ask: this.options.ask, deadline: this.deadline });
 		if (open) throw new Halt(open.outcome, open.reason);
-		if (first) await this.scan(head);
+		const held = await this.scan(head, known);
+		if (held) throw new Halt('refused', secretsFound(held.findings), { wayOut: held.wayOut });
 		const commits = commitsBeyond(this.git, head, known);
 		const pushed = await remote.push(head);
 		if (pushed === 'sent') this.sent += commits;
 		return pushed;
 	}
 
-	/** The whole history, once, before the first commit of it leaves the machine. */
-	private async scan(head: string): Promise<void> {
-		const { findings } = await scanCommits(this.git, { tips: [head] }, scanForSecrets);
-		if (findings.length) throw new Halt('refused', `the secret scan stops the first push: ${findingLines(findings)}`);
+	/** What the secret scan says of the commits that `known` has not, each time of the whole history for a remote without a branch. */
+	private async scan(head: string, known: string | undefined): Promise<Held | undefined> {
+		if (known && head === this.clean) return undefined;
+		const held = await scanOutgoing(this.git, this.home, head, known);
+		if (!held) this.clean = head;
+		return held;
+	}
+
+	/** Makes the commits that wait into one from the first with a secret on, when the files have none any more. What is still in a file stops the push, not this. */
+	private async join(): Promise<void> {
+		const known = commitOf(this.git, REMOTE_REF);
+		for (let round = 0; round < ROUNDS; round++) {
+			const head = commitOf(this.git, 'HEAD')!;
+			if (head === known) return;
+			const joined = (await this.scan(head, known))?.joined;
+			if (!joined) return;
+			if (!putJoined(this.git, this.home, head, joined.commit, this.lockWait())) continue;
+			this.clean = joined.commit;
+			this.joined = joined.commits;
+			return;
+		}
+		throw new Halt('failed', 'the Shared home was written to during each try; run it again');
 	}
 }
 
-const stopped = (stop: Stop): Halt => new Halt('stopped', `a merge waits for a person: ${stop.files.map(({ path, why }) => `${path} (${why})`).join('; ')}`, stop);
+const stopped = (stop: Stop): Halt => new Halt('stopped', `a merge waits for a person: ${stop.files.map(({ path, why }) => `${path} (${why})`).join('; ')}`, { stop });

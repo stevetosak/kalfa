@@ -20,11 +20,12 @@ import { changesBetween, commitOf, homeGit } from './home-git.ts';
 import { type Fault, faultsOf } from './home-files.ts';
 import { faultsIn, newerAt } from './merge.ts';
 import { REMOTE_REF, RemoteHome } from './remote-home.ts';
+import { CLEAN_FILE, secretsFound } from './outgoing.ts';
 import { scanCommits } from './scan-commits.ts';
 import { scanForSecrets, type SecretFinding } from './secret-scan.ts';
 import { SYNC_MODULE, type SyncTarget } from './settings.ts';
 import { knownHostsPath, mergeDir, newHomeDir } from './sync-folder.ts';
-import { faultLines, findingLines } from './sync.ts';
+import { faultLines } from './sync.ts';
 
 /** The files of the request threads that go along with projects; the requests Module knows them. */
 export type ThreadsOf = (homes: TwoHomes, keys: readonly string[]) => string[];
@@ -66,7 +67,8 @@ export async function makeSharedHome(homes: TwoHomes, dir: string, threadsOf: Th
 	else copyToShared(made, share, message);
 	rmSync(`${dir}.lock`, { force: true });
 	const git = homeGit(dir);
-	const { findings } = await scanCommits(git, { tips: ['HEAD'] }, scanForSecrets);
+	// One commit that no one has seen, so its name says nothing.
+	const { findings } = await scanCommits(git, { tips: ['HEAD'], edits: commitOf(git, 'HEAD') }, scanForSecrets);
 	return { share, findings, faults: faultsIn(git, 'HEAD', changesBetween(git, undefined, 'HEAD')) };
 }
 
@@ -95,7 +97,7 @@ function setAside({ shared }: TwoHomes): string | undefined {
 /** Refuses an import that would end at its first push. */
 function refuseImport({ findings, faults }: Import): void {
 	if (faults.length) throw new KalfaError(`files of the Memory home cannot be read, so nothing was moved: ${faultLines(faults)}. Put them right first`);
-	if (findings.length) throw new KalfaError(`the secret scan found what must not leave this machine, so nothing was moved: ${findingLines(findings)}. Take it out of the file, or keep the file's project off the list`);
+	if (findings.length) throw new KalfaError(`${secretsFound(findings, 'nothing was moved')}. ${CLEAN_FILE}, or keep the file's project off the list`);
 }
 
 /** How often the import starts again because a session wrote to the Local home meanwhile. */

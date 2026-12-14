@@ -3,9 +3,14 @@
 import type { Git } from './git-run.ts';
 import type { ScanText, SecretFinding, SecretScanner } from './secret-scan.ts';
 
+/** What one commit adds to a file, or its message. */
+interface CommitText extends ScanText {
+	commit: string;
+}
+
 /** What the patches of some commits add, and the files for which git itself keeps only a pointer. */
 export interface AddedText {
-	texts: ScanText[];
+	texts: CommitText[];
 	/** Paths of git-lfs files. */
 	lfs: string[];
 	submodules: string[];
@@ -24,7 +29,7 @@ const COMMIT = 'commit:';
  */
 function addedText(log: string, nameCommit: (hash: string) => string): AddedText {
 	const added: AddedText = { texts: [], lfs: [], submodules: [] };
-	let where = '';
+	let commit = '';
 	let path = '';
 	let submodule = false;
 	let columns = 0;
@@ -34,7 +39,7 @@ function addedText(log: string, nameCommit: (hash: string) => string): AddedText
 	const endFile = () => {
 		if (submodule) added.submodules.push(path);
 		else if (LFS_POINTER.test(text[0] ?? '')) added.lfs.push(path);
-		if (text.length) added.texts.push({ file: `${path}${where}`, text: text.join('\n'), lines });
+		if (text.length) added.texts.push({ file: `${path}${nameCommit(commit)}`, text: text.join('\n'), lines, commit });
 		[path, submodule, columns, text, lines] = ['', false, 0, [], []];
 	};
 	for (const row of log.split('\n')) {
@@ -52,7 +57,7 @@ function addedText(log: string, nameCommit: (hash: string) => string): AddedText
 			line++;
 		} else if (row.startsWith(COMMIT)) {
 			endFile();
-			where = nameCommit(row.slice(COMMIT.length));
+			commit = row.slice(COMMIT.length);
 		} else if (row.startsWith('diff ')) endFile();
 		else if (row.startsWith('+++ ') || (row.startsWith('--- ') && row !== '--- /dev/null')) {
 			// The new name wins; a file that was removed has only the old one. git ends a name that has a blank with a tab.
@@ -75,12 +80,18 @@ export interface CommitRange {
 	max?: number;
 }
 
+export interface ScannedCommits extends AddedText {
+	findings: SecretFinding[];
+	/** The commits with a finding. */
+	found: Set<string>;
+}
+
 /**
  * Scans what the commits of a range add. A file that git takes for binary is
  * read as text, so a key among other bytes is found too. Lines that a merge
  * takes from one of its parents are that parent's and scanned there.
  */
-export async function scanCommits(git: Git, { tips, not = [], edits, max }: CommitRange, scan: SecretScanner): Promise<AddedText & { findings: SecretFinding[] }> {
+export async function scanCommits(git: Git, { tips, not = [], edits, max }: CommitRange, scan: SecretScanner): Promise<ScannedCommits> {
 	const range = [...tips, '--not', ...not, '--'];
 	const nameCommit = (hash: string) => (hash === edits ? '' : ` in commit ${hash.slice(0, 10)}`);
 	const patches = git.run(['log', `--format=${COMMIT}%H`, '-p', '--cc', '--root', '-U0', '--text', '--no-renames', '--no-color', '--no-show-signature', '--no-textconv', '--submodule=short', '--ignore-submodules=none', '--src-prefix=a/', '--dst-prefix=b/', ...range], { max });
@@ -89,6 +100,12 @@ export async function scanCommits(git: Git, { tips, not = [], edits, max }: Comm
 		.run(['log', '-z', '--no-color', '--no-show-signature', '--format=%H%n%B', ...range], { max })
 		.split('\0')
 		.filter(Boolean)
-		.map((entry): ScanText => ({ file: `the message${nameCommit(entry.slice(0, entry.indexOf('\n')))}`, text: entry.slice(entry.indexOf('\n') + 1) }));
-	return { ...added, findings: await scan([...added.texts, ...messages]) };
+		.map((entry): CommitText => {
+			const commit = entry.slice(0, entry.indexOf('\n'));
+			return { file: `the message${nameCommit(commit)}`, text: entry.slice(commit.length + 1), commit };
+		});
+	const texts = [...added.texts, ...messages];
+	const findings = await scan(texts);
+	const commitOf = new Map(texts.map(({ file, commit }) => [file, commit]));
+	return { ...added, findings, found: new Set(findings.map(({ file }) => commitOf.get(file)!)) };
 }

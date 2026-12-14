@@ -84,13 +84,13 @@ function ownView(env: NodeJS.ProcessEnv, now: Date, busy: boolean): SyncView {
 		if (!(error instanceof KalfaError)) throw error;
 		return { line: `Shared home: this machine does not sync before its settings are right: ${error.message}` };
 	}
-	const { synced, fault, unsent } = readState(home);
+	const { synced, fault, unsent, wayOut } = readState(home);
 	const stop = readStop(home);
 	if (stop) return { line: stopLine(stop, now) };
 	const last = synced ? `last synced ${ago(new Date(synced), now)}` : 'never synced yet';
 	const waiting = waitingCommits(home);
 	const held = waiting > 0 && unsent !== undefined;
-	const waits = waiting ? `${plural(waiting, 'commit')} ${waiting === 1 ? 'waits' : 'wait'} here${held ? `, because the last push did not go through: ${reason(unsent)}` : ''}` : 'nothing waits here';
+	const waits = waiting ? `${plural(waiting, 'commit')} ${waiting === 1 ? 'waits' : 'wait'} here${held ? `, because the last push did not go through: ${reason(unsent)}${wayOut ? `. ${wayOut}` : ''}` : ''}` : 'nothing waits here';
 	if (busy) return { line: `Shared home: ${last}; ${waits}. Another sync is still at work, so what another machine sent since can be missing here.` };
 	if (fault) return { line: `Shared home: ${last}; ${waits}. What another machine sent since is not here, because the last try did not come to its end: ${reason(fault)}. kalfa sync tries again at once.` };
 	return { line: `Shared home: ${last}; ${waits}.`, short: held ? undefined : `Shared home ${last}${waiting ? `, ${waits}` : ''}` };
