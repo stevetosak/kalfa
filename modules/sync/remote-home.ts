@@ -119,9 +119,10 @@ export class RemoteHome {
 		return new Map(run.out.split('\n').filter(Boolean).map((line) => line.split('\t').reverse() as [string, string]));
 	}
 
-	/** Reads one commit of another machine's code into `ref` here; false when the remote has none there any more. */
-	async fetchCode(from: string, ref: string): Promise<boolean> {
-		const run = await this.run([...FETCH.filter((option) => option !== '--prune'), this.target.remote.url, `+${from}:${ref}`]);
+	/** Reads what a machine says of itself and the code of one of its checkouts, both as they are at one moment, into refs of the same names here; false when the remote has no such code any more. */
+	async fetchCode(machine: string, checkout: string): Promise<boolean> {
+		const refs = [`${MACHINES}${machine}`, `${CODE}${machine}/${checkout}`];
+		const run = await this.run([...FETCH, this.target.remote.url, ...refs.map((ref) => `+${ref}:${ref}`)]);
 		if (run.code === 0) return true;
 		if (/couldn't find remote ref/i.test(run.err)) return false;
 		throw new KalfaError(remoteFault(run.err));

@@ -7,11 +7,12 @@ import type { HomeSync, SyncView } from '../../src/core/home-sync.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { ago } from '../../src/core/recap.ts';
+import { codeElsewhere, codeLine, codeThere, type CodeThere, heldHere } from './code-words.ts';
 import { machinesLines, machinesOf, openPromptNote } from './machines.ts';
 import { closedElsewhere } from './news.ts';
 import { syncTarget } from './settings.ts';
 import { syncHome, waitingCommits } from './sync.ts';
-import { readState, readStop, type Stop } from './sync-folder.ts';
+import { readOwnRef, readState, readStop, type Stop } from './sync-folder.ts';
 
 /**
  * The limits of a session start. A fetch over ssh takes about 2 s, so 4 s let a
@@ -37,21 +38,40 @@ function stopLine({ at, files }: Stop, now: Date): string {
 	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: kalfa sync shows both texts and what to do.`;
 }
 
-/** How the sync of this machine stands and what the others last said, without a sync. `busy`: another process is at one that this session did not wait for. */
-export function syncView(env: NodeJS.ProcessEnv, { now = new Date(), busy = false } = {}): SyncView {
-	const view = ownView(env, now, busy);
-	const machines = othersOf(env, now);
-	return { ...view, ...(machines.length && { machines }) };
+/** How the sync of this machine stands and what the others last said, without a sync. `busy`: another process is at one that this session did not wait for. `project`: the one of the session, whose code is named first. */
+export function syncView(env: NodeJS.ProcessEnv, { now = new Date(), busy = false, project }: { now?: Date; busy?: boolean; project?: string } = {}): SyncView {
+	return { ...ownView(env, now, busy), ...othersView(env, now, project) };
 }
 
-function othersOf(env: NodeJS.ProcessEnv, now: Date): string[] {
+/** The bundles of other machines that a session start names, and the ones of this machine that did not go out; kalfa pickup and kalfa away name them all. */
+const CODE_SHOWN = 4;
+
+/** At most CODE_SHOWN lines, and how many more there are. */
+const firstLines = (lines: readonly string[], command: string): string[] => [...lines.slice(0, CODE_SHOWN), ...(lines.length > CODE_SHOWN ? [`… and ${lines.length - CODE_SHOWN} more: ${command}`] : [])];
+
+function othersView(env: NodeJS.ProcessEnv, now: Date, project: string | undefined): Pick<SyncView, 'held' | 'machines' | 'code'> {
 	try {
 		const machines = machinesOf(env);
-		return machines ? machinesLines(machines, now) : [];
+		if (!machines) return {};
+		const isOwn = ({ bundle, held }: CodeThere) => (bundle ?? held)?.project === project;
+		const found = codeThere(env, machines);
+		const code = [...found.filter(isOwn), ...found.filter((other) => !isOwn(other))];
+		const fault = machines.twin ? undefined : unsentLine(env);
+		const held = [...(fault ? [fault] : []), ...firstLines(heldHere(env), 'kalfa away')];
+		const lines = [...machinesLines(machines, now), ...firstLines(code.map((other) => codeLine(other, now)), 'kalfa pickup')];
+		return { ...(held.length && { held }), ...(lines.length && { machines: lines }), ...(code.length && { code: codeElsewhere(code) }) };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		return [`What the other machines say of themselves cannot be read: ${reason(error.message)}`];
+		return { machines: [`What the other machines say of themselves cannot be read: ${reason(error.message)}`] };
 	}
+}
+
+/** That what this machine says of itself did not go out, with its unfinished code; none while the line on the branch says that the remote did not answer. */
+function unsentLine(env: NodeJS.ProcessEnv): string | undefined {
+	const home = twoHomes(env)!.shared;
+	const { fault, unsent } = readState(home);
+	const own = readOwnRef(home)?.fault;
+	return own && !fault && !unsent ? `What this machine says of itself, with its unfinished code, did not go to the others at the last try: ${reason(own)}.` : undefined;
 }
 
 /** The state of this machine's own sync. */
@@ -97,7 +117,7 @@ export const homeSync = (env: NodeJS.ProcessEnv): HomeSync => ({
 			// A fault of kalfa itself is in the state of the sync too, and it must not take the report of the session with it.
 		}
 		const closed = home && project && withOperator ? newsOf(env, home, project) : [];
-		return { ...syncView(env, { busy }), ...(closed.length && { closed }) };
+		return { ...syncView(env, { busy, project }), ...(closed.length && { closed }) };
 	},
 	view: () => syncView(env),
 });

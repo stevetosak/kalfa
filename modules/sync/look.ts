@@ -59,8 +59,10 @@ async function stateOf(dir: string, root: string, project: string, env: NodeJS.P
 			return { ...at, code: 'done' };
 		}
 		// The machine that it came from has it. When that one is gone, this is the only one that can send it.
-		if (isAsPicked(result.bundle, picked) && others.some(({ name }) => name === picked.machine)) return { ...known, code: 'picked' };
-		return { ...known, code: 'bundle' };
+		const { head, edits } = result.bundle;
+		const has = { head, ...(edits && { edits }) };
+		if (isAsPicked(has, picked) && others.some(({ name }) => name === picked.machine)) return { ...known, code: 'picked', has };
+		return { ...known, code: 'bundle', has };
 	} catch (error) {
 		// One checkout that kalfa cannot read is no reason to keep the others, or the mark of the machine, here.
 		return { ...at, code: 'stopped', why: error instanceof KalfaError ? error.message : `a fault of kalfa itself: ${(error as Error).message}` };

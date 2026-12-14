@@ -50,7 +50,7 @@ export function originWith(root: string, name: string, files: Record<string, str
 export async function twoPlaces(files: Record<string, string> = {}) {
 	const world = await twoMachines();
 	const origin = originWith(world.root, 'app', { '.gitignore': 'ignored/\n*.env\n', 'a.txt': 'one\ntwo\nthree\n', 'b.txt': 'b\n', ...files });
-	const [one, two] = [world.one, world.two].map((machine): Place => {
+	const place = (machine: Machine): Place => {
 		const app = cloneAs(origin, URL, join(machine.env.HOME!, 'work', 'app'));
 		return {
 			...machine,
@@ -65,8 +65,8 @@ export async function twoPlaces(files: Record<string, string> = {}) {
 				return path;
 			},
 		};
-	}) as [Place, Place];
-	return { ...world, origin, one, two };
+	};
+	return { ...world, origin, one: place(world.one), two: place(world.two), place: (name: string) => place(world.joins(name)) };
 }
 
 /** Every object of the remote `bare` as text, with its refs; the objects inside its Code bundles too, which stand on those of the project's `origin`. */

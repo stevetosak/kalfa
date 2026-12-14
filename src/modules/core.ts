@@ -201,7 +201,8 @@ function otherTaskLines(record: TaskRecord, missing: string | undefined, env: No
 	return [`- ${record.id}: ${goal}`, ...heldLines(record, env), ...(missing ? [`  Not here: ${missing}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
 }
 
-function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
+/** `code`: the unfinished code of the other machines. */
+function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv, code: SyncView['code']): ReportPart {
 	const next = event.source === 'clear' ? continuation(project, env) : undefined;
 	if (next) return clearReport(next, project.root, env);
 	const { records, problems } = scanRecords(project.root, env);
@@ -216,7 +217,7 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	// The session's own Task, and of the others only the most recently written.
 	const others = open.filter((r) => r !== own).sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime());
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
-	const missing = missingBranches(shown, project.root, env);
+	const missing = missingBranches(shown, project.root, env, code);
 	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id), env)), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
 	const lines = [...(own ? [ownTaskLines(own, env)] : []), ...(otherLines ? [otherLines] : [])];
 	const isHeld = [...(own ? [own] : []), ...shown].some((record) => heldElsewhere(record, env));
@@ -372,8 +373,8 @@ async function syncFirst(event: Extract<CoreEvent, { name: 'session.start' }>, {
 /** The lines on the sync and on the other machines, which never give way to the harness's cap: what is not here yet, and what is in work elsewhere, decide how far the rest of the report can be trusted. */
 function syncReport(synced: Synced | undefined): ReportPart {
 	if (!synced) return {};
-	const { line, short, machines = [], closed = [] } = synced.view;
-	return { context: [line, ...machines, ...closed].join('\n'), summary: short, notice: short ? undefined : `kalfa: ${line}` };
+	const { line, short, held = [], machines = [], closed = [] } = synced.view;
+	return { context: [line, ...held, ...machines, ...closed].join('\n'), summary: short, notice: short ? undefined : `kalfa: ${line}` };
 }
 
 /**
@@ -427,7 +428,7 @@ const sessionReport: Handler = async (event, context) => {
 	const machine = machineReport(env, rules.elsewhere || layers.some((layer) => layer.elsewhere));
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event, env) : undefined;
-	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
+	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env, synced?.view.code)] : [];
 	const used = [agent, placed, sync, machine, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, layers, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
 	const parts = recap ? [recap, agent, placed, sync, machine, rules, memory, rest[1]!] : [agent, placed, sync, machine, rules, memory, ...rest];

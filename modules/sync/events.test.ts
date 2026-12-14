@@ -22,6 +22,7 @@ import { captureIo, gitRepo, tempDir, tempRepo } from '../../test/helpers.ts';
 import { gets } from '../../test/shim-fixtures.ts';
 import { noteWork } from './apart.ts';
 import { runApart } from './background.ts';
+import { githubToken } from './made-up-secrets.ts';
 import { MACHINES, machinesOf } from './machines.ts';
 import { syncLock, waitingCommits } from './sync.ts';
 import { filesOf, git, inProject, KEY, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
@@ -483,7 +484,7 @@ test('the event table of a machine that syncs names the end of a turn, and the s
 	assert.doesNotMatch(readFileSync(join(repo, '.kalfa/events'), 'utf8'), /turn\.end/);
 });
 
-test('kalfa away syncs at once and names the open Tasks whose code is on this machine alone', async () => {
+test('kalfa away syncs at once, sends the unfinished code of every checkout, and names what is on this machine alone', async () => {
 	const { one, two, tip } = await twoMachines();
 	const repo = checkout();
 	const origin = join(tempDir(), 'origin.git');
@@ -501,24 +502,34 @@ test('kalfa away syncs at once and names the open Tasks whose code is on this ma
 	await open('feat/edits');
 	writeFileSync(join(repo, 'a.txt'), 'changed\n');
 	writeFileSync(join(repo, 'new.txt'), 'new\n');
+	// A worktree whose code cannot go, where no turn ended.
+	const stopped = join(tempDir(), 'stopped');
+	git(repo, 'worktree', 'add', '-q', '-b', 'feat/stopped', stopped, 'main');
+	writeFileSync(join(stopped, 'a.txt'), `key = ${githubToken()}\n`);
 	const { code, out } = await kalfa(one, repo, ['away']);
 	assert.equal(code, 0);
 	assert.equal(tip(), one.state().head);
-	const [said, ...stays] = out.split('\n\n').join('\n').split('\n');
+	const [said, ...rest] = out.split('\n\n').join('\n').split('\n');
 	assert.match(said!, /^The Shared home is in step: \d+ commits went to the remote$/);
-	assert.deepEqual(stays, [
+	assert.deepEqual(rest, [
+		'This unfinished code went along; kalfa pickup on the other machine goes on with it:',
+		`  app, branch feat/edits (Task feat-edits), in ${repo}: edits; 1 file that git does not know stays here: new.txt`,
+		'This unfinished code could not go along:',
+		`  app, branch feat/stopped, in ${stopped}: the secret scan stopped it: a.txt:1 (github)`,
 		'This code stays on this machine. Commit and push it where the work is to go on elsewhere:',
 		`${KEY}, in ${repo}:`,
 		'  Task feat-commits (feat/commits): 1 commit not pushed',
-		`  Task feat-edits (feat/edits): 2 changed or new files in ${repo}`,
 	]);
+	assert.doesNotMatch(out, new RegExp(githubToken()));
 
 	// On the other machine the records are there and the branches are not.
 	const there = checkout();
 	git(there, 'fetch', '-q', repo, 'feat/pushed:refs/remotes/origin/feat/pushed');
 	const report = await start(two, there);
-	assert.match(report.context, /- feat-edits: The goal of feat\/edits\n {2}Not here: the branch feat\/edits is not on this machine, nor on origin as of the last fetch/);
+	assert.match(report.context, /- feat-edits: The goal of feat\/edits\n {2}Not here: the branch feat\/edits is not on this machine, nor on origin as of the last fetch; its unfinished code is on one: kalfa pickup feat\/edits$/m);
+	assert.match(report.context, /^Unfinished code on one that did not go out: app, branch feat\/stopped\. kalfa away on one says why\.$/m);
 	const { out: list } = await kalfa(two, there, ['task', 'list']);
+	assert.match(list, /^feat-edits {2}open .*; its unfinished code is on one: kalfa pickup feat\/edits\]/m);
 	assert.match(list, /^feat-pushed {2}open {2}0 Section\(s\) {2}\[the branch feat\/pushed is on origin and not on this machine\] {2}The goal/m);
 	assert.doesNotMatch((await kalfa(one, repo, ['task', 'list'])).out, /the branch/);
 	const none = await kalfa(two, there, ['away']);

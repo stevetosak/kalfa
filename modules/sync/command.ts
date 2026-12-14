@@ -7,13 +7,15 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import type { Adapter } from '../../src/adapters/adapter.ts';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import type { Prompter } from '../../src/cli/prompter.ts';
 import type { HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { checkoutsOf } from '../../src/core/git.ts';
 import { personalLayer, scanLayer } from '../../src/core/memory/home.ts';
-import { homesWith, type TwoHomes } from '../../src/core/memory/homes.ts';
+import { homesWith, twoHomes, type TwoHomes } from '../../src/core/memory/homes.ts';
 import { leavingNotes, type Share, type SharedLayer } from '../../src/core/memory/share.ts';
 import { scanPack } from '../../src/core/rules/pack.ts';
 import { loadSettings, MACHINE_NAME, MACHINE_NAME_FORM, settingsPath } from '../../src/core/settings.ts';
@@ -21,6 +23,8 @@ import { listShares, syncListProblems } from '../../src/core/sync-list.ts';
 import { MOVE_RECORDS } from '../../src/core/task-checkouts.ts';
 import { BACKGROUND } from './apart.ts';
 import { runApart } from './background.ts';
+import { noteTurn } from './checkout-store.ts';
+import { heldHere } from './code-words.ts';
 import { homeGit } from './home-git.ts';
 import { belongsTo, connect, fetchHome, hasSharedHome, type Import, importHome, importRest, leftInLocal, makeSharedHome, planRest, projectsIn, type ThreadsOf, takeHome } from './init.ts';
 import { forgetMachine, sendMachine } from './machine-ref.ts';
@@ -48,6 +52,10 @@ export interface SyncDeps {
 	ask?: AskWithoutLogin;
 	/** Who knows the sessions of this machine; booster when not given. */
 	hostOf?: HostOf;
+	/** Sends what waits, with the code of this checkout, in a process of its own (startApart) when not given. */
+	startSend?: (checkout: string) => void;
+	/** The harnesses, whose files a new worktree gets. */
+	adapters?: ReadonlyMap<string, Adapter>;
 }
 
 export type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
@@ -118,12 +126,20 @@ export function report(io: Io, result: SyncResult): number {
 	return ok ? 0 : 1;
 }
 
-/** After a sync that a person started: sends what this machine says of itself too. It is heard of only when that did not go out. */
-export async function sendState({ outcome, sent }: SyncResult, io: Io, { hostOf, ask }: Pick<SyncDeps, 'hostOf' | 'ask'>): Promise<void> {
+/**
+ * After a sync that a person started: sends what this machine says of itself
+ * too, with the unfinished code of every checkout of the repositories `mains`.
+ * It is heard of only when that did not go out. Gives whether the others have it.
+ */
+export async function sendState({ outcome, sent }: SyncResult, io: Io, { hostOf, ask }: Pick<SyncDeps, 'hostOf' | 'ask'>, mains: readonly string[] = []): Promise<boolean> {
+	const home = twoHomes(io.env)!.shared;
+	for (const { path } of mains.flatMap(checkoutsOf)) if (existsSync(path)) noteTurn(home, path);
 	// A remote that was not reached a moment ago is not tried again: the next end of a turn does it.
-	if (outcome === 'failed') return;
+	if (outcome === 'failed') return false;
 	const state = await sendMachine(io.env, { hostOf, ask, branchSent: sent > 0, fetch: outcome !== 'synced', waitMs: OTHER_SYNC_MS });
 	if (state.outcome === 'held') io.err(`What this machine says of itself did not go to the others: ${state.reason}`);
+	if (state.outcome === 'busy') io.err('Another process sends what this machine says of itself, so this one left it to that');
+	return state.outcome === 'sent' || state.outcome === 'same';
 }
 
 const now: Run = async (args, io, deps) => {
@@ -137,8 +153,10 @@ const now: Run = async (args, io, deps) => {
 		io.out('This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle');
 		return 0;
 	}
-	await sendState(result, io, deps);
-	return report(io, result);
+	await sendState(result, io, deps, deps.sharedCheckouts());
+	const code = report(io, result);
+	for (const line of heldHere(io.env)) io.err(line);
+	return code;
 };
 
 /** What the events start in a process of its own (apart.ts). */

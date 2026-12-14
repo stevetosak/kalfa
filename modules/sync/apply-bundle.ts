@@ -50,9 +50,10 @@ function checkWorktree(worktree: string, git: Git, bundle: CodeBundle): void {
 	if (missing.length) throw new KalfaError(`the Code bundle stands on commits that are not here (${named(missing.map((commit) => commit.slice(0, 10)))}); run git fetch origin, then try again`);
 }
 
-/** Brings the bundle's objects into the repository, with no ref: only the branch will name them. */
-function fetchObjects(git: Git, dir: string, bundle: CodeBundle): void {
+/** Brings the objects of the bundle in `dir` into the repository at `root`, with no ref: only the branch will name them. */
+export function takeObjects(root: string, dir: string, bundle: CodeBundle): void {
 	if (!hasCode(bundle)) return;
+	const git = gitIn(root);
 	const refs = { ...(bundle.commits ? { [HEAD_REF]: bundle.head } : {}), ...(bundle.edits ? { [EDITS_REF]: bundle.edits } : {}) };
 	const file = resolve(gitBundlePath(dir));
 	const heads = Object.fromEntries(linesOf(git.run(['bundle', 'list-heads', file])).map((line) => line.split(' ').reverse()));
@@ -97,6 +98,17 @@ export function dropOldKept(root: string, now = new Date()): void {
 	}
 }
 
+function refuseBranch(git: Git, { branch, head }: CodeBundle, tip: string): never {
+	const own = git.run(['rev-list', '--count', `${head}..${tip}`]).trim();
+	throw new KalfaError(`the branch ${branch} went on here: it has ${own} commit(s) that the Code bundle does not have; join the two by hand`);
+}
+
+/** Refuses a bundle for a branch that is checked out nowhere, when a worktree of it at `tip` could not take the bundle, so none is made for nothing. */
+export function checkBranch(root: string, tip: string, bundle: CodeBundle): void {
+	const git = gitIn(root);
+	if (!git.ok(['merge-base', '--is-ancestor', tip, bundle.head]) && !(bundle.from && isSameCode({ head: tip }, bundle.from))) refuseBranch(git, bundle, tip);
+}
+
 /** What the worktree has now, when the bundle can take its place, and whether it has to be kept; else the reason why not. */
 function codeBefore(worktree: string, git: Git, bundle: CodeBundle, source: Source): { code: Code; isKept: boolean } {
 	const head = headOf(git);
@@ -111,8 +123,7 @@ function codeBefore(worktree: string, git: Git, bundle: CodeBundle, source: Sour
 		if (isOfSource || (bundle.from && isSameCode(state, bundle.from))) return { code: state, isKept: true };
 	}
 	if (changed.length) throw new KalfaError(`${worktree} has changes of its own that are not committed: ${named(changed)}; commit them, or put them away, first`);
-	const own = git.run(['rev-list', '--count', `${bundle.head}..${head}`]).trim();
-	throw new KalfaError(`the branch ${bundle.branch} went on here: it has ${own} commit(s) that the Code bundle does not have; join the two by hand`);
+	return refuseBranch(git, bundle, head);
 }
 
 /**
@@ -124,7 +135,7 @@ function codeBefore(worktree: string, git: Git, bundle: CodeBundle, source: Sour
 export function applyCodeBundle(worktree: string, dir: string, bundle: CodeBundle, source: Source, now = new Date()): AppliedCode {
 	const git = gitIn(worktree);
 	checkWorktree(worktree, git, bundle);
-	fetchObjects(git, dir, bundle);
+	takeObjects(worktree, dir, bundle);
 	finishMove(worktree);
 	const { code, isKept } = codeBefore(worktree, git, bundle, source);
 	const { branch, head, edits } = bundle;

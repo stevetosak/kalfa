@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { realPath } from '../../src/core/same-path.ts';
 import { writeWhole } from '../../src/core/whole-file.ts';
+import { codeSchema } from './code-bundle.ts';
 import { pickedSchema } from './pickup-note.ts';
 import { codeDir, ownRef, readJson, writeJson } from './sync-folder.ts';
 
@@ -28,6 +29,8 @@ const stateSchema = z.object({
 	 */
 	code: z.enum(['bundle', 'stopped', 'picked', 'done']),
 	why: z.string().optional(),
+	/** The code it had; none when nothing was unfinished or no bundle could be made. */
+	has: codeSchema.optional(),
 	/** What `kalfa pickup` last put on that branch. */
 	picked: pickedSchema.optional(),
 });

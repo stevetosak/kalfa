@@ -65,15 +65,18 @@ export function branchesOf(root: string): { here: ReadonlySet<string>; origin: R
 	return { here: names('refs/heads/'), origin: names('refs/remotes/origin/') };
 }
 
-/** The checkouts of the repository at `root` by the branch each is on; one on no branch is left out. */
-export function checkoutsByBranch(root: string): Map<string, string> {
+/** The checkouts of the repository at `root`, the main one first, each with its branch; none for one on no branch. */
+export function checkoutsOf(root: string): { path: string; branch?: string }[] {
 	const blocks = git(root, ['worktree', 'list', '--porcelain']).stdout?.split('\n\n') ?? [];
 	const line = (block: string, word: string) => block.split('\n').find((l) => l.startsWith(`${word} `))?.slice(word.length + 1);
-	return new Map(blocks.flatMap((block) => {
+	return blocks.flatMap((block) => {
 		const [path, branch] = [line(block, 'worktree'), line(block, 'branch')];
-		return path && branch ? [[branch.replace(/^refs\/heads\//, ''), path] as const] : [];
-	}));
+		return path ? [{ path, ...(branch && { branch: branch.replace(/^refs\/heads\//, '') }) }] : [];
+	});
 }
+
+/** The same by branch; a checkout on no branch is left out. */
+export const checkoutsByBranch = (root: string): Map<string, string> => new Map(checkoutsOf(root).flatMap(({ path, branch }) => (branch ? [[branch, path] as const] : [])));
 
 /** How many commits of the branch `branch` no remote branch known here has. */
 export const unpushedOn = (root: string, branch: string): number => Number(git(root, ['rev-list', '--count', `refs/heads/${branch}`, '--not', '--remotes']).stdout?.trim()) || 0;

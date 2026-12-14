@@ -40,7 +40,13 @@ function changesOf(git: Git, { old, to }: Move): Change[] {
 	});
 }
 
-export const named = (paths: readonly string[], max = 5) => `${paths.slice(0, max).join(', ')}${paths.length > max ? ` and ${paths.length - max} more` : ''}`;
+/** The paths that a line names. */
+const NAMED = 5;
+/** The first of some paths, and how many more there are; `unnamed`: ones that are known by their number alone. */
+export function named(paths: readonly string[], unnamed = 0): string {
+	const more = paths.length - NAMED > 0 ? paths.length - NAMED + unnamed : unnamed;
+	return `${paths.slice(0, NAMED).join(', ')}${more ? ` and ${more} more` : ''}`;
+}
 
 class WorktreeMove {
 	readonly worktree: string;

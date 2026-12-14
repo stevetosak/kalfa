@@ -247,7 +247,7 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 async function syncState(env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<string[]> {
 	try {
 		const view = (await homeSyncOf?.(env, loadSettings(env)))?.view();
-		return view ? [view.line, ...(view.machines ?? [])] : [];
+		return view ? [view.line, ...(view.held ?? []), ...(view.machines ?? [])] : [];
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
 		return [];

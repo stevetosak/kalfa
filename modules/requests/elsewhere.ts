@@ -11,6 +11,7 @@ import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { missingBranches } from '../../src/core/task-branches.ts';
 import type { TaskRecord } from '../../src/core/task-record.ts';
 import { originLines } from '../../src/modules/parts.ts';
+import { codeElsewhere, codeThere } from '../sync/code-words.ts';
 import { heardWords, inUseWords, type Machines, machinesOf, type WorkSession } from '../sync/machines.ts';
 import type { NudgeSide } from './nudge.ts';
 import { readThread, type Thread, writeThread } from './threads.ts';
@@ -66,7 +67,7 @@ export function taskHeldBy(id: string, root: string, named: HostSession | undefi
 
 /** The Task of `record` as work that the session `by` holds. */
 export function heldTask(record: TaskRecord, root: string, by: Away, command: string, env: NodeJS.ProcessEnv): HeldWork {
-	const missing = missingBranches([record], root, env).get(record.id);
+	const missing = missingBranches([record], root, env, codeElsewhere(codeThere(env))).get(record.id);
 	const code = [...(missing ? [`Its code: ${missing}.`] : []), ...originLines(record, root, env)];
 	return { what: `Task '${record.id}'`, by, isOn: isTask(record.id, projectKey(root)), code, command };
 }

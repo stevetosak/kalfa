@@ -122,6 +122,7 @@ interface SyncDeps {
 	writeRules: () => string[];
 	project?: string;
 	prompter?: Prompter;
+	adapters: ReadonlyMap<string, Adapter>;
 }
 
 /** A command of the sync Module; it runs with the Module off too, since it is what turns it on. */
@@ -135,6 +136,7 @@ async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsO
 		sharedCheckouts: () => sharedMains(io, project?.root, projects),
 		writeRules: () => refreshEachHarness(io.env, adapters.values()).problems,
 		project: project && projectKey(project.root),
+		adapters,
 		prompter: process.stdin.isTTY && process.stdout.isTTY ? (await import('../prompter.ts')).inquirerPrompter : undefined,
 	};
 }
@@ -167,10 +169,19 @@ export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToSha
 	};
 }
 
+/** `kalfa pickup`, the Module's too (modules/sync/pickup.ts). */
+export function pickupCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, loadPickup: () => Promise<SyncRun>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
+	return {
+		summary: 'Go on here with the unfinished code of another machine: its commits and edits come into a worktree; without a name, list what there is',
+		usage: 'kalfa pickup [<task or branch>] [--from <machine>]',
+		run: async (args, io) => (await loadPickup())(args, io, await syncDeps(io, adapters, threadsToShare, projects)),
+	};
+}
+
 /** `kalfa away`, the Module's too (modules/sync/away.ts). */
 export function awayCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, loadAway: () => Promise<SyncRun>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
 	return {
-		summary: 'Before you leave this machine: send its memory to the others at once, and name the code of open Tasks that is here alone',
+		summary: 'Before you leave this machine: send its memory and its unfinished code to the others at once, and name the code that is here alone',
 		usage: 'kalfa away',
 		run: async (args, io) => (await loadAway())(args, io, await syncDeps(io, adapters, threadsToShare, projects)),
 	};
