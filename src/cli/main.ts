@@ -3,7 +3,7 @@ import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
 import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
-import { followWrite, loadAway, loadHomeSync, loadMachines, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
+import { followWrite, loadAway, loadHomeSync, loadMachines, loadPickup, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
 import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
@@ -16,7 +16,7 @@ import { notesCommand } from './commands/notes.ts';
 import { planCommand } from './commands/plan.ts';
 import { recapCommand } from './commands/recap.ts';
 import { ruleCommand } from './commands/rule.ts';
-import { awayCommand, syncCommand } from './commands/sync.ts';
+import { awayCommand, pickupCommand, syncCommand } from './commands/sync.ts';
 import { sectionCommand, taskCommand } from './commands/task.ts';
 import type { Io } from './io.ts';
 import { version } from './version.ts';
@@ -34,7 +34,7 @@ export const commands: Readonly<Record<string, Command>> = {
 	link: linkCommand(() => packageRoot()),
 	unlink: unlinkCommand(() => packageRoot()),
 	hook: hookCommand(adapters, registry, loadHomeSync),
-	task: taskCommand(adapters, registry, nameThreadSessions),
+	task: taskCommand(adapters, registry, nameThreadSessions, loadHomeSync),
 	section: sectionCommand(adapters, registry),
 	plan: planCommand,
 	recap: recapCommand,
@@ -42,6 +42,7 @@ export const commands: Readonly<Record<string, Command>> = {
 	rule: ruleCommand(adapters, moduleDirs),
 	sync: syncCommand(adapters, threadsToShare, { loadCommands: loadSyncCommands, loadMachines }),
 	away: awayCommand(adapters, threadsToShare, loadAway),
+	pickup: pickupCommand(adapters, threadsToShare, loadPickup),
 	notes: notesCommand,
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
 };

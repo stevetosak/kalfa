@@ -62,7 +62,7 @@ function assertStarted(world: Machine, bare: string): void {
 	const settings = loadSettings(world.env);
 	assert.deepEqual([settings['sync-list'], settings.modules, settings.settings?.sync], [[LIST], ['memory', 'plans', 'requests', 'sync'], { remote: bare, 'idle-minutes': 0 }]);
 	assert.match(readFileSync(settingsPath(world.env), 'utf8'), /^# the Operator's own line\n/);
-	assert.deepEqual(readdirSync(`${shared}.sync`).sort(), ['lock', 'machine', 'machine.json', 'state.json', 'typed']);
+	assert.deepEqual(readdirSync(`${shared}.sync`).sort(), ['lock', 'machine', 'machine.json', 'sent.git', 'state.json', 'typed']);
 }
 
 test('on the first machine init shows what leaves it and changes nothing; with --yes the remote gets one commit with the Personal layer and the listed projects', async () => {

@@ -57,6 +57,7 @@ export const loadSyncCommands = async () => (await import('../../modules/sync/co
 /** Of its own, since booster asks it often and it needs no scanner. */
 export const loadMachines = async () => (await import('../../modules/sync/machines-command.ts')).machines;
 export const loadAway = async () => (await import('../../modules/sync/away.ts')).away;
+export const loadPickup = async () => (await import('../../modules/sync/pickup.ts')).pickup;
 
 /** The sync of a machine that has one, for its session starts and `kalfa doctor`; loaded only there, for the same reason. */
 export const loadHomeSync: HomeSyncOf = async (env, settings) => (isSyncOn(settings) ? (await import('../../modules/sync/view.ts')).homeSync(env) : undefined);

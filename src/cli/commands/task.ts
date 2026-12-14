@@ -9,6 +9,7 @@ import { KalfaError } from '../../core/errors.ts';
 import { oneLine } from '../../core/one-line.ts';
 import { parsePlan } from '../../core/plans.ts';
 import { currentBranch, headCommit } from '../../core/git.ts';
+import type { HomeSyncOf } from '../../core/home-sync.ts';
 import type { HostSession } from '../../core/host-session.ts';
 import { thisMachine } from '../../core/machine-name.ts';
 import type { ModuleDefinition } from '../../core/modules.ts';
@@ -16,6 +17,7 @@ import { isOrchestrator, markWork, ownTaskId } from '../../core/own-task.ts';
 import type { Project } from '../../core/project.ts';
 import { checkDoneWhen, closeParts, LISTED_MAX, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart } from '../../core/task-record.ts';
 import type { NameThreadSessions } from '../../core/task-migration.ts';
+import { loadSettings } from '../../core/settings.ts';
 import { missingBranches } from '../../core/task-branches.ts';
 import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
@@ -79,7 +81,14 @@ export function startTask(project: Project, id: string, task: NewTask, env: Node
 	return started.path;
 }
 
-export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions = () => []): Command {
+/** What to say of the Tasks whose branch is not here, with the unfinished code that another machine sent of it. */
+async function missingWithCode(records: readonly TaskRecord[], root: string, env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<Map<string, string>> {
+	const missing = missingBranches(records, root, env);
+	const code = missing.size ? (await homeSyncOf?.(env, loadSettings(env)))?.view().code : undefined;
+	return code ? missingBranches(records, root, env, code) : missing;
+}
+
+export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions = () => [], homeSyncOf?: HomeSyncOf): Command {
 	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
 		async start(args, io) {
 			const { values, positionals } = parseCommandArgs(args, { ...taskOption, plan: { type: 'string' }, 'done-when': { type: 'string' } }, true);
@@ -149,7 +158,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 				return 0;
 			}
 			if (!records.length) io.out('no Task Records');
-			const missing = missingBranches(records, project.root, io.env);
+			const missing = await missingWithCode(records, project.root, io.env, homeSyncOf);
 			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${missing.has(r.id) ? `[${missing.get(r.id)}]  ` : ''}${oneLine(r.header.goal, LISTED_MAX)}`);
 			return 0;
 		},

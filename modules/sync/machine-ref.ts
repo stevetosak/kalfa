@@ -1,25 +1,27 @@
-// This machine's ref on the remote (machines.ts): what it says of itself to the
-// others. Each send replaces the one commit there, which has no parent, so the
-// remote keeps no history of it. It goes out beside the branch and not with it:
-// a merge that waits for a person holds the branch alone.
+// This machine's refs on the remote (machines.ts): what it says of itself to the
+// others, and the unfinished code of its checkouts. Each send replaces the one
+// commit of a ref, which has no parent, so the remote keeps no history of it.
+// What says that there is code and the code itself go out in one push, all of it
+// or nothing, so no machine hears of code that is not there. They go beside the
+// branch and not with it: a merge that waits for a person holds the branch alone.
 import { isDeepStrictEqual } from 'node:util';
 import type { HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { machineName } from '../../src/core/machine-name.ts';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
-import { formatText } from '../../src/core/memory/home-format.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
+import { hasTurns } from './checkout-store.ts';
 import type { Git } from './git-run.ts';
 import { commitOf, homeGit } from './home-git.ts';
 import { sessionsInWork } from './in-work.ts';
-import { FORMAT_FILE, KNOWN_MACHINES, lastPrompt, machineText, type MachineState, openPromptNote, readMachine, STATE_FILE, twinHelp, twinLine } from './machines.ts';
+import type { Deadline } from './limited-git.ts';
+import { lookAtCheckouts } from './look.ts';
+import { KNOWN_MACHINES, knownMachines, lastPrompt, type MachineState, openPromptNote, type OtherMachine, readMachine, twinHelp, twinLine } from './machines.ts';
 import { type AskWithoutLogin, provePrivate } from './private-remote.ts';
-import { Late, RemoteHome } from './remote-home.ts';
-import { syncTarget } from './settings.ts';
-import { knownHostsPath, machineLockPath, noteOwnRef, ownRef, readState } from './sync-folder.ts';
-
-/** The commit that this machine sent last, so it knows what the remote has from it. A ref of its own, since a fetch at the same moment writes to the ones of the machines. */
-const SENT_REF = 'refs/kalfa/sent';
+import { Late, type RefChange, RemoteHome } from './remote-home.ts';
+import { type Refs, SentRefs } from './sent-refs.ts';
+import { type SyncTarget, syncTarget } from './settings.ts';
+import { knownHostsPath, machineLockPath, noteOwnRef, type OwnRef, ownRef, readState } from './sync-folder.ts';
 
 export interface MachineSend {
 	/** Who knows the sessions of this machine (in-work.ts). */
@@ -28,7 +30,9 @@ export interface MachineSend {
 	branchSent?: boolean;
 	/** Read what the other machines say too: nothing else does while the branch is held up. */
 	fetch?: boolean;
-	/** How long it may take as a whole, and how long it waits for another send. */
+	/** Look at every checkout that is stored here, not only at those with unfinished code or a turn since the last look. */
+	all?: boolean;
+	/** How long it may take as a whole, but for large code, and how long it waits for another send. */
 	limitMs?: number;
 	waitMs?: number;
 	ask?: AskWithoutLogin;
@@ -55,14 +59,6 @@ async function machineLock(home: string, waitMs: number) {
 /** Whether the two say the same of the mark and of the work; the time of the last sync alone is no news. */
 const isSame = (a: MachineState, b: MachineState): boolean => a.prompt === b.prompt && isDeepStrictEqual(a.sessions, b.sessions);
 
-/** A commit without a parent that holds the state, in the number of this kalfa's home format. */
-function commitState(git: Git, state: MachineState): string {
-	const blob = (text: string) => git.run(['hash-object', '-w', '--stdin'], { input: text }).trim();
-	const files = { [FORMAT_FILE]: formatText, [STATE_FILE]: machineText(state) };
-	const tree = git.run(['mktree'], { input: Object.entries(files).map(([path, text]) => `100644 blob ${blob(text)}\t${path}\n`).join('') }).trim();
-	return git.run(['commit-tree', '-m', state.machine, tree]).trim();
-}
-
 /** Sends what this machine says of itself when the remote has something else. It throws only on a fault of kalfa's own. */
 export async function sendMachine(env: NodeJS.ProcessEnv, options: MachineSend): Promise<MachineSent> {
 	const home = syncTarget(env) && twoHomes(env)?.shared;
@@ -72,7 +68,9 @@ export async function sendMachine(env: NodeJS.ProcessEnv, options: MachineSend):
 	const lock = await machineLock(home, options.waitMs ?? 0);
 	if (!lock) return { outcome: 'busy' };
 	try {
-		const sent = await sendUnderLock(env, home, deadline, options);
+		let sent = await new MachineRun(env, home, deadline, options).run();
+		// A long send can outlast the wait of the turns that ended meanwhile: each left its mark, and their work goes out here.
+		for (let round = 1; round < ROUNDS && sent.outcome === 'sent' && hasTurns(home); round++) sent = await new MachineRun(env, home, deadline, options).run();
 		noteOwnRef(home, sent.reason);
 		return sent;
 	} catch (error) {
@@ -85,43 +83,123 @@ export async function sendMachine(env: NodeJS.ProcessEnv, options: MachineSend):
 	}
 }
 
-async function sendUnderLock(env: NodeJS.ProcessEnv, home: string, deadline: number, { hostOf, branchSent, fetch, ask }: MachineSend): Promise<MachineSent> {
-	const target = syncTarget(env)!;
-	const git = homeGit(home);
-	const remote = new RemoteHome(home, target, knownHostsPath(home), deadline);
-	const { name } = machineName(env);
-	const own = ownRef(home);
-	if (fetch) await remote.fetchMachines();
-	const state: MachineState = { schema: 1, machine: name, id: own.id, ...optional({ synced: readState(home).synced, prompt: lastPrompt(home), sessions: sessionsInWork(env, hostOf) }) };
-	let known = ofName(git, SENT_REF, name);
-	const there = ofName(git, `${KNOWN_MACHINES}${name}`, name);
-	const isOwn = !there || there.state?.id === own.id;
-	if (known?.state && isSame(known.state, state) && isOwn && !branchSent && !own.fault) return { outcome: 'same' };
-	const open = await provePrivate(home, target.remote, { ask, deadline });
-	if (open) return { outcome: 'held', reason: open.reason };
-	const commit = commitState(git, state);
-	for (let round = 0; round < ROUNDS; round++) {
-		if ((await remote.replaceMachine(name, known?.commit, commit)) === 'sent') {
-			git.run(['update-ref', SENT_REF, commit]);
-			return { outcome: 'sent' };
-		}
-		// The answer to an earlier send was lost, someone took the ref away, or another machine has this name.
-		await remote.fetchMachines();
-		known = ofName(git, `${KNOWN_MACHINES}${name}`, name);
-		if (known && known.state?.id !== own.id) return { outcome: 'held', reason: `${twinLine({ name, at: '', ...known })} ${twinHelp(name)}` };
-	}
-	return { outcome: 'held', reason: 'the remote moved during each try; the next one goes on' };
+/** How long the code may take beyond the rest, in which a bundle of the largest size gets through a slow line. Nobody waits for it. */
+const CODE_MS = 15 * 60_000;
+/** Code of more bytes than this goes out after the state, so the mark of the machine in use does not wait for it. */
+const LARGE = 1024 * 1024;
+
+/** What is to be on the remote where it differs from what is there. */
+function changesTo(wanted: Refs, known: Refs): RefChange[] {
+	return [...new Set([...known.keys(), ...wanted.keys()])].filter((ref) => known.get(ref) !== wanted.get(ref)).map((ref) => ({ ref, known: known.get(ref), commit: wanted.get(ref) }));
 }
 
 /** The entries that have a value: the state names nothing that is not known. */
 const optional = <T extends object>(entries: T): T => Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined)) as T;
 
-/** The commit at `ref` with what it says; none when it is one from before this machine had the name `name`, which is at another place on the remote. */
-function ofName(git: Git, ref: string, name: string): { commit: string; state?: MachineState; problem?: string } | undefined {
-	const commit = commitOf(git, ref);
-	if (!commit) return undefined;
-	const { state, problem } = readMachine(git, name, commit, '');
-	return state && state.machine !== name ? undefined : { commit, state, problem };
+/** One send, by the process that has the lock. */
+class MachineRun {
+	private readonly env: NodeJS.ProcessEnv;
+	private readonly home: string;
+	private readonly deadline: Deadline;
+	private readonly options: MachineSend;
+	private readonly target: SyncTarget;
+	private readonly git: Git;
+	private readonly remote: RemoteHome;
+	private readonly name: string;
+	private readonly own: OwnRef;
+	private readonly refs: SentRefs;
+	/** What the remote has under this name, as far as it is known here. */
+	private known: Refs;
+
+	constructor(env: NodeJS.ProcessEnv, home: string, deadline: Deadline, options: MachineSend) {
+		this.env = env;
+		this.home = home;
+		this.deadline = deadline;
+		this.options = options;
+		this.target = syncTarget(env)!;
+		this.git = homeGit(home);
+		this.remote = new RemoteHome(home, this.target, knownHostsPath(home), deadline);
+		this.name = machineName(env).name;
+		this.own = ownRef(home);
+		this.refs = new SentRefs(home, this.name);
+		this.known = this.refs.sent();
+	}
+
+	async run(): Promise<MachineSent> {
+		const { hostOf, fetch, ask, all } = this.options;
+		if (fetch) await this.remote.fetchMachines();
+		try {
+			const checkouts = await lookAtCheckouts(this.home, this.env, knownMachines(this.git).filter(({ name }) => name !== this.name), all);
+			const state: MachineState = { schema: 1, machine: this.name, id: this.own.id, ...optional({ synced: readState(this.home).synced, prompt: lastPrompt(this.home), sessions: sessionsInWork(this.env, hostOf) }) };
+			const bundles = this.refs.bundlesTree(checkouts);
+			const code = this.refs.codeCommits(checkouts);
+			const isStateNew = this.isStateNew(state);
+			if (!isStateNew && !this.isCodeNew(bundles, code)) return { outcome: 'same' };
+			const open = await provePrivate(this.home, this.target.remote, { ask, deadline: this.deadline });
+			if (open) return { outcome: 'held', reason: open.reason };
+			return await this.sendBoth(state, bundles, code, isStateNew);
+		} finally {
+			this.refs.clean();
+		}
+	}
+
+	/** Whether the others do not have this state yet, or something was wrong with the last send. */
+	private isStateNew(state: MachineState): boolean {
+		const before = this.known.get(this.refs.machineRef);
+		const said = before && this.refs.read(before).state;
+		return !said || !isSame(said, state) || !this.isOwnThere() || !!this.options.branchSent || !!this.own.fault;
+	}
+
+	/** What the last fetch found under this name; none when there was nothing. */
+	private there(): OtherMachine | undefined {
+		const commit = commitOf(this.git, `${KNOWN_MACHINES}${this.name}`);
+		return commit ? readMachine(this.git, this.name, commit, '') : undefined;
+	}
+
+	private isOwnThere(): boolean {
+		const there = this.there();
+		return !there || there.state?.id === this.own.id;
+	}
+
+	private isCodeNew(bundles: string | undefined, code: Refs): boolean {
+		const before = this.known.get(this.refs.machineRef);
+		return !before || this.refs.bundlesOf(before) !== bundles || changesTo(code, this.codeOf(this.known)).length > 0;
+	}
+
+	private codeOf(refs: Refs): Refs {
+		return new Map([...refs].filter(([ref]) => ref !== this.refs.machineRef));
+	}
+
+	private async sendBoth(state: MachineState, bundles: string | undefined, code: Refs, isStateNew: boolean): Promise<MachineSent> {
+		const { machineRef } = this.refs;
+		const isLarge = this.refs.sizeOf(changesTo(code, this.known).flatMap(({ ref }) => code.get(ref) ?? [])) > LARGE;
+		if (isLarge && isStateNew) {
+			const before = this.known.get(machineRef);
+			const alone = this.refs.stateCommit(state, before && this.refs.bundlesOf(before));
+			const first = await this.send((known) => new Map([...known, [machineRef, alone]]), this.deadline);
+			if (first.outcome !== 'sent') return first;
+		}
+		const wanted = new Map([...code, [machineRef, this.refs.stateCommit(state, bundles)]]);
+		return this.send(() => wanted, isLarge ? Math.max(this.deadline, Date.now() + CODE_MS) : this.deadline);
+	}
+
+	/** Brings the remote to what `wanted` makes of the refs it has. */
+	private async send(wanted: (known: Refs) => Refs, until: Deadline): Promise<MachineSent> {
+		const from = new RemoteHome(this.refs.dir, this.target, knownHostsPath(this.home), until);
+		for (let round = 0; round < ROUNDS; round++) {
+			const next = wanted(this.known);
+			if ((await from.replace(changesTo(next, this.known))) === 'sent') {
+				this.known = next;
+				this.refs.note(next);
+				return { outcome: 'sent' };
+			}
+			// The answer to an earlier send was lost, someone took the refs away, or another machine has this name.
+			await this.remote.fetchMachines();
+			if (!this.isOwnThere()) return { outcome: 'held', reason: `${twinLine(this.there()!)} ${twinHelp(this.name)}` };
+			this.known = await this.remote.refsOf(this.name);
+		}
+		return { outcome: 'held', reason: 'the remote moved during each try; the next one goes on' };
+	}
 }
 
 /**
@@ -138,8 +216,9 @@ export async function forgetMachine(env: NodeJS.ProcessEnv, name: string, limitM
 	await remote.fetchMachines();
 	const ref = `${KNOWN_MACHINES}${name}`;
 	const commit = commitOf(git, ref);
-	if (!commit) throw new KalfaError(`the remote knows no machine ${name}`);
-	if (readMachine(git, name, commit, '').state?.id === ownRef(home).id) throw new KalfaError(`${name} is what this machine says of itself`);
-	if ((await remote.replaceMachine(name, commit, undefined)) === 'moved') throw new KalfaError(`${name} sent something new at this moment, so it is there; nothing was removed`);
+	const there = await remote.refsOf(name);
+	if (!commit && !there.size) throw new KalfaError(`the remote knows no machine ${name}`);
+	if (commit && readMachine(git, name, commit, '').state?.id === ownRef(home).id) throw new KalfaError(`${name} is what this machine says of itself`);
+	if ((await remote.replace([...there].map(([gone, known]) => ({ ref: gone, known })))) === 'moved') throw new KalfaError(`${name} sent something new at this moment, so it is there; nothing was removed`);
 	git.run(['update-ref', '-d', ref]);
 }

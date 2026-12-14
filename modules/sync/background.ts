@@ -30,19 +30,20 @@ export interface Apart {
 /**
  * Sends what waits here. Each part goes out on its own, so one that is held up
  * holds up no other: a merge that waits for a person stops the branch alone.
- * The second part is what this machine says of itself (machine-ref.ts), and the
- * Code bundles (Part 7 of docs/plan-memory-sync.md) go with it. While the branch
- * is held up, this part also asks what the other machines say, since the branch
- * brings none of it in then.
+ * The second part is what this machine says of itself, with the unfinished code
+ * of its checkouts (machine-ref.ts): of those where a turn ended and those that
+ * had some before, and of every stored one when the machine is idle (`all`).
+ * While the branch is held up, this part also asks what the other machines say,
+ * since the branch brings none of it in then.
  */
-export async function sendWaiting(env: NodeJS.ProcessEnv, { after, hostOf }: Apart): Promise<void> {
+export async function sendWaiting(env: NodeJS.ProcessEnv, { after, hostOf }: Apart, all = false): Promise<void> {
 	let branch: SyncResult | undefined;
 	try {
 		branch = await syncHome(env, { ifNeeded: true, limitMs: RUN_MS, waitMs: RUN_MS });
 		after(branch);
 	} finally {
 		const isHeld = branch?.outcome === 'stopped' || branch?.outcome === 'refused';
-		await sendMachine(env, { hostOf, branchSent: !!branch?.sent, fetch: isHeld, limitMs: RUN_MS, waitMs: RUN_MS });
+		await sendMachine(env, { hostOf, branchSent: !!branch?.sent, fetch: isHeld, all, limitMs: RUN_MS, waitMs: RUN_MS });
 	}
 }
 
@@ -82,7 +83,7 @@ async function sendWhenIdle(env: NodeJS.ProcessEnv, apart: Apart, built: () => n
 		for (let seen = 0; (await untilIdle(env, home, idleMs)) && seen !== lastWork(home); ) {
 			if (built() !== startedWith) break;
 			seen = lastWork(home);
-			await sendWaiting(env, apart);
+			await sendWaiting(env, apart, true);
 		}
 	} finally {
 		lock.release();

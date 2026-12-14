@@ -4,7 +4,7 @@
 // may be in any object that reaches the remote.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -22,7 +22,7 @@ import { openThread, writeThread } from '../requests/threads.ts';
 import { forgetMachine, type MachineSend, sendMachine } from './machine-ref.ts';
 import { KNOWN_MACHINES, lastPrompt, MACHINES, machinesOf, openPromptNote, STATE_FILE, workWords } from './machines.ts';
 import { git, KEY, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
-import { mergeDir, readOwnRef, readProof, typedPath } from './sync-folder.ts';
+import { mergeDir, readOwnRef, readProof, sentDir, typedPath } from './sync-folder.ts';
 
 /** A word that only the Local side has. */
 const LOCAL = 'quokka';
@@ -165,13 +165,16 @@ test('two machines with one name do not replace what the other says: the second 
 });
 
 test('a push whose answer was lost, and a ref that was taken away, are sent again', async () => {
-	const { one, two, bare } = await twoMachines();
+	const { root, one, two, bare } = await twoMachines();
 	types(one, 2);
 	await send(one);
-	const sent = commitAt(bare, 'one');
+	const before = join(root, 'before');
+	cpSync(sentDir(one.home), before, { recursive: true });
 	types(one, 1);
 	await send(one);
-	git(one.home, 'update-ref', 'refs/kalfa/sent', sent);
+	// This machine knows only what it sent before the last one.
+	rmSync(sentDir(one.home), { recursive: true });
+	renameSync(before, sentDir(one.home));
 	types(one);
 	assert.equal(await send(one), 'sent');
 

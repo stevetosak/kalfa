@@ -1,8 +1,9 @@
 // The remote's side of a Shared home: the one branch that every machine shares,
-// and a ref for each machine with what it says of itself (machines.ts). Both are
-// read into refs of this home and written from commits of it. The remote is
-// named by its URL in each command, so the home's own git settings hold nothing
-// of it.
+// a ref for each machine with what it says of itself (machines.ts), and one for
+// each checkout whose unfinished code a machine sent. The first two are read into
+// refs of this home with each fetch, and the code only when `kalfa pickup` asks
+// for it. The remote is named by its URL in each command, so the home's own git
+// settings hold nothing of it.
 import { KalfaError } from '../../src/core/errors.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -10,7 +11,7 @@ import type { Git } from './git-run.ts';
 import { ALONE, homeGit } from './home-git.ts';
 import { type Deadline, gitUntil, type RemoteRun } from './limited-git.ts';
 import { remoteFault, sshCommand } from './remote.ts';
-import { KNOWN_MACHINES, MACHINES } from './machines.ts';
+import { CODE, KNOWN_MACHINES, MACHINES } from './machines.ts';
 import type { SyncTarget } from './settings.ts';
 
 /** The branch that every machine shares. It is not a name that a rule protects. */
@@ -24,6 +25,13 @@ const FETCH = ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no
 
 /** git's words for a push that did not fit what the remote has now. */
 const MOVED = /\[(?:remote )?rejected\].*(?:fetch first|non-fast-forward|cannot lock ref|failed to update ref|reference already exists|stale info)/;
+
+/** A ref of the remote that gets another commit: the one it has as far as it is known here, none when it has none, and the new one, none to take the ref away. */
+export interface RefChange {
+	ref: string;
+	known?: string;
+	commit?: string;
+}
 
 /** The remote did not answer in the time a sync has. */
 export class Late extends KalfaError {
@@ -96,9 +104,27 @@ export class RemoteHome {
 		return pushed;
 	}
 
-	/** Puts `commit` in the place of `known` at the machine `name`, or takes its ref away without a `commit`; `moved` when the remote has another one there. */
-	replaceMachine(name: string, known: string | undefined, commit: string | undefined): Promise<'sent' | 'moved'> {
-		const ref = `${MACHINES}${name}`;
-		return this.pushRef(`--force-with-lease=${ref}:${known ?? ''}`, this.target.remote.url, `${commit ?? ''}:${ref}`);
+	/** Replaces refs, all of them or none; `moved` when the remote has another commit than the known one in one of them. */
+	async replace(changes: readonly RefChange[]): Promise<'sent' | 'moved'> {
+		// A push that names nothing would push what git thinks is meant.
+		if (!changes.length) return 'sent';
+		const leases = changes.map(({ ref, known = '' }) => `--force-with-lease=${ref}:${known}`);
+		return this.pushRef(...(changes.length > 1 ? ['--atomic'] : []), ...leases, this.target.remote.url, ...changes.map(({ ref, commit = '' }) => `${commit}:${ref}`));
+	}
+
+	/** The refs of the machine `name` on the remote with the commit of each: what it says of itself, and its code. */
+	async refsOf(name: string): Promise<Map<string, string>> {
+		const run = await this.run(['ls-remote', this.target.remote.url, `${MACHINES}${name}`, `${CODE}${name}/*`]);
+		if (run.code !== 0) throw new KalfaError(remoteFault(run.err));
+		return new Map(run.out.split('\n').filter(Boolean).map((line) => line.split('\t').reverse() as [string, string]));
+	}
+
+	/** Reads what a machine says of itself and the code of one of its checkouts, both as they are at one moment, into refs of the same names here; false when the remote has no such code any more. */
+	async fetchCode(machine: string, checkout: string): Promise<boolean> {
+		const refs = [`${MACHINES}${machine}`, `${CODE}${machine}/${checkout}`];
+		const run = await this.run([...FETCH, this.target.remote.url, ...refs.map((ref) => `+${ref}:${ref}`)]);
+		if (run.code === 0) return true;
+		if (/couldn't find remote ref/i.test(run.err)) return false;
+		throw new KalfaError(remoteFault(run.err));
 	}
 }

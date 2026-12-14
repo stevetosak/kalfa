@@ -4,14 +4,26 @@
 // a Task Record, the one place where a Module runs ahead of the Core.
 import type { Settings } from './settings.ts';
 
+/** Unfinished code on another of the Operator's machines, which `kalfa pickup <branch>` brings here. */
+export interface CodeElsewhere {
+	machine: string;
+	/** The key of its project. */
+	project: string;
+	branch: string;
+}
+
 /** The sync of this machine in words, for a session start and `kalfa doctor`. */
 export interface SyncView {
 	/** When a sync last came to its end, what waits here, and what stands in the way, for the agent. */
 	line: string;
 	/** The same in a few words, for the Operator's summary; none while something stands in the way, which the line says. */
 	short?: string;
-	/** What each of the Operator's other machines last said of itself, one line each; none while there is no other. */
+	/** The unfinished code of this machine that does not go to the others, with the reason, one line each. */
+	held?: string[];
+	/** What each of the Operator's other machines last said of itself, and the unfinished code there that is not here, one line each; none while there is no other. */
 	machines?: string[];
+	/** That code, for what is said of a Task whose branch is not here. */
+	code?: CodeElsewhere[];
 	/** The Tasks of workers and orchestrators that closed on another machine since the last session here. */
 	closed?: string[];
 }

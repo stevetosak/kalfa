@@ -30,7 +30,9 @@ async function stopped(m: Machines, options?: MakeOptions): Promise<string> {
 	return result.state === 'stopped' ? result.reason : '';
 }
 
-const apply = (m: Machines, bundle = readCodeBundle(m.bundle)!) => applyCodeBundle(m.two, m.bundle, bundle);
+/** Where the bundles of these tests come from; the way back, which asks for it, has its own (way-back.test.ts). */
+const SOURCE = { machine: 'one', checkout: 'app' };
+const apply = (m: Machines, bundle = readCodeBundle(m.bundle)!) => applyCodeBundle(m.two, m.bundle, bundle, SOURCE);
 
 /** Commits and edits of each kind: a changed, a staged, a removed, a new, an executable and a linked file, and a name that is no ASCII. */
 function unfinished(root: string): void {
@@ -90,9 +92,9 @@ test('the work goes on on the second machine and comes back to the first one', a
 	write(m.two, { 'new.txt': 'new, changed on two\n' });
 	const bundle = await made(m, {}, m.two);
 	// The first machine still has its edits: they go only when someone puts them away.
-	assert.throws(() => applyCodeBundle(m.one, m.bundle, bundle), /has changes of its own that are not committed: new\.txt/);
+	assert.throws(() => applyCodeBundle(m.one, m.bundle, bundle, SOURCE), /has changes of its own that are not committed: new\.txt/);
 	git(m.one, 'reset', '-q', '--hard');
-	assert.deepEqual(applyCodeBundle(m.one, m.bundle, bundle), { commits: 1, edits: true });
+	assert.deepEqual(applyCodeBundle(m.one, m.bundle, bundle, SOURCE), { commits: 1, edits: true });
 	assert.equal(read(m.one, 'a.txt'), 'second\n');
 	assert.equal(read(m.one, 'new.txt'), 'new, changed on two\n');
 });
@@ -188,7 +190,7 @@ test('a worktree that kalfa makes for the Task starts at a commit the bundle sta
 	commit(seed, { 'later.txt': 'later\n' });
 	git(m.origin, 'fetch', '-q', seed, 'main:main');
 	const { path } = prepareWorktree(m.two, bundle.branch, undefined, bundle.base[0]);
-	assert.deepEqual(applyCodeBundle(path, m.bundle, bundle), { commits: 1, edits: false });
+	assert.deepEqual(applyCodeBundle(path, m.bundle, bundle, SOURCE), { commits: 1, edits: false });
 	assert.equal(git(path, 'rev-parse', 'feat/x'), bundle.head);
 });
 
@@ -450,7 +452,7 @@ test('two worktrees of one repository at the same moment give two bundles, each 
 	assert.deepEqual(await Promise.all([run(m.one, dirs[0]), run(linked, dirs[1])]), [0, 0]);
 	assert.deepEqual(stateOf(join(m.dir, 'one')), before);
 	assert.deepEqual(dirs.map((dir) => readCodeBundle(dir)!.branch), ['feat/x', 'feat/y']);
-	applyCodeBundle(m.two, dirs[0], readCodeBundle(dirs[0])!);
+	applyCodeBundle(m.two, dirs[0], readCodeBundle(dirs[0])!, SOURCE);
 	assert.equal(read(m.two, 'a.txt'), 'edited in x\n');
 	assert.ok(!existsSync(join(m.two, 'y.txt')));
 });

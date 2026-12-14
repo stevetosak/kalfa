@@ -19,7 +19,7 @@ export interface TaskWorktreeDeps {
 }
 
 /** Builds the checkout at `root` and says what came of it; nothing to say where there is no project file, since nothing is built there. */
-function buildNote(root: string, { adapters, env }: TaskWorktreeDeps): string | undefined {
+export function buildNote(root: string, { adapters, env }: TaskWorktreeDeps): string | undefined {
 	try {
 		const project = loadProject(root);
 		if (!project?.file) return undefined;

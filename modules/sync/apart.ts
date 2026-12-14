@@ -10,6 +10,7 @@ import { hasWritten } from '../../src/core/memory/home.ts';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { packageRoot } from '../../src/core/package-root.ts';
+import { noteTurn } from './checkout-store.ts';
 import { syncTarget } from './settings.ts';
 import { waiterPath, workPath } from './sync-folder.ts';
 
@@ -45,14 +46,15 @@ function isWaitedFor(home: string): boolean {
 
 /**
  * Starts the sync apart from this process, its output and its terminal, so it
- * goes on when the harness or its window ends. Nothing on a machine that does
- * not sync.
+ * goes on when the harness or its window ends. `checkout`: where the turn was,
+ * whose unfinished code goes along. Nothing on a machine that does not sync.
  */
-export function startApart(env: NodeJS.ProcessEnv, when: When): void {
+export function startApart(env: NodeJS.ProcessEnv, when: When, checkout?: string): void {
 	const target = syncTarget(env);
 	const home = target && twoHomes(env)?.shared;
 	if (!home) return;
 	noteWork(home);
+	if (checkout) noteTurn(home, checkout);
 	if (when === 'idle' && (!target.idleMs || isWaitedFor(home))) return;
 	const args = [program(), 'sync', BACKGROUND, ...(when === 'idle' ? ['--idle'] : [])];
 	// In the folder of the sync, which is there as long as the machine syncs; a worktree can go.

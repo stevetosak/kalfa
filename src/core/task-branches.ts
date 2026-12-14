@@ -2,20 +2,26 @@
 // the Task Record of a Shared project travels and its code does not, so a Task
 // can be open here whose branch only another machine has, or one whose code
 // only this machine has.
+import type { CodeElsewhere } from './home-sync.ts';
 import { isShared } from './memory/homes.ts';
 import { projectKey } from './memory/home.ts';
 import { branchesOf, changedFiles, checkoutsByBranch, unpushedOn } from './git.ts';
 import type { TaskRecord } from './task-record.ts';
 
-/** What to say of the branch of each Task of `records` that is open and has none here, by the Task's id. Only in a Shared project, since the records of any other are written on this machine alone. */
-export function missingBranches(records: readonly TaskRecord[], root: string, env: NodeJS.ProcessEnv): Map<string, string> {
+/** What to say of the branch of each Task of `records` that is open and has none here, by the Task's id. Only in a Shared project, since the records of any other are written on this machine alone. `code`: the unfinished code that the other machines sent. */
+export function missingBranches(records: readonly TaskRecord[], root: string, env: NodeJS.ProcessEnv, code: readonly CodeElsewhere[] = []): Map<string, string> {
 	const open = records.filter(({ header }) => header.status === 'open' && header.branch);
-	if (!open.length || !isShared(env, projectKey(root))) return new Map();
+	const key = projectKey(root);
+	if (!open.length || !isShared(env, key)) return new Map();
 	const { here, origin } = branchesOf(root);
+	const sent = (branch: string): string => {
+		const on = code.filter((found) => found.project === key && found.branch === branch).map(({ machine }) => machine);
+		return on.length ? `; its unfinished code is on ${on.join(' and ')}: kalfa pickup ${branch}` : '';
+	};
 	return new Map(
 		open
 			.filter(({ header }) => !here.has(header.branch!))
-			.map(({ id, header: { branch } }) => [id, origin.has(branch!) ? `the branch ${branch} is on origin and not on this machine` : `the branch ${branch} is not on this machine, nor on origin as of the last fetch`]),
+			.map(({ id, header: { branch } }) => [id, `the branch ${branch} is ${origin.has(branch!) ? 'on origin and not on this machine' : 'not on this machine, nor on origin as of the last fetch'}${sent(branch!)}`]),
 	);
 }
 

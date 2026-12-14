@@ -77,19 +77,27 @@ export const filesOf = (dir: string): Record<string, string> =>
 			.map((path) => [path, readFileSync(join(dir, path), 'utf8')]),
 	);
 
-/** `one` has pushed a first record and `two` has it. `remote` is the URL in the settings, the bare repository itself when not given; `idle` the idle minutes, none so that no test leaves a process that waits. */
+/** One more machine, which has what the remote `bare` has. */
+function joined(root: string, name: string, bare: string, remote: string, settings: string): Machine {
+	const machine = machineAt(root, name, remote, settings);
+	mkdirSync(join(machine.home, '..'), { recursive: true });
+	git(root, 'clone', '-q', '--branch', BRANCH, '--origin', 'seed', bare, machine.home);
+	git(machine.home, 'update-ref', REMOTE_REF, 'HEAD');
+	return machine;
+}
+
+/** `one` has pushed a first record and `two` has it; `joins` adds one more machine. `remote` is the URL in the settings, the bare repository itself when not given; `idle` the idle minutes, none so that no test leaves a process that waits. */
 export async function twoMachines({ remote, settings = '', idle = 0 }: { remote?: string; settings?: string; idle?: number } = {}) {
 	const root = tempDir();
 	const bare = join(root, 'remote.git');
 	git(root, 'init', '-q', '--bare', bare);
-	const [one, two] = ['one', 'two'].map((name) => machineAt(root, name, remote ?? bare, `    idle-minutes: ${idle}\n${settings}`)) as [Machine, Machine];
+	const own = `    idle-minutes: ${idle}\n${settings}`;
+	const one = machineAt(root, 'one', remote ?? bare, own);
 	one.write({ [join('personal', 'a.md')]: recordText('A fact', 'first line\nsecond line\nthird line'), [inProject('b.md')]: recordText('Another fact') }, 'the first commit');
 	git(one.home, 'push', '-q', bare, `HEAD:refs/heads/${BRANCH}`);
 	git(one.home, 'update-ref', REMOTE_REF, 'HEAD');
-	mkdirSync(join(two.home, '..'), { recursive: true });
-	git(root, 'clone', '-q', '--branch', BRANCH, '--origin', 'seed', bare, two.home);
-	git(two.home, 'update-ref', REMOTE_REF, 'HEAD');
-	return { root, bare, one, two, tip: () => git(bare, 'rev-parse', BRANCH) };
+	const joins = (name: string) => joined(root, name, bare, remote ?? bare, own);
+	return { root, bare, one, two: joins('two'), joins, tip: () => git(bare, 'rev-parse', BRANCH) };
 }
 
 export const personal = (id: string): string => recordPath(personalLayer(''), id).replace(/^\//, '');
