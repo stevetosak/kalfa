@@ -510,7 +510,7 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 	]);
 	const reported = await closeIn(worker);
 	assert.equal(reported?.context, `Task feat-bigger's close is noted in request thread ${id}.\nnudged Agent infra in session new1, the one on the thread\n${CLOSES}`);
-	assert.deepEqual(calls.pop(), ['close', 'new2'], 'a worker that is done closes its own session');
+	assert.deepEqual(calls.pop(), ['finish', 'new2', 'feat-bigger', 'merged as abc123'], 'a worker that is done closes its own session');
 	assert.ok(promptsOf(calls).every(isAgentPrompt));
 	assert.deepEqual(calls, [
 		[
@@ -615,7 +615,7 @@ test("the close of the Operator's own worker brings its result to the session th
 		const { id, closeIn, worker: own } = await ownClose(setup, starter, 'holds — merged as abc123');
 		const asked = role ? 'i1' : 'i2';
 		assert.equal((await closeIn(own))?.context, `the result of Task feat-own waits for session ${asked}: booster types it there as a prompt of its own once that session is free\n${CLOSES}`);
-		assert.deepEqual(setup.calls.map((c) => c.slice(0, 2)), [['prompt', asked], ['close', id]], `a session with ${role ?? 'no'} role gets it as a prompt`);
+		assert.deepEqual(setup.calls.map((c) => c.slice(0, 2)), [['prompt', asked], ['finish', id]], `a session with ${role ?? 'no'} role gets it as a prompt`);
 
 		setup.calls.length = 0;
 		assert.equal(await closeIn(starter), undefined, 'the starting session that closes the Task itself needs no report');

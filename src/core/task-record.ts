@@ -207,6 +207,12 @@ export function verdictOf(record: TaskRecord): Verdict {
 	return (answer as Verdict | undefined) ?? 'not answered';
 }
 
+/** The proof of a close whose finish line holds: its answer without "holds" and the dash; empty when it gives none. */
+export function proofOf(record: TaskRecord): string {
+	const proof = (record.close?.get(DONE_WHEN_PART) ?? '').replace(/^holds\s*[—–:-]*\s*/i, '');
+	return /[\p{L}\p{N}]/u.test(proof) ? proof : '';
+}
+
 function renderParts(parts: Parts): string {
 	return [...parts].map(([name, body]) => `**${name}:** ${body}`).join('\n\n');
 }
