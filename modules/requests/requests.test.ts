@@ -369,6 +369,9 @@ async function takenByMain(summary: string, id: string) {
 	return { base, app, infra, tools, repo, main, ...fake };
 }
 
+/** A worktree as a thread names it, which other machines read: with no path of this one. */
+const inThread = (worktree: string) => worktree.split('/').slice(-2).join('/');
+
 const workerArgs = (id: string, branch = 'feat/bigger') => ['worker', id, '--branch', branch, 'Make the bigger change', '--done-when', 'the change is merged'];
 
 test('a request session gives a taken thread to a worker: its own worktree, its Task naming the thread, its line of work, a note', async () => {
@@ -390,7 +393,7 @@ test('a request session gives a taken thread to a worker: its own worktree, its 
 	assert.equal(thread.status, 'taken');
 	const note = thread.messages.at(-1);
 	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
-	assert.equal(note?.text, `Worker session new2 on Task feat-bigger: Make the bigger change\nDone when: the change is merged\nRepository github.com/o/infra, worktree ${worktree}, branch feat/bigger.`);
+	assert.equal(note?.text, `Worker session new2 on Task feat-bigger: Make the bigger change\nDone when: the change is merged\nRepository github.com/o/infra, worktree ${inThread(worktree)}, branch feat/bigger.`);
 });
 
 test('a worker start that the host refused runs again with the same Task and worktree', async () => {
@@ -521,7 +524,7 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 	]);
 	const note = readThread([memoryHome(base)], id).messages.at(-1);
 	assert.deepEqual([note?.verb, note?.by], ['note', 'infra']);
-	assert.equal(note?.text, `Task feat-bigger closed by its worker, in ${worktree}.\nDone when: holds — merged as abc123\nDone: The change, PR #3.`);
+	assert.equal(note?.text, `Task feat-bigger closed by its worker, in ${inThread(worktree)}.\nDone when: holds — merged as abc123\nDone: The change, PR #3.`);
 	assert.equal(readThread([memoryHome(base)], id).status, 'taken', 'the request session answers, not the close');
 });
 
