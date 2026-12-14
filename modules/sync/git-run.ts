@@ -39,7 +39,7 @@ export interface Git {
 export const shownPath = (path: string): string => Buffer.from(path, 'latin1').toString('utf8');
 
 /** A path of git's in the checkout `root`, as the file system takes it. */
-const inCheckout = (root: string, path: string) => Buffer.concat([Buffer.from(`${root}/`), Buffer.from(path, 'latin1')]);
+export const inCheckout = (root: string, path: string) => Buffer.concat([Buffer.from(`${root}/`), Buffer.from(path, 'latin1')]);
 
 /** What is at `path` in the checkout `root`, a link as itself; `undefined` when nothing is there. */
 export function fileAt(root: string, path: string): Stats | undefined {
@@ -117,6 +117,9 @@ export function gitIn(cwd: string, env: Record<string, string> = {}): Git {
 		with: (more) => gitIn(cwd, { ...env, ...more }),
 	};
 }
+
+/** The tracked files that are not as the last commit has them, as text. */
+export const changedTracked = (git: Git): string[] => git.paths(['status', '--porcelain', '-z', '--no-renames', '--untracked-files=no', '--ignore-submodules=dirty']).map((entry) => shownPath(entry.slice(3)));
 
 /** The lines of an output that ends each with a newline. */
 export const linesOf = (output: string): string[] => output.split('\n').filter(Boolean);
