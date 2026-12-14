@@ -35,7 +35,7 @@ case "$* $GIT_INDEX_FILE" in
 	*"worktree add "*) word=worktree ;;
 	*"checkout-index "*) word=checkout-index ;;
 	*"update-ref "*) word=update-ref ;;
-	*"read-tree "*index.kalfa | *"add "*index.kalfa | *"update-index "*index.kalfa) word=index ;;
+	*"read-tree "*index.kalfa | *"reset "*index.kalfa | *"update-index "*index.kalfa) word=index ;;
 	*) exec "$real" "$@" ;;
 esac
 echo "$word" >> "$KALFA_TEST_KILL/calls"

@@ -14,7 +14,7 @@ import { cloneAs, everyObject, originWith, type Place, twoPlaces } from './code-
 import { forgetMachine, sendMachine } from './machine-ref.ts';
 import { CODE, machinesOf, MACHINES } from './machines.ts';
 import { githubToken } from './made-up-secrets.ts';
-import { sentDir } from './sync-folder.ts';
+import { noteState, sentDir } from './sync-folder.ts';
 
 /** A word that only the Local side has. */
 const LOCAL = 'quokka';
@@ -163,7 +163,8 @@ test('large code goes out after the rest, and a push that did not end takes noth
 	await one.turn();
 	const [machine, code] = [`${MACHINES}one`, `${CODE}one/${idOf(one)}`];
 	commit(one.app, { 'large.dat': randomBytes(2 * 1024 * 1024) });
-	one.write({ [one.path('a-record')]: 'x' });
+	// The same state in the same second is the same commit, and there is nothing to send then.
+	noteState(one.home, { synced: '2026-12-01T10:00:00.000Z' });
 	await one.turn(one.app, { branchSent: true });
 	assert.deepEqual(readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => line.trim().split(' ').sort()), [[code, machine], [machine], [code, machine]]);
 	assert.equal((await told(two))[0]!.bundle!.commits, 1);

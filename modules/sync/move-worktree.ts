@@ -119,7 +119,10 @@ class WorktreeMove {
 			return !unlike.old.has(path) || this.holds(path, old) === 'all';
 		};
 		const files = this.changes.filter(({ old, to }) => !isSubmodule(old) && !isSubmodule(to));
-		const changed = files.filter((change) => change.old && !isOld(change) && !isNew(change)).map(({ path }) => shownPath(path));
+		/** Whether the old name, which is gone, answers for a new file here: one whose name differs in case alone. */
+		const isRenamed = ({ path, to }: Change): boolean =>
+			!to && files.some((other) => other.path !== path && other.path.toLowerCase() === path.toLowerCase() && fileAt(this.worktree, other.path)?.ino === fileAt(this.worktree, path)?.ino && isNew(other));
+		const changed = files.filter((change) => change.old && !isOld(change) && !isNew(change) && !isRenamed(change)).map(({ path }) => shownPath(path));
 		if (changed.length) {
 			throw new KalfaError(
 				this.isResumed
@@ -131,22 +134,23 @@ class WorktreeMove {
 		if (blocked.length) throw new KalfaError(`${this.worktree} has files that git does not know and the Code bundle brings: ${named(blocked)}; move them away first`);
 	}
 
+	/** The path itself when something is there, or the file that stands where one of its folders would be. */
+	private standingAt(path: string): string | undefined {
+		if (fileAt(this.worktree, path)) return path;
+		for (let dir = dirname(path); dir !== '.'; dir = dirname(dir)) {
+			const found = fileAt(this.worktree, dir);
+			if (found) return found.isDirectory() ? undefined : dir;
+		}
+		return undefined;
+	}
+
 	/**
 	 * The files that git does not know where one of `paths` would be, but for the
 	 * ones that are the new files already. git itself would write over an ignored
 	 * one, as something that can be made again; a local `.env` cannot.
 	 */
 	private inTheWay(paths: readonly string[], arrived: ReadonlySet<string>): string[] {
-		/** The path itself, or the file that stands where one of its folders would be. */
-		const blocking = (path: string): string | undefined => {
-			if (fileAt(this.worktree, path)) return path;
-			for (let dir = dirname(path); dir !== '.'; dir = dirname(dir)) {
-				const found = fileAt(this.worktree, dir);
-				if (found) return found.isDirectory() ? undefined : dir;
-			}
-			return undefined;
-		};
-		const blocked = [...new Set(paths.map(blocking).filter((path) => path !== undefined))];
+		const blocked = [...new Set(paths.map((path) => this.standingAt(path)).filter((path) => path !== undefined))];
 		if (!blocked.length) return [];
 		return this.git
 			.paths(['--literal-pathspecs', 'ls-files', '--others', '-z', '--', ...blocked.map(shownPath)])
@@ -188,8 +192,13 @@ class WorktreeMove {
 	/**
 	 * Leaves the edits in the files and out of the index, so a commit holds only
 	 * what someone adds to it. git still knows the new files: without that the next
-	 * Code bundle would only name them as untracked. The index is made beside the
-	 * one that is there, so a killed run leaves no lock of git's behind.
+	 * Code bundle would only name them as untracked. They come from the commit of
+	 * the edits and not from a look at the files (`git add -N`), where a file
+	 * system that ignores case answers to another name too. A file that is gone
+	 * stays in the index, as an edit, but for one whose place a new file has: a
+	 * folder in place of a file, or a name that differs in case alone. The index is
+	 * made beside the one that is there, so a killed run leaves no lock of git's
+	 * behind.
 	 */
 	private moveIndex(): void {
 		const index = this.git.run(['rev-parse', '--path-format=absolute', '--git-path', 'index']).trim();
@@ -200,8 +209,13 @@ class WorktreeMove {
 		const git = this.git.with({ GIT_INDEX_FILE: made });
 		const { head, edits } = this.move.to;
 		git.run(['read-tree', '--reset', head]);
-		const added = edits ? newFiles(git, head, edits) : [];
-		if (added.length) git.paths(['--literal-pathspecs', 'add', '--intent-to-add', '--force', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: added.map((path) => `${path}\0`).join('') });
+		if (edits) {
+			const replaced = removedFiles(git, head, edits).filter((path) => this.standingAt(path));
+			if (replaced.length) git.paths(['update-index', '--force-remove', '-z', '--stdin'], { input: replaced.map((path) => `${path}\0`).join('') });
+			const staged = replaced.length ? git.run(['write-tree']).trim() : head;
+			git.run(['read-tree', '--reset', edits]);
+			git.run(['reset', '--quiet', '--intent-to-add', staged, '--', '.']);
+		}
 		git.ok(['update-index', '-q', '--refresh']);
 		renameSync(made, index);
 	}
@@ -216,7 +230,7 @@ class WorktreeMove {
 	}
 }
 
-const newFiles = (git: Git, from: string, to: string): string[] => git.paths(['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=A', from, to]);
+const removedFiles = (git: Git, from: string, to: string): string[] => git.paths(['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=D', from, to]);
 
 /** The git folder of a checkout; a worktree has its own. */
 export const gitDirOf = (git: Git): string => git.run(['rev-parse', '--absolute-git-dir']).trim();

@@ -1,7 +1,7 @@
 // Work that goes to another machine and comes back: what a checkout that still
 // has the code of before does with a newer Code bundle of it.
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type AppliedCode, applyCodeBundle, dropOldKept, KEPT } from './apply-bundle.ts';
@@ -182,6 +182,20 @@ test('files of each kind come and go on the way back: modes, links, folders for 
 	pickup(m, 'one', 'two');
 	assert.equal((await bundleOf(m, 'two')).edits, readCodeBundle(join(m.bundle, 'one'))!.edits);
 	assert.deepEqual(['folder/in.txt', 'Name.txt', 'A.txt', 'dos.txt'].map((path) => read(m.two, path)), ['in\n', 'name\n', 'first\n', 'one\ntwo\n']);
+});
+
+test('a file whose name changed in case alone moves with its new text, also when the move was stopped after it was written', async () => {
+	const m = await wentOver({ 'Name.txt': 'name\n' });
+	const old = { head: git(m.one, 'rev-parse', 'HEAD'), edits: readCodeBundle(join(m.bundle, 'one'))!.edits! };
+	git(m.two, 'mv', 'Name.txt', 'name.txt');
+	write(m.two, { 'name.txt': 'another text\n' });
+	const bundle = await bundleOf(m, 'two');
+	pickup(m, 'two', 'one');
+	assert.equal((await bundleOf(m, 'one')).edits, bundle.edits);
+	noteMove(gitDirOf(gitIn(m.one)), { branch: 'feat/x', old, to: { machine: 'two', checkout: 'app-two', head: bundle.head, edits: bundle.edits! } });
+	assert.ok(finishMove(m.one));
+	assert.ok(readdirSync(m.one).includes('name.txt') && !readdirSync(m.one).includes('Name.txt'));
+	assert.equal((await bundleOf(m, 'one')).edits, bundle.edits);
 });
 
 test('a move that was stopped half way is finished, a file that changed meanwhile stops it, and a branch that went on by hand ends it', async () => {
