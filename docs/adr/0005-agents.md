@@ -252,9 +252,14 @@ that started the worker, and the close reports the result to it. A thread from a
 Agent to itself was rejected for this, since a thread carries a request across
 owners and has a take, hops and a request session that this work does not need. A
 worker whose Done when holds closes its own session once its turn has ended, for
-a thread as well: the result is in the Task Record, and finished workers would
-fill the Operator's view of the Agent. One whose Done when does not hold, or
-whose result could not be reported, stays open. A worker starts no workers.
+a thread as well: the result is in the Task Record, and the live sessions of
+finished workers would fill the Operator's view of the Agent. With the session
+its row went too, so the Operator did not see that a worker had finished. Since
+2026-12-14 the close names the Task and gives its proof in one line (`booster
+close -idle -finished`), and booster keeps the row, with a check, until the
+Operator has seen the result; an orchestrator's close does the same, a request
+session's does not. A worker whose Done when does not hold, or whose result could
+not be reported, stays open. A worker starts no workers.
 
 The worktree is built before the session starts (added 2026-12-13;
 `src/cli/task-worktree.ts`, also for `kalfa space open --task`), since the

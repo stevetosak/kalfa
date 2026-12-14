@@ -10,9 +10,11 @@
 // Operator talks to, that prompt comes once the session is free, and one of the
 // Operator's before it brings the result instead (results.ts). A result that
 // waits is reported. A worker whose Done when holds has nothing left to do, so
-// its session closes once its turn has ended; one whose Done when does not hold
-// stays open to be looked at. A worker starts no workers. An orchestrator's Task
-// reports and ends its session the same way (orchestrator.ts starts one).
+// its session closes once its turn has ended, and the host shows it as finished,
+// with its proof, until the Operator has seen the result; one whose Done when
+// does not hold stays open to be looked at. A worker starts no workers. An
+// orchestrator's Task reports and ends its session the same way (orchestrator.ts
+// starts one).
 import { startTask } from '../../src/cli/commands/task.ts';
 import { taskWorktree, type TaskWorktreeDeps } from '../../src/cli/task-worktree.ts';
 import type { Agent, Role } from '../../src/core/agents.ts';
@@ -27,7 +29,7 @@ import { loadProject } from '../../src/core/project.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import type { Settings } from '../../src/core/settings.ts';
-import { DONE_WHEN_PART, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
+import { DONE_WHEN_PART, proofOf, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
 import { changeRecord, checkTaskHome, readRecord } from '../../src/core/task-store.ts';
 import { type GitRun, type Worktree, worktreePath } from '../../src/core/worktree.ts';
 import { goOnHere, heldTask, heldThread, sideHeldBy, taskHeldBy } from './elsewhere.ts';
@@ -236,11 +238,11 @@ export function reportResult(record: TaskRecord, starter: HostSession, agent: st
 	}
 }
 
-/** Closes the own session of a worker or an orchestrator once its turn has ended, so the Cleanup of its Task still runs in it. */
-export function closeOwnSession(role: Role, session: HostSession | undefined, host: AgentHost | undefined): string | undefined {
+/** Closes the own session of a worker or an orchestrator that did the Task `record` once its turn has ended, so the Cleanup of the Task still runs in it. The host shows it as finished, with the proof, or with the goal where the close gave none. */
+export function closeOwnSession(role: Role, record: TaskRecord, session: HostSession | undefined, host: AgentHost | undefined): string | undefined {
 	if (!host || session?.host !== host.name) return undefined;
 	try {
-		host.closeWhenIdle(session.id);
+		host.closeFinished(session.id, record.id, oneLine(proofOf(record) || record.header.goal, ANSWER_MAX));
 		return `This ${role} session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.`;
 	} catch (error) {
 		return `this ${role} session stays open: ${(error as Error).message}`;

@@ -173,8 +173,9 @@ const endsWithTask = (role: Role | undefined, record: TaskRecord): role is 'work
 /**
  * The close of the Task of a worker or an orchestrator: its result goes to the
  * thread or the session the work is for, and a session whose Done when holds
- * then closes itself once its turn has ended. One whose result reached no one,
- * or whose Done when does not hold, stays open.
+ * then closes itself once its turn has ended, as one that finished the Task, so
+ * the host keeps showing it until the Operator has seen the result. One whose
+ * result reached no one, or whose Done when does not hold, stays open.
  */
 export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: HandlerContext): HandlerResult | undefined => {
 	if (event.name !== 'task.close' || !context.project) return undefined;
@@ -189,7 +190,7 @@ export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: 
 	if (!report) return undefined;
 	const { reported, ...result } = report;
 	const role = agent?.role;
-	const ends = reported && isDone(record) && endsWithTask(role, record) ? closeOwnSession(role, hostSessionOf(context.env), closing.host) : undefined;
+	const ends = reported && isDone(record) && endsWithTask(role, record) ? closeOwnSession(role, record, hostSessionOf(context.env), closing.host) : undefined;
 	return ends ? { ...result, context: [result.context, ends].filter(Boolean).join('\n') } : result;
 };
 

@@ -156,7 +156,7 @@ A session kalfa starts through the session host for one side of one request thre
 _Avoid_: thread session, receiver session (it may serve the asker)
 
 **Worker session**:
-A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces; an orchestrator session starts it for a part of its work), and the starting session gets the result as a prompt. Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended. A worker starts no workers.
+A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces; an orchestrator session starts it for a part of its work), and the starting session gets the result as a prompt. Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended; the session host shows it as finished, with its proof, until the Operator has seen the result. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
