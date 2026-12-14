@@ -14,7 +14,7 @@ import { checkHeader, type MemoryRecord, renderMemoryRecord, ruleText, slugOf } 
 import type { ModuleDirs } from '../../core/module-dirs.ts';
 import { loadProject } from '../../core/project.ts';
 import { checkPackRule, commitPack, type PackRule, packPath, readPack, type RuleForm, type RuleLimits, scanPack } from '../../core/rules/pack.ts';
-import { refreshUserRules } from '../../core/rules/session.ts';
+import { refreshEachHarness } from '../../core/rules/session.ts';
 import { loadSettings, memoryBudgets } from '../../core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
@@ -72,15 +72,9 @@ function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
 	if (layers.some((layer) => layer.local)) io.out('The rule holds in the Local projects of this machine: it is in no file, and each of their sessions gets it in its session report');
 	if (layers.some((layer) => layer.name === 'personal' && !layer.local)) {
-		const written = [...adapters.values()].filter((adapter) => {
-			try {
-				return refreshUserRules(io.env, adapter.name, adapter.user?.rules, adapter.capabilities);
-			} catch (error) {
-				io.err(`kalfa rule: ${adapter.name}: the Personal layer's files were not written: ${(error as Error).message}`);
-				return false;
-			}
-		});
-		io.out(written.length ? `Personal rules written for ${written.map((a) => a.name).join(', ')}` : "Personal rules: no harness has kalfa install's rule files yet; kalfa install writes them, and until then they load from the session report");
+		const { written, problems } = refreshEachHarness(io.env, adapters.values());
+		for (const problem of problems) io.err(`kalfa rule: ${problem}`);
+		io.out(written.length ? `Personal rules written for ${written.join(', ')}` : "Personal rules: no harness has kalfa install's rule files yet; kalfa install writes them, and until then they load from the session report");
 	}
 	const agent = layers.find((layer) => layer.agent);
 	if (agent) io.out(`The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa build; until then it loads from the session report there`);

@@ -3,8 +3,8 @@
 // them, so a test of the sync starts from machines that are in step.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import { commitHome, personalLayer, projectLayerOfKey, recordPath } from '../../src/core/memory/home.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { checkHeader, renderMemoryRecord } from '../../src/core/memory/record.ts';
@@ -77,12 +77,12 @@ export const filesOf = (dir: string): Record<string, string> =>
 			.map((path) => [path, readFileSync(join(dir, path), 'utf8')]),
 	);
 
-/** `one` has pushed a first record and `two` has it. `remote` is the URL in the settings, the bare repository itself when not given. */
-export async function twoMachines({ remote, settings = '' }: { remote?: string; settings?: string } = {}) {
+/** `one` has pushed a first record and `two` has it. `remote` is the URL in the settings, the bare repository itself when not given; `idle` the idle minutes, none so that no test leaves a process that waits. */
+export async function twoMachines({ remote, settings = '', idle = 0 }: { remote?: string; settings?: string; idle?: number } = {}) {
 	const root = tempDir();
 	const bare = join(root, 'remote.git');
 	git(root, 'init', '-q', '--bare', bare);
-	const [one, two] = ['one', 'two'].map((name) => machineAt(root, name, remote ?? bare, settings)) as [Machine, Machine];
+	const [one, two] = ['one', 'two'].map((name) => machineAt(root, name, remote ?? bare, `    idle-minutes: ${idle}\n${settings}`)) as [Machine, Machine];
 	one.write({ [join('personal', 'a.md')]: recordText('A fact', 'first line\nsecond line\nthird line'), [inProject('b.md')]: recordText('Another fact') }, 'the first commit');
 	git(one.home, 'push', '-q', bare, `HEAD:refs/heads/${BRANCH}`);
 	git(one.home, 'update-ref', REMOTE_REF, 'HEAD');
@@ -93,3 +93,34 @@ export async function twoMachines({ remote, settings = '' }: { remote?: string; 
 }
 
 export const personal = (id: string): string => recordPath(personalLayer(''), id).replace(/^\//, '');
+
+/** A remote over ssh: a program named ssh, first on PATH, that answers for it as the file `mode` says. */
+const SSH = `#!/bin/sh
+printf '%s\\n' "$*" >> "$KALFA_TEST_SSH/calls"
+for command; do :; done
+case "$(cat "$KALFA_TEST_SSH/mode" 2>/dev/null)" in
+	refused) echo 'git@git.test: Permission denied (publickey).' >&2; exit 255 ;;
+	changed) echo 'Host key verification failed.' >&2; exit 255 ;;
+	gone) echo 'ssh: connect to host git.test port 22: Network is unreachable' >&2; exit 255 ;;
+	slow) sleep 1 ;;
+	hangs) echo $$ > "$KALFA_TEST_SSH/pid"; trap '' TERM; while :; do sleep 0.1; done ;;
+esac
+cd "$KALFA_TEST_SSH" && eval "$command"
+`;
+
+/** The answer of a private repository to a read without a login. */
+export const refusedRead = async () => 'refused' as const;
+
+/** The two machines with their remote over ssh. `calls`: one line for each time that git asked it. */
+export async function overSsh() {
+	const world = await twoMachines({ remote: 'git@git.test:remote.git', settings: '    key: /keys/memory\n' });
+	const bin = join(world.root, 'bin');
+	mkdirSync(bin);
+	writeFileSync(join(bin, 'ssh'), SSH, { mode: 0o755 });
+	const PATH = `${bin}${delimiter}${process.env.PATH}`;
+	for (const { env } of [world.one, world.two]) Object.assign(env, { PATH, KALFA_TEST_SSH: world.root });
+	// git gets the environment of the process that runs the sync.
+	Object.assign(process.env, { PATH, KALFA_TEST_SSH: world.root });
+	const calls = join(world.root, 'calls');
+	return { ...world, mode: (mode: string) => writeFileSync(join(world.root, 'mode'), mode), calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') };
+}

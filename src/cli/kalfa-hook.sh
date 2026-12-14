@@ -16,6 +16,11 @@
 # result waits for this booster session, or for the Agent of this main session
 # (core/waiting-results.ts): the file names alone say so, so a prompt with
 # nothing waiting costs one look at a small folder and no process.
+# A turn's end is for work that nobody waits for (the sync Module), and the
+# harness waits for a hook and for whatever holds its output. So Node runs apart
+# there: without the hook's input and output, and in a process group of its own,
+# which goes on when the harness or its terminal ends. `set -m` gives it that
+# group, since macOS has no setsid.
 set -u
 harness=${1:-}
 event=${2:-}
@@ -25,7 +30,15 @@ here=$(readlink -f "${BASH_SOURCE[0]}")
 here=${here%/*}
 # Not `printf | exec node`: in a pipeline exec runs in a subshell, and the
 # shim would go on and could start Node a second time.
-run() { exec "$here/kalfa-node" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
+run() {
+	if [[ $event == turn.end ]]; then
+		set -m
+		start "$@" > /dev/null 2>&1 &
+		exit 0
+	fi
+	start "$@"
+}
+start() { exec "$here/kalfa-node" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
 
 probe() {
 	local probe=$here/adapters/$harness/context-probe

@@ -24,6 +24,7 @@ const expected: Record<string, CoreEvent> = {
 	'tool.after': { ...common, name: 'tool.after', tool: 'Bash', durationMs: 350 },
 	'compact.before': { ...common, name: 'compact.before', trigger: 'manual' },
 	'compact.after': { ...common, name: 'compact.after', trigger: 'manual', summary: 'The fixture summary.' },
+	'turn.end': { ...common, name: 'turn.end' },
 };
 
 test('at least one Claude Code version is recorded', () => assert.ok(versions.length > 0));

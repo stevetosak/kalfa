@@ -12,6 +12,7 @@ import { commitHome, projectLayerOfKey, recordPath } from '../../src/core/memory
 import { homesWith, memoryHome, twoHomes } from '../../src/core/memory/homes.ts';
 import { copyToShared, planShare, removeFromLocal } from '../../src/core/memory/share.ts';
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
+import { editSettings } from '../../src/core/settings-edit.ts';
 import { filledOneHome, LOCAL, type Machine, machine, SHARED } from '../../test/homes-fixtures.ts';
 import { tempDir } from '../../test/helpers.ts';
 import { putOldRecord } from '../../test/task-fixtures.ts';
@@ -357,10 +358,14 @@ async function secondMachine(bare: string, fill = filledOneHome) {
 	return { world, args: initArgs(bare, '--yes') };
 }
 
+/** Takes the wait for the idle minutes away, so that the writes of a test leave no process behind. */
+const noWaiter = (world: Machine) => editSettings(world.env, (settings) => settings.setIn(['settings', 'sync', 'idle-minutes'], 0));
+
 async function firstMachine(): Promise<{ bare: string; one: Machine }> {
 	const one = await filledOneHome();
 	const bare = bareRemote();
 	await one.ok(one.outside, initArgs(bare, '--yes'));
+	noWaiter(one);
 	return { bare, one };
 }
 
@@ -405,6 +410,7 @@ test('on a second machine init names the repositories whose Task Records are not
 	const says = new RegExp(`^The Task Records of these projects are not in the Memory home, so they stay on this machine until they move there\\. In each repository: kalfa task migrate --dry-run, then kalfa task migrate\n  github\\.com/o/${SHARED}-two, in `, 'm');
 	assert.match((await world.ok(world.outside, args.slice(0, -1))).out, says);
 	assert.match((await world.ok(world.outside, args)).out, says);
+	noWaiter(world);
 	assert.match((await world.ok(world.shared2, ['task', 'list'])).out, /feat-old/, 'it goes on in its old place');
 	await world.ok(world.shared2, ['task', 'migrate']);
 	await world.ok(world.shared2, ['sync']);

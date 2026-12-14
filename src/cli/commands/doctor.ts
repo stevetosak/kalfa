@@ -20,6 +20,7 @@ import { ownersOf, placementProblems, readRegistries, registryPath, registryProb
 import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { contextSizeLine, contextSizes } from '../../core/context-size.ts';
 import { KalfaError } from '../../core/errors.ts';
+import type { HomeSyncOf } from '../../core/home-sync.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
 import { allLayers, homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
@@ -208,7 +209,7 @@ function machineLine(env: NodeJS.ProcessEnv): string {
 }
 
 /** This machine's name and, with a sync list, the known projects by the home their memory is in. A Shared project's doctor names no Local one. */
-function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined): string[] {
+function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined, state: string | undefined): string[] {
 	const machine = machineLine(env);
 	const homes = twoHomes(env);
 	if (!homes) return ['', machine, 'no sync list, so one Memory home and nothing is shared'];
@@ -222,11 +223,22 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 		'',
 		machine,
 		line('sync list', homes.list),
+		state ?? 'the sync Module is off or has no settings, so nothing is sent and nothing comes in: kalfa sync init shows how it starts',
 		line('Shared projects', shared),
 		...(place.kind === 'local' ? [line('Local projects', keys.filter((k) => !shared.includes(k)))] : []),
 		...(isPersonalLeftBehind(env) ? [`problem: ${PERSONAL_LEFT_BEHIND}`] : []),
 		...left.map((k) => `problem: ${k} is on the sync list, but its memory is still in the Local home; run kalfa sync add in that repository`),
 	];
+}
+
+/** How the sync of this machine stands; none on one that does not sync, and with settings that cannot be read, which their own part says. */
+async function syncState(env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<string | undefined> {
+	try {
+		return (await homeSyncOf?.(env, loadSettings(env)))?.view().line;
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return undefined;
+	}
 }
 
 /** Where the Task Records of this repository are, and what stands wrong in the repositories kalfa knows here. A Shared project's session names no Local one. */
@@ -301,6 +313,7 @@ export function doctorCommand(
 	packageRoot: () => string,
 	steps: ReadonlyMap<string, MachineStep> = new Map(),
 	projects: () => BoosterProject[] | undefined = boosterProjects,
+	homeSyncOf?: HomeSyncOf,
 ): Command {
 	return {
 		summary: 'Report what kalfa sees on this machine and in this repository',
@@ -321,7 +334,8 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
-			part(io, 'sync', () => syncLines(io.env, project, projects));
+			const state = await syncState(io.env, homeSyncOf);
+			part(io, 'sync', () => syncLines(io.env, project, projects, state));
 			part(io, 'Memory home', () => homesLines(placeOfProject(io.env, project)));
 			part(io, 'Task Records', () => taskRecordLines(io.env, project, projects));
 			part(io, 'Agents', () => agentLines(io.env, project, projects));

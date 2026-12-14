@@ -58,3 +58,25 @@ export function commitsSince(root: string, since: Date, max: number): { lines: s
 		.map((line) => line.slice(line.indexOf(' ') + 1));
 	return { lines: all.slice(0, max), more: Math.max(0, all.length - max) };
 }
+
+/** The branches that the repository at `root` has, by where they are: here, and on origin as of the last fetch. */
+export function branchesOf(root: string): { here: ReadonlySet<string>; origin: ReadonlySet<string> } {
+	const names = (prefix: string): ReadonlySet<string> => new Set(git(root, ['for-each-ref', '--format=%(refname)', prefix]).stdout?.split('\n').filter(Boolean).map((ref) => ref.slice(prefix.length)));
+	return { here: names('refs/heads/'), origin: names('refs/remotes/origin/') };
+}
+
+/** The checkouts of the repository at `root` by the branch each is on; one on no branch is left out. */
+export function checkoutsByBranch(root: string): Map<string, string> {
+	const blocks = git(root, ['worktree', 'list', '--porcelain']).stdout?.split('\n\n') ?? [];
+	const line = (block: string, word: string) => block.split('\n').find((l) => l.startsWith(`${word} `))?.slice(word.length + 1);
+	return new Map(blocks.flatMap((block) => {
+		const [path, branch] = [line(block, 'worktree'), line(block, 'branch')];
+		return path && branch ? [[branch.replace(/^refs\/heads\//, ''), path] as const] : [];
+	}));
+}
+
+/** How many commits of the branch `branch` no remote branch known here has. */
+export const unpushedOn = (root: string, branch: string): number => Number(git(root, ['rev-list', '--count', `refs/heads/${branch}`, '--not', '--remotes']).stdout?.trim()) || 0;
+
+/** How many files of the checkout at `root` are changed or new; the ignored ones do not count. */
+export const changedFiles = (root: string): number => (git(root, ['status', '--porcelain']).stdout ?? '').split('\n').filter(Boolean).length;

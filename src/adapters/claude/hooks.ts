@@ -9,4 +9,6 @@ export const CLAUDE_HOOKS: Partial<Record<CoreEventName, { hook: string; matcher
 	'tool.after': { hook: 'PostToolUse' },
 	'compact.before': { hook: 'PreCompact' },
 	'compact.after': { hook: 'PostCompact' },
+	// Not for a turn that the Operator interrupts, nor for a subagent's, which has a hook of its own.
+	'turn.end': { hook: 'Stop' },
 };

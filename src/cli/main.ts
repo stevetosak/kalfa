@@ -3,7 +3,7 @@ import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
 import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
-import { loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
+import { followWrite, loadAway, loadHomeSync, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
 import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
@@ -16,7 +16,7 @@ import { notesCommand } from './commands/notes.ts';
 import { planCommand } from './commands/plan.ts';
 import { recapCommand } from './commands/recap.ts';
 import { ruleCommand } from './commands/rule.ts';
-import { syncCommand } from './commands/sync.ts';
+import { awayCommand, syncCommand } from './commands/sync.ts';
 import { sectionCommand, taskCommand } from './commands/task.ts';
 import type { Io } from './io.ts';
 import { version } from './version.ts';
@@ -28,24 +28,28 @@ export const commands: Readonly<Record<string, Command>> = {
 	init: initCommand(adapters, moduleDirs),
 	build: buildCommand(adapters, moduleDirs),
 	module: moduleCommand(moduleDirs),
-	doctor: doctorCommand(adapters, moduleDirs, () => packageRoot(), machineSteps),
+	doctor: doctorCommand(adapters, moduleDirs, () => packageRoot(), machineSteps, undefined, loadHomeSync),
 	install: installCommand(adapters, moduleDirs, () => packageRoot(), machineSteps),
 	uninstall: uninstallCommand(adapters, moduleDirs, machineSteps),
 	link: linkCommand(() => packageRoot()),
 	unlink: unlinkCommand(() => packageRoot()),
-	hook: hookCommand(adapters, registry),
+	hook: hookCommand(adapters, registry, loadHomeSync),
 	task: taskCommand(adapters, registry, nameThreadSessions),
 	section: sectionCommand(adapters, registry),
 	plan: planCommand,
 	recap: recapCommand,
 	agent: agentCommand,
 	rule: ruleCommand(adapters, moduleDirs),
-	sync: syncCommand(threadsToShare, loadSyncCommands),
+	sync: syncCommand(adapters, threadsToShare, loadSyncCommands),
+	away: awayCommand(adapters, threadsToShare, loadAway),
 	notes: notesCommand,
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
 };
 
 export { version };
+
+/** The commands that send by themselves what they write to the Shared home. */
+const SENDS: ReadonlySet<string> = new Set(['sync', 'away']);
 
 function usage(): string {
 	const width = Math.max(...Object.keys(commands).map((name) => name.length));
@@ -89,5 +93,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
 			return 1;
 		}
 		throw error;
+	} finally {
+		if (!SENDS.has(name)) followWrite(io.env);
 	}
 }

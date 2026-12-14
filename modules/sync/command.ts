@@ -18,6 +18,8 @@ import { scanPack } from '../../src/core/rules/pack.ts';
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { listShares, syncListProblems } from '../../src/core/sync-list.ts';
 import { MOVE_RECORDS } from '../../src/core/task-checkouts.ts';
+import { BACKGROUND } from './apart.ts';
+import { runApart } from './background.ts';
 import { homeGit } from './home-git.ts';
 import { belongsTo, connect, fetchHome, hasSharedHome, type Import, importHome, importRest, leftInLocal, makeSharedHome, planRest, projectsIn, type ThreadsOf, takeHome } from './init.ts';
 import { sideOf } from './merge.ts';
@@ -34,12 +36,16 @@ export interface SyncDeps {
 	outsideOf: (list: readonly string[]) => string[];
 	/** The project the command runs in; none outside a repository. */
 	project?: string;
+	/** The main checkouts of the Shared projects that kalfa knows here. */
+	sharedCheckouts: () => string[];
+	/** Brings the harnesses' rule files to the Personal layer as it is now; gives what went wrong. */
+	writeRules: () => string[];
 	/** Asks the Operator for what the options do not say; none without a terminal. */
 	prompter?: Prompter;
 	ask?: AskWithoutLogin;
 }
 
-type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
+export type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const indent = (text: string) => text.replace(/^(?=.)/gm, '  ');
@@ -89,27 +95,42 @@ export function resultLines(result: SyncResult): string[] {
 		case 'busy':
 			return ['Another sync is at work, so this one left the work to it'];
 		case 'recent':
+		case 'idle':
 		case 'off':
 			return ['Nothing was synced'];
 	}
 }
 
-function report(io: Io, result: SyncResult): number {
+/** The rules of the Personal layer are files of the harnesses too, so these follow a sync that changed them; else the next session would start with the old ones and not know it. */
+export function followRules({ changed }: SyncResult, io: Io, writeRules: () => string[]): void {
+	if (!changed.some((path) => /^personal\/(?:rules|skills)\//.test(path))) return;
+	for (const problem of writeRules()) io.err(`kalfa sync: ${problem}`);
+}
+
+export function report(io: Io, result: SyncResult): number {
 	const ok = result.outcome === 'synced';
 	(ok || result.outcome === 'stopped' ? io.out : io.err)(resultLines(result).join('\n'));
 	return ok ? 0 : 1;
 }
 
-const now: Run = async (args, io, { ask }) => {
+const now: Run = async (args, io, { ask, writeRules }) => {
 	parseCommandArgs(args, {});
 	const offline = !syncTarget(io.env);
 	const result = await syncHome(io.env, { finish: true, offline, waitMs: OTHER_SYNC_MS, ask });
 	if (result.outcome === 'off') throw new KalfaError('this machine does not sync: kalfa sync init shows how it starts');
+	followRules(result, io, writeRules);
 	if (offline && result.outcome === 'synced') {
 		io.out('This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle');
 		return 0;
 	}
 	return report(io, result);
+};
+
+/** What the events start in a process of its own (apart.ts). */
+const background: Run = async (args, io, { writeRules }) => {
+	const { values } = parseCommandArgs(args, { idle: { type: 'boolean' } });
+	await runApart(io.env, values.idle ? 'idle' : 'now', (result) => followRules(result, io, writeRules));
+	return 0;
 };
 
 const drop: Run = async (args, io) => {
@@ -133,9 +154,11 @@ const exportFile: Run = async (args, io) => {
 	return 0;
 };
 
-const importFile: Run = async (args, io) => {
+const importFile: Run = async (args, io, { writeRules }) => {
 	await importBundle(io.env, fileOf(args, io));
-	return report(io, await syncHome(io.env, { offline: true, waitMs: OTHER_SYNC_MS }));
+	const result = await syncHome(io.env, { offline: true, waitMs: OTHER_SYNC_MS });
+	followRules(result, io, writeRules);
+	return report(io, result);
 };
 
 // How a machine starts.
@@ -262,13 +285,18 @@ const yesCommand = (list: readonly string[], target: SyncTarget): string =>
 
 const asideLine = (aside: string | undefined): string[] => (aside ? [`A Shared home that no session used, since there was no sync list, lies in ${aside} now`] : []);
 
-const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, ask = askWithoutLogin }) => {
+const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, writeRules, ask = askWithoutLogin }) => {
 	const { values } = parseCommandArgs(args, { remote: { type: 'string' }, key: { type: 'string' }, share: { type: 'string', multiple: true }, 'copy-to': { type: 'string' }, yes: { type: 'boolean' } });
 	const choice: Choice = { remote: values.remote, key: values.key, share: values.share ?? [] };
 	const known = loadSettings(io.env)['sync-list'];
 	const settled = configuredTarget(io.env);
 	const path = settingsPath(io.env);
-	const sync = async () => report(io, await syncHome(io.env, { waitMs: OTHER_SYNC_MS, ask }));
+	const sync = async () => {
+		const result = await syncHome(io.env, { waitMs: OTHER_SYNC_MS, ask });
+		// The Personal layer that loads in every project is another one now, whatever this sync changed.
+		for (const problem of writeRules()) io.err(`kalfa sync: ${problem}`);
+		return report(io, result);
+	};
 	const problems = choice.share.length ? syncListProblems(choice.share) : [];
 	if (problems.length) throw new UsageError(problems.join('; '));
 	if (known && choice.share.some((pattern) => !known.includes(pattern))) throw new KalfaError(`this machine has a sync list already (${known.join(', ')}): change it in ${path}, or share one more project with kalfa sync add in its repository`);
@@ -375,4 +403,4 @@ async function copyTo(dir: string, io: Io, { list, threadsOf, project }: { list:
 }
 
 /** The commands by their word; `kalfa sync` alone syncs at once. */
-export const syncCommands: Record<string, Run> = { '': now, init, drop, export: exportFile, import: importFile };
+export const syncCommands: Record<string, Run> = { '': now, init, drop, export: exportFile, import: importFile, [BACKGROUND]: background };

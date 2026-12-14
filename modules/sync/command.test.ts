@@ -128,7 +128,7 @@ test('in a terminal init asks for the remote, the key and each owner, and shows 
 		},
 	} as unknown as Prompter;
 	const io = captureIo(world.outside, world.env);
-	assert.equal(await syncCommands.init!([], io, { threadsOf: () => [], outsideOf: () => [], prompter }), 0);
+	assert.equal(await syncCommands.init!([], io, { threadsOf: () => [], outsideOf: () => [], sharedCheckouts: () => [], writeRules: () => [], prompter }), 0);
 	assert.deepEqual(asked.map((message) => message.slice(0, 31)), ['The private repository for the S', 'Share the projects of github.com', 'More patterns, with a blank betw'].map((text) => text.slice(0, 31)));
 	const out = io.stdout.join('\n');
 	assert.match(out, new RegExp(`  github\\.com/o/${SHARED}: `));
