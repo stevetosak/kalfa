@@ -21,6 +21,7 @@ import { captureIo, tempDir } from '../../test/helpers.ts';
 import { fakeHost, inSession, named } from '../../test/request-fixtures.ts';
 import { putRecord } from '../../test/task-fixtures.ts';
 import { commit, git, stateOf, statusOf, write } from './bundle-fixtures.ts';
+import { noteTurn } from './checkout-store.ts';
 import { cloneAs, type Place, twoPlaces } from './code-fixtures.ts';
 import { BUNDLES, CODE, MACHINES } from './machines.ts';
 import { pickup } from './pickup.ts';
@@ -306,8 +307,9 @@ test('a session start with ten large bundles waiting brings none of them in and 
 	for (let n = 0; n < 10; n++) {
 		const tree = one.worktree(`feat/${n}`);
 		commit(tree, { 'large.bin': randomBytes(1_500_000) });
-		assert.equal((await one.turn(tree)).outcome, 'sent');
+		noteTurn(one.home, tree);
 	}
+	assert.equal((await one.turn(tool)).outcome, 'sent');
 	assert.equal(git(bare, 'for-each-ref', '--format=%(refname)', CODE).split('\n').length, 11);
 
 	noteState(two.home, { tried: new Date(Date.now() - 3 * 60_000).toISOString() });

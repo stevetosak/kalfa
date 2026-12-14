@@ -97,7 +97,9 @@ function killsEverywhere(root: string, place: Place, holds: (after: string) => v
 	const whole = run();
 	assert.deepEqual([whole.status, whole.stderr], [0, '']);
 	holds('a run that nothing stopped');
-	const kills = whole.calls.flatMap((word, at): (Kill & { word: string })[] => [{ at: at + 1, mode: 'before', word }, ...(['worktree', 'checkout-index'].includes(word) ? [{ at: at + 1, mode: 'within', word } as const] : [])]);
+	// The index is made beside the one that is there, so what is between the first and the last step of it is one case.
+	const isBetween = (word: string, at: number) => word === 'index' && at !== whole.calls.indexOf('index') && at !== whole.calls.lastIndexOf('index');
+	const kills = whole.calls.flatMap((word, at): (Kill & { word: string })[] => isBetween(word, at) ? [] : [{ at: at + 1, mode: 'before', word }, ...(['worktree', 'checkout-index'].includes(word) ? [{ at: at + 1, mode: 'within', word } as const] : [])]);
 	assert.deepEqual(new Set(whole.calls).size, whole.calls.includes('worktree') ? 4 : 3, whole.calls.join(' '));
 	let within = 0;
 	for (const { word, ...kill } of kills) {
