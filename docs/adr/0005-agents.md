@@ -350,11 +350,11 @@ message of a request is what a brief held (what, why, which commit), and the
 asker checks the answer as proof (a merged commit, the live object) before it
 marks the thread done. A thread lies in the home of both its Agents, so kalfa
 refuses one between the Agent of a Shared project and that of a Local one, and
-those in the Shared home reach the Operator's other machine (ADR 0004). Claude
-Code's own cross-session messages
-(`SendMessage`) were rejected as the mechanism: they exist only in Claude Code,
-address sessions rather than Agents and leave no record outside the transcripts;
-they may serve later as a faster nudge.
+those in the Shared home reach the Operator's other machine, where a new request
+session starts only while that is the machine in use (ADR 0004). Claude Code's
+own cross-session messages (`SendMessage`) were rejected as the mechanism: they
+exist only in Claude Code, address sessions rather than Agents and leave no
+record outside the transcripts; they may serve later as a faster nudge.
 
 **A request starts at once.** The receiving Agent's session takes it on without
 the Operator, as autonomous as the work allows. The receiving Agent's own rules

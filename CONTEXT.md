@@ -230,7 +230,7 @@ A project that the sync list does not match (ADR 0004); its Project layer is in 
 _Avoid_: private project, unlisted project, excluded project
 
 **Machine in use**:
-The machine where the Operator typed last (ADR 0004, not built yet); a prompt the session host types for kalfa does not count. Only there does the session host start request sessions. It is a mark and not a lock: work on every other machine goes on.
+The machine where the Operator typed last (ADR 0004); a prompt the session host types for kalfa does not count. Only there does a new Request get its request session. It is a mark and not a lock: work on every other machine goes on. Each machine tells the others when that was, with its last sync and its sessions in work; `kalfa sync machines` shows it.
 _Avoid_: active machine, primary machine, owner, lock
 
 **Code bundle**:
