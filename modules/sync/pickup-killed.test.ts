@@ -77,7 +77,8 @@ function killer(root: string, { env, app }: Place) {
 		run({ at, mode }: Kill = { at: 0, mode: 'before' }) {
 			for (const [name, text] of Object.entries({ at: `${at}\n`, mode: `${mode}\n`, calls: '' })) writeFileSync(join(dir, name), text);
 			const { signal, status, stdout, stderr } = spawnSync('sh', ['-c', 'echo $$ > "$KALFA_TEST_KILL/pid"; exec "$@"', 'sh', process.execPath, '--input-type=module', '-e', PICKUP, app, 'feat/x'], {
-				env: { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, KALFA_TEST_KILL: dir },
+				// The machine's own environment alone: what runs the tests can name another place for the settings.
+				env: { ...env, PATH: `${bin}${delimiter}${process.env.PATH}`, KALFA_TEST_KILL: dir },
 				encoding: 'utf8',
 			});
 			return { killed: signal === 'SIGKILL', status, stdout, stderr, calls: readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean) };
