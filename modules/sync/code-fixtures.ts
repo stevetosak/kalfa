@@ -71,11 +71,8 @@ export async function twoPlaces(files: Record<string, string> = {}) {
 
 /** Every object of the remote `bare` as text, with its refs; the objects inside its Code bundles too, which stand on those of the project's `origin`. */
 export function everyObject(bare: string, origin: string): string {
-	const textOf = (dir: string): string[] =>
-		git(dir, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname) %(objecttype)')
-			.split('\n')
-			.filter(Boolean)
-			.map((line) => `${line}\n${git(dir, 'cat-file', '-p', line.split(' ')[0]!)}`);
+	// The names in a tree are text there too, between the bytes of the objects.
+	const textOf = (dir: string): string => execFileSync('git', ['-C', dir, 'cat-file', '--batch-all-objects', '--batch'], { maxBuffer: 256 * 1024 * 1024 }).toString('utf8');
 	const inside = tempDir();
 	git(inside, 'init', '-q', '--bare');
 	writeFileSync(join(inside, 'objects/info/alternates'), `${origin}/objects\n`);
@@ -85,5 +82,5 @@ export function everyObject(bare: string, origin: string): string {
 		writeFileSync(file, execFileSync('git', ['-C', bare, 'cat-file', 'blob', `${ref}:${CODE_FILE}`]));
 		git(inside, 'bundle', 'unbundle', file);
 	}
-	return [git(bare, 'for-each-ref'), ...textOf(bare), ...textOf(inside)].join('\n');
+	return [git(bare, 'for-each-ref'), textOf(bare), textOf(inside)].join('\n');
 }

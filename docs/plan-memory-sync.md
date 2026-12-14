@@ -134,17 +134,20 @@ second way into the session.
 - [x] The sync line in the session report and in `kalfa doctor`: when the last sync came to its end, how many commits wait, and what stands in the way, or the files of a stop and the way to its repair. The Operator sees it in the summary, and a fault as a notice. Why nothing came in and why nothing went out are kept apart, since a session start fetches with success where a push is refused. The line does not give way to the harness's cap.
 - [x] `kalfa away`, and the missing branches in the list of open Tasks. `away` syncs at once and names each open Task of a Shared project with commits or edits that are on this machine alone (`unfinishedTasks` in `src/core/task-branches.ts`); Part 7 sends those as bundles there. The session start and `kalfa task list` say of an open Task whose branch is not here whether it is on origin.
 - [x] Export and import as a `git bundle`, with `kalfa sync export` and `kalfa sync import`, also on a machine without a remote.
+- [x] Each push of the branch is scanned for secrets (the Operator, 2026-12-14), and so is an export. `scanOutgoing` (`modules/sync/outgoing.ts`) reads what the waiting commits add; a finding sends nothing of the branch, and its file, line and rule stand with the way out in the state of the sync, where the session start and `kalfa doctor` read them. Once the files are clean, `kalfa sync` makes one commit of those from the first finding on. It does so before it asks the remote, so an export goes on without a network, and it leaves the clean commits before that one as they are, since the remote can have taken them without an answer. The tests (`modules/sync/push-scan.test.ts`) read every object of the remote, also after a `kalfa sync` that was killed at each step.
 
 **A sync takes**, on a copy of a home with 2,000 files and a remote on the same
 disk, 0.15 s with nothing new, 0.2 s with one commit to push, 0.26 s with one
-that came in, and 0.7 s with a merge. Over ssh the 2 s of Part 1 for a fetch come
-on top, and as much again for a push. With the Module off each hook takes as long
-as in the build before, and the end of a turn 5 ms without Node; with it on that
-is 11 to 15 ms, whatever the remote does. A session start that takes 1.3 s
-without the sync took 1.5 s with a remote on the same disk, 3.6 s with one that
-answers after 2 s, and 5.6 s with one that never answers: the 4 s of the limit on
-top. The first machine's `kalfa sync init` took 4 s there with the scan of all it
-shares, the second one's 1.2 s.
+that came in, and 0.7 s with a merge. Over ssh the 2 s of Part 1 for a fetch
+come on top, and as much again for a push. With the Module off each hook takes
+as long as in the build before, and the end of a turn 5 ms without Node; with it
+on that is 11 to 15 ms, whatever the remote does. The secret scan adds 0.06 s to
+the push of one commit and 0.5 s to one of 50, in the background where no one
+waits. A session start that takes 1.3 s without the sync took 1.5 s with a
+remote on the same disk, 3.6 s with one that answers after 2 s, and 5.6 s with
+one that never answers: the 4 s of the limit on top. The first machine's
+`kalfa sync init` took 4 s there with the scan of all it shares, the second
+one's 1.2 s.
 
 ## 6. The machine in use, and work on the other one
 

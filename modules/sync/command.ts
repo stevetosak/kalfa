@@ -30,12 +30,13 @@ import { belongsTo, connect, fetchHome, hasSharedHome, type Import, importHome, 
 import { forgetMachine, sendMachine } from './machine-ref.ts';
 import { machineLine, machinesOf } from './machines.ts';
 import { sideOf } from './merge.ts';
+import { CLEAN_FILE, secretsFound } from './outgoing.ts';
 import { askWithoutLogin, type AskWithoutLogin } from './private-remote.ts';
 import { BRANCH, RemoteHome } from './remote-home.ts';
 import { parseRemote } from './remote.ts';
 import { configuredTarget, type SyncTarget, syncTarget } from './settings.ts';
 import { knownHostsPath } from './sync-folder.ts';
-import { dropRepair, exportHome, faultLines, findingLines, importBundle, OTHER_SYNC_MS, syncHome, type SyncResult } from './sync.ts';
+import { dropRepair, exportHome, faultLines, importBundle, OTHER_SYNC_MS, syncHome, type SyncResult } from './sync.ts';
 
 export interface SyncDeps {
 	threadsOf: ThreadsOf;
@@ -61,6 +62,7 @@ export interface SyncDeps {
 export type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 const indent = (text: string) => text.replace(/^(?=.)/gm, '  ');
 
 // A sync and what it says.
@@ -91,9 +93,15 @@ function stopLines({ stop }: SyncResult): string[] {
 	];
 }
 
+/** That commits were joined, and where the ones before are: the value is gone from what leaves, not from this machine. */
+const joinedLines = ({ joined }: SyncResult): string[] =>
+	joined
+		? [`${joined === 1 ? '1 commit that waited was made anew' : `${joined} commits that waited are one now`}, without what the secret scan found there. git keeps the old text on this machine for a month or more, where no sync sends it, so nothing more is to be done here`]
+		: [];
+
 /** What a sync did, for the Operator. */
 export function resultLines(result: SyncResult): string[] {
-	const { outcome, reason, changed, sent, waiting, lastSynced } = result;
+	const { outcome, reason, wayOut, changed, sent, waiting, lastSynced } = result;
 	const came = changed.length ? `${plural(changed.length, 'file')} of the Shared home changed here` : undefined;
 	const since = `${waiting ? `${plural(waiting, 'commit')} ${waiting === 1 ? 'waits' : 'wait'} here. ` : ''}Last sync: ${lastSynced ?? 'none yet'}`;
 	switch (outcome) {
@@ -104,7 +112,7 @@ export function resultLines(result: SyncResult): string[] {
 		case 'failed':
 			return [`The sync did not come to its end: ${reason}`, `The next one goes on. ${since}`];
 		case 'refused':
-			return [`The sync needs something first: ${reason}`, since];
+			return [`The sync needs something first: ${reason}`, ...(wayOut ? [wayOut] : []), since];
 		case 'busy':
 			return ['Another sync is at work, so this one left the work to it'];
 		case 'recent':
@@ -122,7 +130,7 @@ export function followRules({ changed }: SyncResult, io: Io, writeRules: () => s
 
 export function report(io: Io, result: SyncResult): number {
 	const ok = result.outcome === 'synced';
-	(ok || result.outcome === 'stopped' ? io.out : io.err)(resultLines(result).join('\n'));
+	(ok || result.outcome === 'stopped' ? io.out : io.err)([...joinedLines(result), ...resultLines(result)].join('\n'));
 	return ok ? 0 : 1;
 }
 
@@ -150,7 +158,7 @@ const now: Run = async (args, io, deps) => {
 	if (result.outcome === 'off') throw new KalfaError('this machine does not sync: kalfa sync init shows how it starts');
 	followRules(result, io, writeRules);
 	if (offline && result.outcome === 'synced') {
-		io.out('This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle');
+		io.out([...joinedLines(result), 'This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle'].join('\n'));
 		return 0;
 	}
 	await sendState(result, io, deps, deps.sharedCheckouts());
@@ -260,7 +268,7 @@ function importLines(homes: TwoHomes, share: Share, project: string | undefined)
 /** What stands in the way of an import, or that nothing does. */
 const checkLines = ({ findings, faults }: Import): string[] => [
 	...(faults.length ? [`These files cannot be read: ${faultLines(faults)}`] : []),
-	findings.length ? `The secret scan found what must not leave this machine: ${findingLines(findings)}` : 'The secret scan found nothing in it',
+	findings.length ? sentence(`${secretsFound(findings)}. ${CLEAN_FILE}`) : 'The secret scan found nothing in it',
 ];
 
 const OUTSIDE = 'The Task Records of these projects are not in the Memory home';

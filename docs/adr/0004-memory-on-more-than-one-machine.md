@@ -311,6 +311,29 @@ before there was one proof; it is asked again once a day. The branch is
 `memory`, so the rule against a push to a protected branch holds for kalfa's own
 pushes too.
 
+**Each push of memory is scanned for secrets** (the Operator's choice,
+2026-12-14). Records get new text all day, so the scan of the import says nothing
+of what is written after it, and what reached the remote once cannot be taken
+back. Before a push of the branch the scan of the Code bundles reads every line
+and message that the waiting commits add. On a finding nothing of the branch
+goes out. What the other machines sent still comes in, and the machine's ref and
+the unfinished code still go out. The session start, `kalfa doctor`,
+`kalfa sync` and `kalfa away` name the file, the line and the rule, never the
+text. A line that holds no secret gets the comment `secretlint-disable-line`.
+`kalfa sync export` writes a file that leaves the machine as well, so it refuses
+in the same way.
+
+A commit keeps what a later one took away, so a clean file is not enough. Once
+the value is in no file any more, the Operator's own `kalfa sync` makes one
+commit of those from the first finding on, with the files as they are. The
+commits before it stay, since they are clean and the remote can have them
+already, also when its answer never came. No file changes. A run in the
+background never joins commits and only says what stands in the way, so no
+history changes without a person. The price is the history between these
+commits: it shows one change where there were several. The old commits stay among
+the git objects of that machine until git clears them away, after a month at the
+earliest. Nothing sends them, so this needs no step.
+
 **Each machine has a ref of its own beside the branch.** It holds the state of
 the machine (when it synced, when the Operator typed there last, and which
 worker, request and orchestrator sessions were in work, with their Tasks) and

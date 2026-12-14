@@ -143,7 +143,7 @@ test('a secret in what would leave stops init before anything moves, and is name
 	write(`github.com/o/${SHARED}`, bad);
 	const before = stateOf(world);
 	const look = await world.ok(world.outside, initArgs(bare));
-	assert.match(look.out, new RegExp(`The secret scan found what must not leave this machine: projects/github.com/o/${SHARED}/a-key.md in commit \\S+, line \\d+ \\(github\\)`));
+	assert.match(look.out, new RegExp(`The secret scan found what must not leave this machine: projects/github.com/o/${SHARED}/a-key.md, line \\d+ \\(github\\)\\. Take the value out of the file`));
 	assert.match(look.out, /kalfa sync init moves nothing before that is put right/);
 	assert.doesNotMatch(look.out, /--yes/);
 	const { code, err } = await world.kalfa(world.outside, initArgs(bare, '--yes'));
