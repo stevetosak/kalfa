@@ -26,6 +26,10 @@ export const mergeDir = (home: string): string => join(folder(home), 'merge');
 export const newHomeDir = (home: string): string => join(folder(home), 'new');
 /** What a session that the Operator talks to had of a project, by its key (news.ts). */
 export const seenPath = (home: string, key: string): string => join(folder(home), 'seen', encodeURIComponent(key));
+/** A folder for each checkout with unfinished code (checkout-store.ts). */
+export const codeDir = (home: string): string => join(folder(home), 'code');
+/** The repository that has what this machine last sent of itself and of its code (sent-refs.ts). Not the home, which would keep each of these objects. */
+export const sentDir = (home: string): string => join(folder(home), 'sent.git');
 const proofPath = (home: string): string => join(folder(home), 'private.json');
 const ownPath = (home: string): string => join(folder(home), 'machine.json');
 const statePath = (home: string): string => join(folder(home), 'state.json');
@@ -81,7 +85,7 @@ const stopSchema = z.object({
 export type Stop = z.infer<typeof stopSchema>;
 
 /** A file of the sync's own; one that is gone or cannot be read counts as none, since each can be made again. */
-function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
+export function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
 	try {
 		return schema.safeParse(JSON.parse(readFileSync(path, 'utf8'))).data;
 	} catch {
@@ -89,7 +93,7 @@ function readJson<T>(path: string, schema: z.ZodType<T>): T | undefined {
 	}
 }
 
-function writeJson(path: string, data: unknown): void {
+export function writeJson(path: string, data: unknown): void {
 	mkdirSync(dirname(path), { recursive: true });
 	// Two processes can write one file at the same moment; each puts its own in place.
 	const whole = `${path}.${process.pid}.new`;

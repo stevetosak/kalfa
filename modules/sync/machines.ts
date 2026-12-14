@@ -2,9 +2,12 @@
 // which of them is in use. Each has a ref of its own on the remote of the Shared
 // home, with one commit without a parent that the machine replaces
 // (machine-ref.ts) and that comes into every home with the fetch of the branch.
-// It holds the number of the home's format and the machine's state; nothing of a
-// Local project is in it. Here it is only read, from this machine's own copy of
-// the refs, so an answer is quick and never asks the remote.
+// It holds the number of the home's format, the machine's state, and for each
+// checkout with unfinished code the manifest of its Code bundle; nothing of a
+// Local project is in it. The code itself is in refs of its own, since a bundle
+// can be too large for the time that a session start has. Here it is only read,
+// from this machine's own copy of the refs, so an answer is quick and never asks
+// the remote.
 //
 // The machine in use is the one where the Operator typed last. It is a mark and
 // no lock: it decides where a request session starts, and it refuses nothing.
@@ -26,8 +29,10 @@ import { oneLine } from '../../src/core/one-line.ts';
 import { ago } from '../../src/core/recap.ts';
 import { loadSettings, machineField } from '../../src/core/settings.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
+import { CHECKOUT_ID } from './checkout-store.ts';
+import { type CodeBundle, codeBundleFormat } from './code-bundle.ts';
 import type { Git } from './git-run.ts';
-import { homeGit } from './home-git.ts';
+import { homeGit, readBlobs } from './home-git.ts';
 import { isSyncOn } from './settings.ts';
 import { readOwnRef, typedPath } from './sync-folder.ts';
 
@@ -36,9 +41,16 @@ export const MACHINES = 'refs/kalfa/machines/';
 /** The same in a home, as they were at the last fetch. */
 export const KNOWN_MACHINES = 'refs/remotes/kalfa/machines/';
 
-/** The files of a ref: the number of the home's format, and the state. A Code bundle of Part 7 of docs/plan-memory-sync.md gets a folder beside them. */
+/** Where the unfinished code is on the remote: `<machine>/<checkout>`, each with one commit without a parent that holds the git bundle. No fetch asks for it but that of `kalfa pickup`. */
+export const CODE = 'refs/kalfa/code/';
+export const CODE_FILE = 'code.bundle';
+
+/** The files of a machine's ref: the number of the home's format, and the state; then a folder for each checkout with unfinished code, which has the manifest of its bundle, or says that it has none. */
 export const FORMAT_FILE = 'format.yaml';
 export const STATE_FILE = 'machine.yaml';
+export const BUNDLES = 'bundles';
+export const MANIFEST_FILE = 'bundle.yaml';
+export const HELD_FILE = 'held.yaml';
 
 const time = z.iso.datetime({ offset: true });
 
@@ -76,6 +88,27 @@ export const machineFormat: VersionedFormat<MachineState> = { name: 'state of a 
 /** The state as the file of the ref has it. */
 export const machineText = (state: MachineState): string => stringify(state);
 
+const heldSchema = z.strictObject({
+	schema: z.literal(1),
+	project: z.string().refine(isProjectKey, 'a project key'),
+	branch: z.string().min(1).optional(),
+	task: z.string().min(1).optional(),
+});
+/** Unfinished code that did not go out. The machine itself knows why, and says it there alone. */
+export type HeldCode = z.infer<typeof heldSchema>;
+
+export const heldFormat: VersionedFormat<HeldCode> = { name: 'code that did not go out', current: 1, schema: heldSchema };
+
+/** The unfinished code of one checkout of another machine. */
+export interface OtherCode {
+	/** The name of the checkout there. */
+	checkout: string;
+	bundle?: CodeBundle;
+	held?: HeldCode;
+	/** Why what it says cannot be read here. */
+	problem?: string;
+}
+
 /** What another machine last said of itself. */
 export interface OtherMachine {
 	name: string;
@@ -85,6 +118,8 @@ export interface OtherMachine {
 	state?: MachineState;
 	/** Why not. */
 	problem?: string;
+	/** Its unfinished code, the newest first; none when there is none. */
+	code?: OtherCode[];
 }
 
 export interface Machines {
@@ -103,17 +138,43 @@ export interface Machines {
 /** The most characters of the reason why a state cannot be read. */
 const PROBLEM_MAX = 200;
 
+/** Runs `read`; what cannot be read gives the reason as one line. */
+function orProblem<T extends object>(read: () => T): T | { problem: string } {
+	try {
+		return read();
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return { problem: oneLine(error.message, PROBLEM_MAX) };
+	}
+}
+
+/** The unfinished code that a machine names in `commit`. One entry that cannot be read takes no other with it. */
+function codeIn(git: Git, commit: string): OtherCode[] {
+	const files = git.run(['ls-tree', '-r', commit, `${BUNDLES}/`]).split('\n').flatMap((line) => {
+		const [, blob, checkout, file] = /^\d+ blob (\w+)\t[^/]+\/([^/]+)\/([^/]+)$/.exec(line) ?? [];
+		return blob && CHECKOUT_ID.test(checkout!) ? [{ blob, checkout: checkout!, file: file! }] : [];
+	});
+	const texts = readBlobs(git, files.map(({ blob }) => blob));
+	const read = files.flatMap(({ blob, checkout, file }): OtherCode[] => {
+		const text = texts.get(blob)!.toString('utf8');
+		if (file === MANIFEST_FILE) return [{ checkout, ...orProblem(() => ({ bundle: parseVersioned(text, MANIFEST_FILE, codeBundleFormat) })) }];
+		if (file === HELD_FILE) return [{ checkout, ...orProblem(() => ({ held: parseVersioned(text, HELD_FILE, heldFormat) })) }];
+		return [];
+	});
+	return read.sort((a, b) => (b.bundle?.made ?? '').localeCompare(a.bundle?.made ?? ''));
+}
+
 /** What the machine `name` says of itself in `commit`, which is of the time `at`. */
 export function readMachine(git: Git, name: string, commit: string, at: string): OtherMachine {
 	const file = (path: string) => git.run(['cat-file', 'blob', `${commit}:${path}`]);
-	try {
+	const said = orProblem(() => {
 		const newer = newerFormat(parseFormat(file(FORMAT_FILE), FORMAT_FILE));
-		if (newer) return { name, at, problem: newer };
-		return { name, at, state: parseVersioned(file(STATE_FILE), STATE_FILE, machineFormat) };
-	} catch (error) {
-		if (!(error instanceof KalfaError)) throw error;
-		return { name, at, problem: oneLine(error.message, PROBLEM_MAX) };
-	}
+		if (newer) return { problem: newer };
+		const state = parseVersioned(file(STATE_FILE), STATE_FILE, machineFormat);
+		const code = codeIn(git, commit);
+		return { state, ...(code.length && { code }) };
+	});
+	return { name, at, ...said };
 }
 
 /** Every machine with a ref in the home of `git`, this one too. */

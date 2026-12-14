@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { writeWhole } from '../../src/core/whole-file.ts';
 import { type Code, codeSchema, fromSchema, isSameCode } from './code-bundle.ts';
 
-const pickedSchema = z.strictObject({
+export const pickedSchema = z.strictObject({
 	...fromSchema.shape,
 	/** The checkout on that machine, by the name it has there (checkout-store.ts). */
 	checkout: z.string().min(1),
