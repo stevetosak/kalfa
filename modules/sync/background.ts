@@ -8,7 +8,7 @@ import { existsSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
-import type { When } from './apart.ts';
+import { builtAt, startApart, type When } from './apart.ts';
 import { syncTarget } from './settings.ts';
 import { syncHome, type SyncResult } from './sync.ts';
 import { waiterPath, workPath } from './sync-folder.ts';
@@ -54,26 +54,29 @@ async function untilIdle(env: NodeJS.ProcessEnv, home: string, idleMs: number): 
 	}
 }
 
-/** The one process of a machine that waits for the idle minutes, then sends once more and ends. */
-async function sendWhenIdle(env: NodeJS.ProcessEnv, after: AfterSync): Promise<void> {
+/** The one process of a machine that waits for the idle minutes, then sends once more and ends. Work can keep it waiting for hours, so it leaves the send to a new process when kalfa was built again meanwhile (`built`). */
+async function sendWhenIdle(env: NodeJS.ProcessEnv, after: AfterSync, built: () => number): Promise<void> {
 	const idleMs = syncTarget(env)?.idleMs;
 	const home = twoHomes(env)?.shared;
 	if (!idleMs || !home) return;
+	const startedWith = built();
 	const lock = tryFileLock(waiterPath(home));
 	if (!lock) return;
 	try {
 		// What happened during the send has no waiter of its own, since this one had the lock.
 		for (let seen = 0; (await untilIdle(env, home, idleMs)) && seen !== lastWork(home); ) {
+			if (built() !== startedWith) break;
 			seen = lastWork(home);
 			await sendWaiting(env, after);
 		}
 	} finally {
 		lock.release();
 	}
+	if (built() !== startedWith) startApart(env, 'now');
 }
 
-export async function runApart(env: NodeJS.ProcessEnv, when: When, after: AfterSync): Promise<void> {
+export async function runApart(env: NodeJS.ProcessEnv, when: When, after: AfterSync, built = builtAt): Promise<void> {
 	if (!syncTarget(env)) return;
 	if (when === 'now') await sendWaiting(env, after);
-	await sendWhenIdle(env, after);
+	await sendWhenIdle(env, after, built);
 }

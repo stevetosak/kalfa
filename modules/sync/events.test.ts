@@ -131,7 +131,7 @@ test('a rule or a skill that comes in with a session start, after the harness re
 	assert.doesNotMatch(before.context, /changed on another machine|This one stays/, 'the files have them');
 
 	commitPack([
-		{ layer: personalOf(one), write: [rule('changes', 'The new text.'), rule('by-path', 'A rule by path.', { form: 'path', paths: ['src/**'] }), rule('steps', 'New steps.', { form: 'skill', description: 'Use for the new work.' })], remove: [rule('goes', '')] },
+		{ layer: personalOf(one), write: [rule('changes', 'The new text.'), rule('by-path', 'A rule by path.', { form: 'path', paths: ['src/**'] }), rule('steps', 'New steps.', { form: 'skill', description: 'Use for the new work.' }), rule('of-one', 'A rule of the first machine alone.', { machine: 'one' })], remove: [rule('goes', '')] },
 		{ layer: projectOf(one), write: [rule('of-project', 'The new one of the project.')], remove: [rule('project-goes', '')] },
 	], 'rules');
 	await one.synced();
@@ -142,9 +142,9 @@ test('a rule or a skill that comes in with a session start, after the harness re
 	assert.match(news, /- The new text\./);
 	assert.match(news, /- A rule by path\.\s+\(It applies to the files that match src\/\*\*/);
 	assert.match(news, /When the work is this: Use for the new work\. Read the procedure in .*skills\/steps\/SKILL\.md first/);
-	assert.match(news, /Of the Personal layer, no longer a rule: goes/);
-	assert.match(news, /Of the Project layer \(github\.com\/o\/app\), no longer a rule: project-goes/);
-	assert.doesNotMatch(news, /This one stays|of the project\./);
+	assert.match(news, /Of the Personal layer, no longer a rule here: goes/);
+	assert.match(news, /Of the Project layer \(github\.com\/o\/app\), no longer a rule here: project-goes/);
+	assert.doesNotMatch(news, /This one stays|of the project\.|first machine alone/);
 	assert.equal(context.split('The new one of the project.').length, 2, 'the report has the whole pack of the project anyway, so once');
 	assert.match(notice, /rules changed on another machine/);
 	const files = readFileSync(join(two.env.HOME!, '.claude/rules/kalfa-personal/always.md'), 'utf8');
@@ -404,6 +404,16 @@ test('the wait for the idle minutes starts again with each sign of work, also on
 	assert.equal(sent.length, 2);
 	assert.ok(sent[0]! >= idleMs * 1.5 - 20 && sent[1]! >= sent[0]! + idleMs - 20, sent.join(', '));
 	assert.equal(tip(), one.state().head);
+});
+
+test('a process that waited while kalfa was built again leaves the send to one of the new build', async () => {
+	const { one, tip } = await twoMachines({ idle: 0.01 });
+	one.write({ [one.path('first')]: recordText('First') });
+	noteWork(one.home);
+	let builds = 0;
+	await runApart(one.env, 'idle', () => assert.fail('the old build sent'), () => builds++);
+	await until(() => tip() === one.state().head, 'the new one sent it');
+	await until(() => isFree(waiterPath(one.home)), 'and ends too');
 });
 
 test('with the Module off, or without a sync list, no event reaches the remote or starts a sync, and a session start says nothing of it', async () => {

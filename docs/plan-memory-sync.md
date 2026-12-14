@@ -89,7 +89,7 @@ an Agent the session host named for a folder no Agent owns.
 - [x] A part of an orchestrator's Task names its repository by project key, not by the folder of the checkout. A part that has the folder still reads.
 - [x] Active days as one file per machine, in `active-days/` of the layer. A session start waits for the lock only a moment and else leaves the day to the next one.
 - [x] The migration, `kalfa task migrate` with `--dry-run` and `--back`, proved on copies of every repository here with Task Records; it gives the existing names of sessions, in the records and in the request threads of the repository's Agent, the machine they ran on.
-- [ ] The migration run on the live repositories, one after the other.
+- [x] The migration run on the live repositories, one after the other (2026-12-14). Every Task Record, Checkpoint and Active day is in the home, and each command gave the same output before and after but for the places and the name of the machine. The backups stay, so `kalfa task migrate --back` still works in each of them.
 
 ## 5. Sync
 
@@ -128,7 +128,7 @@ second way into the session.
 - [x] The place in the Core that runs the sync before the rules are read. The Core asks a `HomeSync` (`src/core/home-sync.ts`) for it, whose code loads only on a machine that syncs; what it calls is `syncHome` in `modules/sync/sync.ts`: one function that takes a limit, the window of the last try and whether to push, and gives back what happened as data. It does not run for a subagent, nor after a compaction, whose session has read the home already.
 - [x] Fetch, merge in a temporary worktree, parse the result, fast-forward under the lock. The merge runs with git's rename detection off, so an edit never lands in another file. The fast-forward runs inside `withHomeLock`, so it is synchronous and short; the fetch and the merge stay outside, and the sync compares the home's HEAD again once it has the lock. It moves to no commit that `newerFormat` refuses, and not at all while `commitHome` would refuse a write. Two things differ from what was planned. git's default strategy ignores the wish for no renames before git 2.50, so the merge names `recursive`. And kalfa puts the changed files in place itself, since git writes them where they lie and a read takes no lock.
 - [x] The stop: what git cannot merge leaves the live files alone, and the worktree stays for the repair. `kalfa sync` shows both texts and finishes a repaired merge, once `git add` has named each file as joined, and `kalfa sync drop` starts again from both texts. The line at the session start and in `kalfa doctor` comes with the step for them below. No resolver.
-- [x] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes (`idle-minutes` under `settings: sync:`, 10 when not given, 0 for none); one push for the writes of a turn. One sync at a time on a machine, held by a lock of its own, since a sync takes longer than a write waits for the home's. At the session start, the limit and the window from above; sessions that start together wait for the one fetch. The events start `kalfa sync background` in a process of its own, whose `sendWaiting` (`modules/sync/background.ts`) is where the machine's ref of Part 6 and the bundles of Part 7 join, each sent also while another is held up. That process also waits for the idle minutes, and any command that wrote to the Shared home makes sure that one does, since an interrupted turn raises no event. The shim starts Node apart for `turn.end`, in a process group of its own and without the hook's output; that is plain bash, and only the `Stop` hook that raises the event is Claude Code's.
+- [x] The sync at session start, at Section close and Task close, at the end of each turn (a Core event `turn.end`, a Capability of the Adapter) and once after idle minutes (`idle-minutes` under `settings: sync:`, 10 when not given, 0 for none); one push for the writes of a turn. One sync at a time on a machine, held by a lock of its own, since a sync takes longer than a write waits for the home's. At the session start, the limit and the window from above; sessions that start together wait for the one fetch. The events start `kalfa sync background` in a process of its own, whose `sendWaiting` (`modules/sync/background.ts`) is where the machine's ref of Part 6 and the bundles of Part 7 join, each sent also while another is held up. That process also waits for the idle minutes, and any command that wrote to the Shared home makes sure that one does, since an interrupted turn raises no event. Work can keep it waiting for hours, so after a new build of kalfa it starts the new one for the send. The shim starts Node apart for `turn.end`, in a process group of its own and without the hook's output; that is plain bash, and only the `Stop` hook that raises the event is Claude Code's.
 - [x] Its own key, no prompt, no hook, no signing; refuse a remote that is not private. kalfa makes no key and says how to. The tests have a stand-in for ssh and a web server on the machine, so that a real host refuses the read without a login and takes the key is proved only in Part 10.
 - [x] A changed rule or skill reaches the session that synced it. Claude Code has read its rule files before its session start hook runs, and has listed its skills before that hook ends, so the files that kalfa writes there hold from the next session on. The report compares the Rule packs before and after the sync (`src/core/rules/news.ts`) and gives the text of what changed, the place of a changed skill, and the names of the rules that went. A sync in the background, `kalfa sync` and `kalfa away` write the files of the Personal layer too.
 - [x] The sync line in the session report and in `kalfa doctor`: when the last sync came to its end, how many commits wait, and what stands in the way, or the files of a stop and the way to its repair. The Operator sees it in the summary, and a fault as a notice. Why nothing came in and why nothing went out are kept apart, since a session start fetches with success where a push is refused. The line does not give way to the harness's cap.
@@ -136,15 +136,15 @@ second way into the session.
 - [x] Export and import as a `git bundle`, with `kalfa sync export` and `kalfa sync import`, also on a machine without a remote.
 
 **A sync takes**, on a copy of a home with 2,000 files and a remote on the same
-disk, 0.15 s with nothing new, 0.2 s with one commit to push, 0.26 s with one that
-came in, and 0.7 s with a merge. Over ssh the 2 s of Part 1 for a fetch come on
-top, and as much again for a push. With the Module off each hook takes as long as
-in the build before, and the end of a turn 5 ms without Node; with it on that is
-11 to 15 ms, whatever the remote does. A session start that takes 1.3 s without
-the sync took 1.5 s with a remote on the same disk, 3.6 s with one that answers
-after 2 s, and 5.6 s with one that never answers: the 4 s of the limit on top.
-The first machine's `kalfa sync init` took 4 s
-there with the scan of all it shares, the second one's 1.2 s.
+disk, 0.15 s with nothing new, 0.2 s with one commit to push, 0.26 s with one
+that came in, and 0.7 s with a merge. Over ssh the 2 s of Part 1 for a fetch come
+on top, and as much again for a push. With the Module off each hook takes as long
+as in the build before, and the end of a turn 5 ms without Node; with it on that
+is 11 to 15 ms, whatever the remote does. A session start that takes 1.3 s
+without the sync took 1.5 s with a remote on the same disk, 3.6 s with one that
+answers after 2 s, and 5.6 s with one that never answers: the 4 s of the limit on
+top. The first machine's `kalfa sync init` took 4 s there with the scan of all it
+shares, the second one's 1.2 s.
 
 ## 6. The machine in use, and work on the other one
 
@@ -195,7 +195,7 @@ build before stay for an hour, for a process that started with it.
 
 **Done when:** a record, Hub or rule can carry `machine:`; the session start names the machine and loads no rule and recalls no record of another one; search shows them last, with the name; the active personal records and rules that hold on one machine only carry the field; local checks pass.
 
-- [ ] The field in the record and Rule pack formats, the session start, recall and search.
+- [x] The field in the record and Rule pack formats, the session start, recall and search. `src/core/memory/on-machine.ts` decides what holds here, and each reader asks it before it makes a view. `--machine <name>` and `--all-machines` set and clear the field: on `add` and `supersede` of a record, on `add` and `change` of a rule, and on `kalfa memory label`, which changes the field of a record in place. A machine without a name loads what names none, and while the settings cannot be read the files of the Personal layer stay as they are. `test/one-machine.test.ts` runs each reader on two machine names.
 - [ ] Label the existing personal records and rules.
 
 ## 9. A second platform: macOS

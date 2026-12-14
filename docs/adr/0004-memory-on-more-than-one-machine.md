@@ -309,12 +309,22 @@ raise it fails there and not on another machine.
 
 **A record can name its machine.** A fact about one machine's hardware, shell or
 network is true on that machine only, but worth finding from another. Such a
-record, Hub or rule carries a `machine:` field. The session start names the
-current machine, loads the rules and recalls the records of this machine and the
-ones without the field, and search shows the others last, with their machine's
-name. The name is a machine setting, because a hostname can change with the
+record, Hub or rule carries a `machine:` field. The session start loads the rules
+and recalls the records of this machine and the ones without the field, and names
+the machine when it syncs or when something names another one. Search shows the
+others last, with their machine's name, and the links to them stay. The lint does
+not call them stale, because only their own machine can confirm them, and the
+budget of a layer does not count them. The name is a machine setting, because a hostname can change with the
 network. A third layer per machine was rejected: it would hide these facts from
 the other machines, and the Local home already holds what must not travel.
+
+The files of the Personal layer are made on each machine, so they hold its rules.
+The rule files of a project can be tracked in its repository, where two machines
+would change them in turn, so a project's rule that names a machine goes into no
+file and loads from the session report. A Root Hub names no machine, since it is
+the map of its layer on each of them. A name that no machine has is not refused,
+because a machine cannot know the names of all the others; `kalfa doctor` counts
+the records and rules for each name instead.
 
 **The sync runs when a turn ends.** A sync that waits for a command gets
 forgotten, and a timer does not run on a machine that was just closed, which is

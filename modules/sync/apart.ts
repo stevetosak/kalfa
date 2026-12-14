@@ -3,7 +3,7 @@
 // Shared home. This file and what it imports are in every hook, so the sync
 // itself is not.
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, utimesSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, statSync, utimesSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { hasWritten } from '../../src/core/memory/home.ts';
@@ -21,6 +21,9 @@ export const BACKGROUND = 'background';
 
 /** kalfa as this process runs it: the bundle, or the source in a test. */
 const program = (): string => join(packageRoot(), import.meta.url.endsWith('.ts') ? 'src/cli/bin.ts' : 'dist/kalfa.mjs');
+
+/** When the program on disk was built, which changes while a process of the build before still runs. */
+export const builtAt = (): number => statSync(program(), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 
 /** Notes that something happened here, which the idle minutes count from. */
 export function noteWork(home: string, at = new Date()): void {

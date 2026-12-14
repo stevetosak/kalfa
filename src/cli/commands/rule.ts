@@ -20,6 +20,7 @@ import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { buildProject } from './build.ts';
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../layers.ts';
+import { machineChange, machineFrom, machineLines, machineOption } from '../machine-option.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
@@ -94,7 +95,14 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 	}
 }
 
-const describe = (rule: PackRule) => (rule.form === 'path' ? `path ${rule.paths!.join(', ')}` : rule.form === 'skill' ? `skill: ${rule.description}` : 'always');
+const formText = (rule: PackRule) => (rule.form === 'path' ? `path ${rule.paths!.join(', ')}` : rule.form === 'skill' ? `skill: ${rule.description}` : 'always');
+const describe = (rule: PackRule) => (rule.machine === undefined ? formText(rule) : `on ${rule.machine}, ${formText(rule)}`);
+
+/** What a written rule that names a machine does there and here. */
+function machineNote(io: Io, layer: Layer, { machine }: PackRule): void {
+	for (const line of machineLines(io.env, machine)) io.out(line);
+	if (machine !== undefined && layer.name === 'project') io.out(`No build writes it into the repository: the sessions on ${machine} get it in their session report`);
+}
 
 /**
  * Every active rule record of every layer goes into its layer's pack with
@@ -116,7 +124,7 @@ function migrateRules(io: Io, home: string, dryRun: boolean): Layer[] {
 	}
 	const records: Array<{ path: string; text: string }> = [];
 	const changes = moves.map(({ layer, records: rules }) => {
-		const write = rules.map((record): PackRule => ({ id: record.id, form: 'always', text: ruleText(record) }));
+		const write = rules.map((record): PackRule => ({ id: record.id, form: 'always', text: ruleText(record), machine: record.header.machine }));
 		for (const record of rules) {
 			const pointer = `Moved to the Rule pack on ${date}: ${packPath(layer, record.id, 'always')}.`;
 			const closed: MemoryRecord = { ...record, header: checkHeader({ ...record.header, status: 'closed' }), body: record.body ? `${record.body}\n\n${pointer}` : pointer };
@@ -141,7 +149,7 @@ type Subcommand = (args: string[], io: Io) => Promise<Layer[]>;
 
 const subcommands: Record<string, Subcommand> = {
 	async add(args, io) {
-		const { values } = parseCommandArgs(args, { layer: { type: 'string' }, summary: { type: 'string' }, id: { type: 'string' }, ...formOptions });
+		const { values } = parseCommandArgs(args, { layer: { type: 'string' }, summary: { type: 'string' }, id: { type: 'string' }, ...machineOption, ...formOptions });
 		const name = layerName(values.layer);
 		if (!name) throw new UsageError('give --layer personal, project or agent');
 		if (!values.summary?.trim()) throw new UsageError('give --summary "<the rule, one line>"');
@@ -149,22 +157,24 @@ const subcommands: Record<string, Subcommand> = {
 		const layer = layerFor(io, name);
 		const form = formOf(values) ?? { form: 'always' };
 		const wanted = values.id ?? slugOf(values.summary);
+		const machine = machineFrom(values);
 		const text = compose(values.summary, await io.stdin());
 		const rule = withHomeLock(layer.home, () => {
 			// A write must see the whole pack, so a file that is no rule stops it.
 			readPack(layer);
 			const taken = takenIds(io, layer);
 			if (values.id && taken.has(values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer (kalfa rule change)`);
-			const rule = checkPackRule({ id: uniqueId(taken, wanted), ...form, text }, limits(io));
+			const rule = checkPackRule({ id: uniqueId(taken, wanted), ...form, text, machine }, limits(io));
 			commitPack([{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
 			return rule;
 		});
 		io.out(`Added the rule ${rule.id} (${describe(rule)}) to the ${layer.label} layer: ${packPath(layer, rule.id, rule.form)}`);
+		machineNote(io, layer, rule);
 		return [layer];
 	},
 
 	async change(args, io) {
-		const { values, positionals } = parseCommandArgs(args, { layer: { type: 'string' }, summary: { type: 'string' }, always: { type: 'boolean' }, ...formOptions }, true);
+		const { values, positionals } = parseCommandArgs(args, { layer: { type: 'string' }, summary: { type: 'string' }, always: { type: 'boolean' }, ...machineChange, ...formOptions }, true);
 		const [id, ...extra] = positionals;
 		if (!id || extra.length) throw new UsageError('give the id of one rule');
 		if (values.summary?.includes('\n')) throw new UsageError('the summary is the rule in one line; the reasons go on stdin');
@@ -175,12 +185,13 @@ const subcommands: Record<string, Subcommand> = {
 			const { layer, rule: old } = findRule(io, id, name);
 			const form = newForm ?? { form: old.form, paths: old.paths, description: old.description };
 			const text = compose(values.summary ?? firstLine(old.text), rest || restOf(old.text));
-			const rule = checkPackRule({ id, ...form, text }, limits(io));
-			if (isDeepStrictEqual(rule, old)) throw new KalfaError(`nothing to change in '${id}': give --summary, a form (--path, --skill, --always) or new reasons on stdin`);
+			const rule = checkPackRule({ id, ...form, text, machine: machineFrom(values, old.machine) }, limits(io));
+			if (isDeepStrictEqual(rule, old)) throw new KalfaError(`nothing to change in '${id}': give --summary, a form (--path, --skill, --always), --machine, --all-machines or new reasons on stdin`);
 			commitPack([{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
 			return { layer, rule };
 		});
 		io.out(`Changed the rule ${id} (${describe(rule)}) in the ${layer.label} layer`);
+		machineNote(io, layer, rule);
 		return [layer];
 	},
 
@@ -223,9 +234,9 @@ const subcommands: Record<string, Subcommand> = {
 };
 
 const USAGE = [
-	'kalfa rule add --layer personal|project|agent --summary "<the rule, one line>" [--path <glob>]… [--skill "<the work it applies to>"] [--id <id>]',
-	'         (reasons, or a skill\'s procedure, on stdin; give </dev/null for none)',
-	'       kalfa rule change <id> [--layer …] [--summary "<…>"] [--path <glob>]… [--always] [--skill "<…>"]   (new reasons on stdin replace the old; </dev/null keeps them)',
+	'kalfa rule add --layer personal|project|agent --summary "<the rule, one line>" [--path <glob>]… [--skill "<the work it applies to>"] [--id <id>] [--machine <name>]',
+	'         (reasons, or a skill\'s procedure, on stdin; give </dev/null for none; --machine: the one machine it holds on, and no other loads it)',
+	'       kalfa rule change <id> [--layer …] [--summary "<…>"] [--path <glob>]… [--always] [--skill "<…>"] [--machine <name>|--all-machines]   (new reasons on stdin replace the old; </dev/null keeps them)',
 	'       kalfa rule remove <id> "<why it no longer holds>" [--layer …]',
 	'       kalfa rule list [--layer personal|project|agent]',
 	'       kalfa rule migrate [--dry-run]   (once: every active rule record of every layer moves into its Rule pack)',

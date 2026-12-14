@@ -2,6 +2,7 @@
 // reports. A stale or doubtful record still loads, because old here often
 // means rare but critical.
 import type { Layer, LayerScan } from '../../src/core/memory/home.ts';
+import { type HoldsHere, recordsHere } from '../../src/core/memory/on-machine.ts';
 import type { MemoryRecord } from '../../src/core/memory/record.ts';
 import { budgetProblem } from '../../src/core/memory/standing.ts';
 import type { MemoryBudgets } from '../../src/core/settings.ts';
@@ -28,6 +29,8 @@ export interface LintInput {
 	ageLimits: MemorySettings['age-limits'];
 	/** `YYYY-MM-DD`. */
 	today: string;
+	/** Which records hold on this machine: nobody can confirm one of another machine here, and it does not load here. */
+	here: HoldsHere;
 }
 
 function recordFindings(layer: Layer, records: readonly MemoryRecord[], input: LintInput): Finding[] {
@@ -43,7 +46,7 @@ function recordFindings(layer: Layer, records: readonly MemoryRecord[], input: L
 		if (header.status !== 'active') continue;
 		const limit = input.ageLimits[header.type];
 		const age = daysBetween(header.confirmed, input.today);
-		if (limit !== null && age > limit) {
+		if (limit !== null && age > limit && input.here(header)) {
 			findings.push({
 				layer: layer.label,
 				id: record.id,
@@ -51,10 +54,13 @@ function recordFindings(layer: Layer, records: readonly MemoryRecord[], input: L
 			});
 		}
 	}
-	const budget = budgetProblem(layer, records, input.budgets);
+	const budget = budgetProblem(layer, recordsHere(records, input.here), input.budgets);
 	if (budget) findings.push({ layer: layer.label, problem: budget });
 	return findings;
 }
+
+/** Whether two things name two machines: what they say alike is true on each of them. */
+const onTwoMachines = (a: MemoryRecord, b: MemoryRecord): boolean => a.header.machine !== undefined && b.header.machine !== undefined && a.header.machine !== b.header.machine;
 
 /** Pairs of active records, across the layers, whose summaries say much the same. */
 export function duplicateFindings(input: Pick<LintInput, 'scans'>): Finding[] {
@@ -66,7 +72,7 @@ export function duplicateFindings(input: Pick<LintInput, 'scans'>): Finding[] {
 		for (let j = i + 1; j < active.length; j++) {
 			const a = active[i]!;
 			const b = active[j]!;
-			if (a.words.size < 2 || b.words.size < 2) continue;
+			if (a.words.size < 2 || b.words.size < 2 || onTwoMachines(a.record, b.record)) continue;
 			const overlap = jaccard(a.words, b.words);
 			if (overlap < DUPLICATE_OVERLAP) continue;
 			findings.push({

@@ -69,22 +69,29 @@ export interface ModuleSource {
 	rules: Rule[];
 }
 
+/** What the frontmatter of a Module's rule can hold; a rule of a layer's pack can name a machine too (rules/pack.ts). */
 export const ruleHeader = z.strictObject({ paths: z.array(z.string().min(1)).min(1).optional() });
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/;
 
-export function parseRule(text: string, ruleName: string, path: string): Rule {
+/** The frontmatter of a rule file, checked, and the text after it; no header when the file has none. */
+export function readRuleFile<Shape extends z.ZodRawShape>(text: string, path: string, schema: z.ZodObject<Shape>): { header?: z.infer<z.ZodObject<Shape>>; body: string } {
 	const normal = text.replace(/\r\n/g, '\n');
 	const match = FRONTMATTER.exec(normal);
-	if (!match) return { name: ruleName, body: normal };
+	if (!match) return { body: normal };
 	let raw: unknown;
 	try {
 		raw = parse(match[1]!);
 	} catch (error) {
 		throw new KalfaError(`${path}: the frontmatter is not valid YAML: ${(error as Error).message}`);
 	}
-	const header = ruleHeader.safeParse(raw ?? {});
-	if (!header.success) throw new KalfaError(`${path}: a rule's frontmatter holds only \`paths:\`:\n${z.prettifyError(header.error)}`);
-	return { name: ruleName, paths: header.data.paths, body: normal.slice(match[0].length) };
+	const header = schema.safeParse(raw ?? {});
+	if (!header.success) throw new KalfaError(`${path}: a rule's frontmatter holds only ${Object.keys(schema.shape).map((key) => `\`${key}:\``).join(' and ')}:\n${z.prettifyError(header.error)}`);
+	return { header: header.data, body: normal.slice(match[0].length) };
+}
+
+export function parseRule(text: string, ruleName: string, path: string): Rule {
+	const { header, body } = readRuleFile(text, path, ruleHeader);
+	return { name: ruleName, ...(header && { paths: header.paths }), body };
 }
 
 const subdirs = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((entry) => statSync(join(dir, entry)).isDirectory()).sort() : []);

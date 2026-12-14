@@ -146,8 +146,8 @@ export function neighbourLines(from: LinkNode, tree: readonly Neighbour[], inden
 		const arrow = item.direction === 'out' ? '→' : '←';
 		if (!('node' in item.target)) return [`${indent}- ${arrow} ${linkText(item.target.missing)}: no such record`];
 		const { layer, record } = item.target.node;
-		const { type, status, summary } = record.header;
-		const mark = status === 'active' ? '' : status === 'superseded' ? `, superseded by ${record.header['superseded-by']}` : `, ${status}`;
+		const { type, status, summary, machine } = record.header;
+		const mark = `${status === 'active' ? '' : status === 'superseded' ? `, superseded by ${record.header['superseded-by']}` : `, ${status}`}${machine ? `, on ${machine}` : ''}`;
 		const where = layer.label === from.layer.label ? record.id : `${record.id}, ${layer.label}`;
 		return [`${indent}- ${arrow} [${type}${mark}] ${summary} (${where})`, ...neighbourLines(from, item.next, `${indent}  `)];
 	});

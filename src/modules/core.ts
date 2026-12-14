@@ -36,7 +36,8 @@ import { writeCheckpoint } from '../core/checkpoint.ts';
 import { type ContextPart, cutEnd, cutList } from '../core/context-fit.ts';
 import { delegatesWork } from '../core/delegation.ts';
 import { homeProblems, type Layer, type LayerScan, scanLayer } from '../core/memory/home.ts';
-import { placeOfProject, readsProjectAt } from '../core/memory/homes.ts';
+import { placeOfProject, readsProjectAt, twoHomes } from '../core/memory/homes.ts';
+import { holdsHere, recordsHere } from '../core/memory/on-machine.ts';
 import { sessionContext } from '../core/memory/session-layers.ts';
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../core/memory/share.ts';
 import { sessionAgentLine } from '../core/agents.ts';
@@ -47,6 +48,7 @@ import { readUsage } from '../core/memory/usage.ts';
 import { type Packs, packsOf, ruleNews } from '../core/rules/news.ts';
 import { type RuleLayouts, sessionRules } from '../core/rules/session.ts';
 import { hostSessionOf } from '../core/host-session.ts';
+import { thisMachine } from '../core/machine-name.ts';
 import { type LineOfWork, readLine, recentLines } from '../core/line-of-work.ts';
 import { ago, lastActivity, idleDays, markSession, recapTask, recapView } from '../core/recap.ts';
 import { type MemoryBudgets, memoryBudgets, recapAfterDays, type Settings } from '../core/settings.ts';
@@ -256,7 +258,7 @@ const INDEX_HEADING = 'Index (the body: kalfa memory show <id>):'.length + 3;
  * always load, and the index lines fill what is left, in layer order, each
  * layer still under its own budget.
  */
-function fitViews(scans: { layer: Layer; scan: LayerScan }[], budgets: MemoryBudgets, env: NodeJS.ProcessEnv, room: number | undefined): LayerView[] {
+function fitViews(scans: readonly LayerRead[], budgets: MemoryBudgets, env: NodeJS.ProcessEnv, room: number | undefined): LayerView[] {
 	const viewOf = (layer: Layer, records: LayerScan['records'], indexBytes?: number) => {
 		const budget = budgetOf(layer, budgets);
 		return layerView(layer, records, indexBytes === undefined ? budget : { ...budget, 'index-bytes': Math.max(0, Math.min(budget['index-bytes'], indexBytes)) }, readUsage(layer, env));
@@ -274,11 +276,28 @@ function fitViews(scans: { layer: Layer; scan: LayerScan }[], budgets: MemoryBud
 	});
 }
 
+/** What the layers of a session hold, read once for the report. */
+interface LayerRead {
+	layer: Layer;
+	/** The records that hold on this machine, and the files that are none. */
+	scan: LayerScan;
+	/** Whether a record was left out because it holds on another machine. */
+	elsewhere: boolean;
+}
+
+function readLayers(project: Project | undefined, env: NodeJS.ProcessEnv): LayerRead[] {
+	const here = holdsHere(env);
+	return sessionContext(env, project).layers.map((layer) => {
+		const { records, problems } = scanLayer(layer);
+		const mine = recordsHere(records, here);
+		return { layer, scan: { records: mine, problems }, elsewhere: mine.length < records.length };
+	});
+}
+
 /** Standing memory for the session report, in at most `room` characters. */
-function memoryReport(project: Project | undefined, settings: Settings, env: NodeJS.ProcessEnv, room: number | undefined): ReportPart {
+function memoryReport(project: Project | undefined, settings: Settings, env: NodeJS.ProcessEnv, all: readonly LayerRead[], room: number | undefined): ReportPart {
 	const budgets = memoryBudgets(settings);
-	const { layers, place } = sessionContext(env, project);
-	const all = layers.map((layer) => ({ layer, scan: scanLayer(layer) }));
+	const { place } = sessionContext(env, project);
 	// The memory Module loads every Root Hub in the report, the Personal one too, each at most its limit.
 	const rootHubs = all.filter(({ scan }) => rootHubOf(scan.records)).length;
 	const views = fitViews(all, budgets, env, room === undefined ? undefined : room - rootHubs * budgets.rootHubChars);
@@ -341,7 +360,7 @@ async function syncFirst(event: Extract<CoreEvent, { name: 'session.start' }>, {
 	const sync = event.subagent ? undefined : await homeSync?.();
 	if (!sync) return undefined;
 	if (event.source === 'compact') return { view: sync.view() };
-	const packs = packsOf(sessionContext(env, project).layers);
+	const packs = packsOf(env, sessionContext(env, project).layers);
 	return { view: await sync.arrive(), packs };
 }
 
@@ -352,14 +371,34 @@ function syncReport(synced: Synced | undefined): ReportPart {
 	return { context: line, summary: short, notice: short ? undefined : `kalfa: ${line}` };
 }
 
-/** The rules the harness cannot load from files, and those that the sync changed after it had read them, for the report. */
-function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities'], before: Packs | undefined): ReportPart {
-	const part = sessionRules(project, env, harness, layouts, capabilities);
-	const news = before && ruleNews(before, sessionContext(env, project).layers, part.told);
-	const context = [news, part.context].filter(Boolean).join('\n\n') || undefined;
+/**
+ * This machine's name (ADR 0004), where the memory is of more than one machine:
+ * it syncs, or a record or a rule was left out (`elsewhere`) because it names
+ * another one. A session elsewhere cannot tell what such a name means.
+ */
+function machineReport(env: NodeJS.ProcessEnv, elsewhere: boolean): ReportPart {
+	const name = elsewhere || twoHomes(env) ? thisMachine(env) : undefined;
+	if (!name) return {};
 	return {
-		context,
-		gives: [news, part.context].flatMap((text) => (text ? [givingList('rules', text, 'the rules', 'kalfa rule list')] : [])),
+		context: `This machine is ${name}. A rule or a Memory record that names another machine does not load here; kalfa memory search shows such a record last, with the name. What you write that holds on this machine only gets \`--machine ${name}\` (kalfa memory, kalfa rule).`,
+	};
+}
+
+/** What of the rules comes in the report. */
+interface RulesReport extends ReportPart {
+	/** Whether a rule was left out because it holds on another machine. */
+	elsewhere: boolean;
+}
+
+/** The rules the harness cannot load from files, and those that the sync changed after it had read them, for the report. */
+function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities'], before: Packs | undefined): RulesReport {
+	const part = sessionRules(project, env, harness, layouts, capabilities);
+	const news = before && ruleNews(env, before, sessionContext(env, project).layers, part.context);
+	const texts = [news, part.context].filter((text) => text !== undefined);
+	return {
+		elsewhere: part.elsewhere,
+		context: texts.join('\n\n') || undefined,
+		gives: texts.map((text) => givingList('rules', text, 'the rules', 'kalfa rule list')),
 		summary: [part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, news ? 'rules changed on another machine' : undefined].filter(Boolean).join(' · ') || undefined,
 		notice: part.notice,
 	};
@@ -379,12 +418,14 @@ const sessionReport: Handler = async (event, context) => {
 	const placed = placeReport(project, env);
 	const sync = syncReport(synced);
 	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities, synced?.packs);
+	const layers = readLayers(project, env);
+	const machine = machineReport(env, rules.elsewhere || layers.some((layer) => layer.elsewhere));
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event, env) : undefined;
 	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
-	const used = [agent, placed, sync, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
-	const memory = memoryReport(project, settings, env, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
-	const parts = recap ? [recap, agent, placed, sync, rules, memory, rest[1]!] : [agent, placed, sync, rules, memory, ...rest];
+	const used = [agent, placed, sync, machine, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
+	const memory = memoryReport(project, settings, env, layers, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
+	const parts = recap ? [recap, agent, placed, sync, machine, rules, memory, rest[1]!] : [agent, placed, sync, machine, rules, memory, ...rest];
 	const text = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const summary = parts.map((p) => p.summary).filter(Boolean).join(' · ');
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');

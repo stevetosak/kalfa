@@ -303,7 +303,7 @@ test('the session start loads a layer from its files, or puts its rules in the r
 	const { env, repo, home } = machine();
 	const layouts = { user: claudeAdapter.user!.rules, project: claudeAdapter.project!.rules };
 	const project = { root: repo, file: { schema: 1 as const, modules: [], plans: [], settings: {} } };
-	assert.deepEqual(sessionRules(project, env, 'claude', layouts, ALL), { context: undefined, notice: undefined, inReport: 0, told: new Set() }, 'no rules, nothing to say');
+	assert.deepEqual(sessionRules(project, env, 'claude', layouts, ALL), { context: undefined, notice: undefined, inReport: 0, elsewhere: false }, 'no rules, nothing to say');
 
 	const layer = personalLayer(memoryHome(env));
 	commitPack([{ layer, write: [ALWAYS] }, { layer: projectLayerOfKey(memoryHome(env), projectKey(project.root)), write: [SCOPED] }], 'rules');
@@ -315,7 +315,7 @@ test('the session start loads a layer from its files, or puts its rules in the r
 
 	await command(install.run, env, home);
 	await command(build.run, env, repo);
-	assert.deepEqual(sessionRules(project, env, 'claude', layouts, ALL), { context: undefined, notice: undefined, inReport: 0, told: new Set() });
+	assert.deepEqual(sessionRules(project, env, 'claude', layouts, ALL), { context: undefined, notice: undefined, inReport: 0, elsewhere: false });
 
 	// A change in the pack by hand: the session start writes the personal files again.
 	writeFileSync(join(layer.dir, 'rules/stage-by-name.md'), 'Stage files by their names.\n');

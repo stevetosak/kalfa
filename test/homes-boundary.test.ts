@@ -43,6 +43,7 @@ const WRITES: Record<string, Step[][]> = {
 	'memory add': [[add('personal', 'new-personal')], [add('project', 'new-project')], [add('agent', 'new-agent')]],
 	'memory supersede': PER_LAYER.map((layer) => [{ args: ['memory', 'supersede', own(layer, 'fact'), '--summary', 'It changed'], stdin: 'New.' }]),
 	'memory confirm': PER_LAYER.map((layer) => [{ args: ['memory', 'confirm', own(layer, 'fact'), 'checked'] }]),
+	'memory label': PER_LAYER.map((layer) => [{ args: ['memory', 'label', own(layer, 'fact'), '--machine', 'box'] }]),
 	'memory close': PER_LAYER.map((layer) => [{ args: ['memory', 'close', own(layer, 'fact'), 'done'] }]),
 	'rule add': [['personal'], ['project'], ['agent'], ['personal', '--path', 'src/**'], ['personal', '--skill', 'Use when moving']].map(([layer, ...form]) => [
 		{ args: ['rule', 'add', '--layer', layer!, '--summary', 'A new rule', ...form], stdin: 'Its reasons.' },
@@ -257,6 +258,7 @@ test('a command that can take something across changes neither home without --ye
 const REFUSED: Step[] = [
 	{ args: ['memory', 'supersede', `${SHARED}-personal-fact`, '--summary', 'It changed'] },
 	{ args: ['memory', 'confirm', `${SHARED}-personal-fact`, 'checked'] },
+	{ args: ['memory', 'label', `${SHARED}-personal-fact`, '--machine', 'box'] },
 	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done'] },
 	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done', '--layer', 'personal'] },
 	{ args: ['rule', 'change', `${SHARED}-personal-rule`, '--summary', 'It changed'] },

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
+import { machineChange, machineFrom, machineLines, machineOption } from '../../src/cli/machine-option.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type Layer, type LayerChoice, readLayer, recordPath, scanLayer, writeRecords } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
@@ -24,25 +25,26 @@ import {
 	RULE_IS_NOT_MEMORY,
 	slugOf,
 } from '../../src/core/memory/record.ts';
-import { ROOT_HUB_ID } from '../../src/core/memory/root-hub.ts';
+import { ROOT_HUB_ID, rootRecord } from '../../src/core/memory/root-hub.ts';
 import { recordHistory } from '../../src/core/memory/share.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { loadProject } from '../../src/core/project.ts';
-import { LinkGraph, neighbourLines } from './links.ts';
+import { type LayerRecords, LinkGraph, neighbourLines } from './links.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
 const layerOption = { layer: { type: 'string' } } as const;
 
-function findRecord(io: Io, id: string, name: LayerChoice | undefined): { layer: Layer; record: MemoryRecord } {
-	const found = layersFor(io, name).flatMap((layer) => {
-		const records = readLayer(layer);
+function findIn(layers: readonly LayerRecords[], id: string, name: LayerChoice | undefined): { layer: Layer; record: MemoryRecord } {
+	const found = layers.flatMap(({ layer, records }) => {
 		const record = records.find((r) => r.id === id);
 		return record ? [{ layer, record }] : [];
 	});
 	if (!found.length) throw new KalfaError(`no Memory record '${id}'${name ? ` in the ${name} layer` : ''} (kalfa memory list)`);
 	return onlyOne(found, id, name);
 }
+
+const findRecord = (io: Io, id: string, name: LayerChoice | undefined) => findIn(layersFor(io, name).map((layer) => ({ layer, records: readLayer(layer) })), id, name);
 
 /** The ids that a new record of `layer` cannot have. */
 const takenIds = (io: Io, layer: Layer): Set<string> => new Set(idLayers(io, layer).flatMap((l) => scanLayer(l).records.map((r) => r.id)));
@@ -60,6 +62,11 @@ function newId(ids: ReadonlySet<string>, type: NewRecordType, summary: string, a
 	const wanted = slugOf(summary);
 	if (!taken.has(wanted)) return wanted;
 	for (let n = 2; ; n++) if (!taken.has(`${wanted}-${n}`)) return `${wanted}-${n}`;
+}
+
+/** Refuses a machine on the layer's Root Hub: it is the map of the layer for every machine, and only the records it links to can hold on one. */
+function refuseOneMachine(isRoot: boolean, machine: string | undefined): void {
+	if (isRoot && machine !== undefined) throw new KalfaError("the layer's Root Hub is its map on every machine, so it names none; give --machine to the records it links to");
 }
 
 /** Refuses a write to a record that no longer counts: superseded or closed. */
@@ -91,6 +98,8 @@ export interface NewRecord {
 	type: NewRecordType;
 	summary: string | undefined;
 	source?: string;
+	/** The one machine it holds on. */
+	machine?: string;
 	id?: string;
 	body?: string;
 }
@@ -98,7 +107,8 @@ export interface NewRecord {
 /** Checks and writes one new active record in `layer` as one commit. Never refused for space. */
 export function addRecord(io: Io, layer: Layer, input: NewRecord): MemoryRecord & { layer: Layer; path: string } {
 	if (!input.summary?.trim()) throw new UsageError('give --summary "<one line>"');
-	const header = newRecordHeader({ type: input.type, summary: input.summary, source: input.source }, today());
+	refuseOneMachine(input.id === ROOT_HUB_ID, input.machine);
+	const header = newRecordHeader({ type: input.type, summary: input.summary, source: input.source, machine: input.machine }, today());
 	return withHomeLock(layer.home, () => {
 		// A write must see the whole layer, so a file that is no record stops it.
 		readLayer(layer);
@@ -123,7 +133,7 @@ function changeRecord(io: Io, id: string, name: LayerChoice | undefined, change:
 /** A subcommand of `kalfa memory`. */
 export type MemorySubcommand = (args: string[], io: Io) => Promise<number>;
 
-/** add, supersede, confirm, close, activate, show and list. */
+/** add, supersede, confirm, label, close, activate, show and list. */
 export const recordSubcommands: Record<string, MemorySubcommand> = {
 	async add(args, io) {
 		const { values } = parseCommandArgs(args, {
@@ -132,6 +142,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			summary: { type: 'string' },
 			source: { type: 'string' },
 			id: { type: 'string' },
+			...machineOption,
 			// Read only to refuse it with its reason: an older instruction may still name it.
 			proposed: { type: 'boolean' },
 		});
@@ -139,33 +150,36 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const type = recordType(values.type);
 		const name = layerName(values.layer);
 		if (!name) throw new UsageError('give --layer personal, project or agent');
-		const record = addRecord(io, layerFor(io, name), { type, summary: values.summary, source: values.source, id: values.id, body: await io.stdin() });
-		io.out(`Added ${type} ${record.id} in the ${record.layer.label} layer: ${record.path}`);
+		const machine = machineFrom(values);
+		const record = addRecord(io, layerFor(io, name), { type, summary: values.summary, source: values.source, machine, id: values.id, body: await io.stdin() });
+		for (const line of [`Added ${type} ${record.id} in the ${record.layer.label} layer: ${record.path}`, ...machineLines(io.env, machine)]) io.out(line);
 		return 0;
 	},
 
 	async supersede(args, io) {
-		const { values, positionals } = parseCommandArgs(args, { ...layerOption, summary: { type: 'string' }, id: { type: 'string' } }, true);
+		const { values, positionals } = parseCommandArgs(args, { ...layerOption, ...machineChange, summary: { type: 'string' }, id: { type: 'string' } }, true);
 		const [oldId, ...extra] = positionals;
 		if (!oldId || extra.length) throw new UsageError('give the id of the record to supersede');
 		const { summary } = values;
 		if (!summary?.trim()) throw new UsageError('give --summary "<one line>" for the new record');
 		const name = layerName(values.layer);
 		const body = (await io.stdin()).trim();
-		const message = withHomeLock(homeFor(io), () => {
+		const lines = withHomeLock(homeFor(io), () => {
 			const { layer, record: old } = findRecord(io, oldId, name);
 			const taken = takenIds(io, layer);
 			refuseRetired(old, 'supersede');
 			const { type } = old.header;
 			if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rule migrate moves this one into its Rule pack`);
+			const machine = machineFrom(values, old.header.machine);
+			refuseOneMachine(rootRecord(readLayer(layer))?.id === old.id, machine);
 			// The successor is active, also for a proposed record: the supersede decides it.
-			const next: MemoryRecord = { id: newId(taken, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source }, today()), body };
+			const next: MemoryRecord = { id: newId(taken, type, summary, values.id), header: newRecordHeader({ type, summary, source: old.header.source, machine }, today()), body };
 			if (taken.has(next.id)) throw new KalfaError(`'${next.id}' already exists in the ${layer.label} layer`);
 			const retired: MemoryRecord = { ...old, header: checkHeader({ ...old.header, status: 'superseded', 'superseded-by': next.id }) };
 			writeRecords([next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
-			return `${next.id} supersedes ${old.id} in the ${layer.label} layer`;
+			return [`${next.id} supersedes ${old.id} in the ${layer.label} layer`, ...machineLines(io.env, machine)];
 		});
-		io.out(message);
+		for (const line of lines) io.out(line);
 		return 0;
 	},
 
@@ -180,6 +194,31 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		};
 		const { layer, record } = changeRecord(io, id, layerName(values.layer), confirm, `confirm ${id}: ${proof.replace(/\s+/g, ' ')}`);
 		io.out(`Confirmed ${id} (${layer.label}) on ${record.header.confirmed}`);
+		return 0;
+	},
+
+	/**
+	 * The one machine that records hold on, set or taken away where they are:
+	 * their text was right, so nothing else of them changes, and a link to one
+	 * stays. One commit for all of them.
+	 */
+	async label(args, io) {
+		const { values, positionals: ids } = parseCommandArgs(args, { ...layerOption, ...machineChange }, true);
+		const machine = machineFrom(values);
+		if (!ids.length || (machine === undefined && !values['all-machines'])) throw new UsageError('give the ids and the machine: kalfa memory label <id>… --machine <name>, or --all-machines for a record that holds on every one');
+		const name = layerName(values.layer);
+		withHomeLock(homeFor(io), () => {
+			const layers = layersFor(io, name).map((layer) => ({ layer, records: readLayer(layer) }));
+			const writes = [...new Set(ids)].map((id) => {
+				const { layer, record } = findIn(layers, id, name);
+				refuseRetired(record, 'label');
+				refuseOneMachine(rootRecord(layers.find((l) => l.layer === layer)!.records)?.id === id, machine);
+				const { machine: _, ...header } = record.header;
+				return { layer, record: { ...record, header: checkHeader({ ...header, ...(machine && { machine }) }) } };
+			});
+			writeRecords(writes, `label ${writes.length === 1 ? ids[0] : `${writes.length} records`}: ${machine ?? 'every machine'}`);
+		});
+		for (const line of [`Labelled ${[...new Set(ids)].join(', ')}: ${machine ?? 'every machine'}`, ...machineLines(io.env, machine)]) io.out(line);
 		return 0;
 	},
 
@@ -238,7 +277,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const [id, ...extra] = positionals;
 		if (!id || extra.length) throw new UsageError('give one id');
 		const depth = linkDepth(values.depth);
-		const { layer } = findRecord(io, id, layerName(values.layer));
+		const { layer, record } = findRecord(io, id, layerName(values.layer));
 		markUsed(layer, [id], io.env);
 		const path = recordPath(layer, id);
 		const graph = new LinkGraph(layersFor(io, undefined).map((l) => ({ layer: l, records: readLayer(l) })));
@@ -247,7 +286,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		const history = recordHistory(io.env, placeOfProject(io.env, loadProject(io.cwd)), layer, id);
 		io.out(
 			[
-				`${path} (${layer.label})\n\n${readFileSync(path, 'utf8').trimEnd()}`,
+				`${[`${path} (${layer.label})`, ...machineLines(io.env, record.header.machine)].join('\n')}\n\n${readFileSync(path, 'utf8').trimEnd()}`,
 				...(links.length ? [`Links, depth ${depth} (→ it links to, ← links to it):\n${links.join('\n')}`] : []),
 				...(history.length ? [`History:\n${history.map((h) => `- ${h}`).join('\n')}`] : []),
 			].join('\n\n'),
@@ -264,7 +303,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			const records = readLayer(layer).filter((r) => status === 'all' || r.header.status === status);
 			if (!records.length) continue;
 			io.out(`${layer.label}:`);
-			for (const r of records) io.out(`  ${r.id}  ${r.header.type}  ${r.header.status}  confirmed ${r.header.confirmed}  ${r.header.summary}`);
+			for (const r of records) io.out(`  ${r.id}  ${r.header.type}  ${r.header.status}  confirmed ${r.header.confirmed}  ${r.header.machine ? `on ${r.header.machine}  ` : ''}${r.header.summary}`);
 			shown += records.length;
 		}
 		if (!shown) io.out(existsSync(homeFor(io)) ? `no ${status === 'all' ? '' : `${status} `}Memory records here` : 'no Memory home yet; kalfa memory add creates it');
@@ -274,9 +313,10 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 
 /** The usage lines of the record subcommands. */
 export const RECORD_USAGE = [
-	'kalfa memory add --type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>]   (body on stdin, optional; a rule: kalfa rule add)',
-	'kalfa memory supersede <id> --summary "<one line>" [--layer …] [--id <id>]   (body on stdin, optional)',
+	'kalfa memory add --type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>] [--machine <name>]   (body on stdin, optional; a rule: kalfa rule add; --machine: the one machine it holds on, and recall on the others leaves it out)',
+	'kalfa memory supersede <id> --summary "<one line>" [--layer …] [--id <id>] [--machine <name>|--all-machines]   (body on stdin, optional; it keeps the machine when neither is given)',
 	'kalfa memory confirm <id> "<how you checked it>" [--layer …]',
+	'kalfa memory label <id>… --machine <name>|--all-machines [--layer …]   (the machine a record holds on, without a change of its text)',
 	'kalfa memory close <id> "<why it is done>" [--layer …]   (it leaves the session start; search keeps it)',
 	'kalfa memory activate [<id>…] [--layer …]   (the proposed records of the old review become active; no id: all of them)',
 	'kalfa memory show <id> [--layer …] [--depth 0|1|2]   (with the summary line of each linked record, to depth 1 when not given)',

@@ -24,11 +24,14 @@ const memorySettings = z.strictObject({
 
 /** A machine's name: part of file names and of git refs, so short and plain. */
 export const MACHINE_NAME = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+export const MACHINE_NAME_FORM = "a machine's name has lower-case letters, digits and dashes, at most 40";
+/** A machine's name where a file holds one. */
+export const machineField = z.string().regex(MACHINE_NAME, MACHINE_NAME_FORM);
 
 const settingsSchema = z.strictObject({
 	schema: z.literal(1),
 	/** This machine's name, which its records carry (machine-name.ts); left out, it is the first label of the hostname. */
-	machine: z.string().regex(MACHINE_NAME, "a machine's name has lower-case letters, digits and dashes, at most 40").optional(),
+	machine: machineField.optional(),
 	/**
 	 * The projects whose memory is in the Shared home, as patterns over project
 	 * keys (sync-list.ts, ADR 0004). Left out, this machine has one Memory home.
