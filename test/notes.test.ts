@@ -286,9 +286,12 @@ test('kalfa sync add takes the notes along whole and shows their number, and lea
 	const textsIn = (dir: string) => readdirSync(dir).filter((name) => !name.startsWith('.')).sort().map((name) => [name, readFileSync(join(dir, name), 'utf8')]);
 	const notes = textsIn(from);
 	assert.equal(notes.length, 2);
-	assert.match((await ok(local, ['sync', 'add'])).out, /\n {2}its layer, notes: 2 files\n/);
+	const look = (await ok(local, ['sync', 'add'])).out;
+	assert.match(look, /\n {2}its layer, notes: 2 files\n/);
+	assert.ok(look.includes(`\nCards and topics of booster leave this machine too:\n  ${LOCAL_KEY}: 2 files in ${from}\nLook at them in booster before --yes. Its sort reads all Local projects in one run, so a title, a goal or a topic can hold a word of another Local project; kalfa does not read them and cannot tell\n`), look);
 	await ok(local, ['sync', 'add', '--yes']);
 	assert.deepEqual(textsIn(to), notes);
+	assert.doesNotMatch((await ok(local, ['sync', 'add'])).out, /Cards and topics/, 'none is left to leave');
 	assert.deepEqual(readdirSync(from), ['.another.json-1']);
 	assert.deepEqual(await placeOf(world, local), { folder: local, key: LOCAL_KEY, dir: to, shared: true }, 'booster gets the new place');
 	assert.ok(existsSync(join(localHome, 'notes', `${LOCAL}-no-project.json`)), 'what belongs to no project stays');

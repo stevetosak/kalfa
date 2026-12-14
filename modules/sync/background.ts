@@ -6,9 +6,11 @@
 // the next session start and kalfa doctor read.
 import { existsSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
+import type { HostOf } from '../../src/core/agent-host.ts';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { builtAt, startApart, type When } from './apart.ts';
+import { sendMachine } from './machine-ref.ts';
 import { syncTarget } from './settings.ts';
 import { syncHome, type SyncResult } from './sync.ts';
 import { waiterPath, workPath } from './sync-folder.ts';
@@ -18,17 +20,30 @@ const RUN_MS = 2 * 60_000;
 /** How often the waiter looks whether the time is over, since a machine that slept has another clock than its timers. */
 const LOOK_MS = 30_000;
 
-/** What a caller does with a sync: the harnesses' rule files have to follow a changed Rule pack. */
-export type AfterSync = (result: SyncResult) => void;
+export interface Apart {
+	/** What a caller does with a sync: the harnesses' rule files have to follow a changed Rule pack. */
+	after: (result: SyncResult) => void;
+	/** Who knows the sessions of this machine. */
+	hostOf?: HostOf;
+}
 
 /**
  * Sends what waits here. Each part goes out on its own, so one that is held up
  * holds up no other: a merge that waits for a person stops the branch alone.
- * The branch is the only part until the machine's ref (Part 6 of
- * docs/plan-memory-sync.md) and the Code bundles on it (Part 7) come here.
+ * The second part is what this machine says of itself (machine-ref.ts), and the
+ * Code bundles (Part 7 of docs/plan-memory-sync.md) go with it. While the branch
+ * is held up, this part also asks what the other machines say, since the branch
+ * brings none of it in then.
  */
-export async function sendWaiting(env: NodeJS.ProcessEnv, after: AfterSync): Promise<void> {
-	after(await syncHome(env, { ifNeeded: true, limitMs: RUN_MS, waitMs: RUN_MS }));
+export async function sendWaiting(env: NodeJS.ProcessEnv, { after, hostOf }: Apart): Promise<void> {
+	let branch: SyncResult | undefined;
+	try {
+		branch = await syncHome(env, { ifNeeded: true, limitMs: RUN_MS, waitMs: RUN_MS });
+		after(branch);
+	} finally {
+		const isHeld = branch?.outcome === 'stopped' || branch?.outcome === 'refused';
+		await sendMachine(env, { hostOf, branchSent: !!branch?.sent, fetch: isHeld, limitMs: RUN_MS, waitMs: RUN_MS });
+	}
 }
 
 /**
@@ -55,7 +70,7 @@ async function untilIdle(env: NodeJS.ProcessEnv, home: string, idleMs: number): 
 }
 
 /** The one process of a machine that waits for the idle minutes, then sends once more and ends. Work can keep it waiting for hours, so it leaves the send to a new process when kalfa was built again meanwhile (`built`). */
-async function sendWhenIdle(env: NodeJS.ProcessEnv, after: AfterSync, built: () => number): Promise<void> {
+async function sendWhenIdle(env: NodeJS.ProcessEnv, apart: Apart, built: () => number): Promise<void> {
 	const idleMs = syncTarget(env)?.idleMs;
 	const home = twoHomes(env)?.shared;
 	if (!idleMs || !home) return;
@@ -67,7 +82,7 @@ async function sendWhenIdle(env: NodeJS.ProcessEnv, after: AfterSync, built: () 
 		for (let seen = 0; (await untilIdle(env, home, idleMs)) && seen !== lastWork(home); ) {
 			if (built() !== startedWith) break;
 			seen = lastWork(home);
-			await sendWaiting(env, after);
+			await sendWaiting(env, apart);
 		}
 	} finally {
 		lock.release();
@@ -75,8 +90,8 @@ async function sendWhenIdle(env: NodeJS.ProcessEnv, after: AfterSync, built: () 
 	if (built() !== startedWith) startApart(env, 'now');
 }
 
-export async function runApart(env: NodeJS.ProcessEnv, when: When, after: AfterSync, built = builtAt): Promise<void> {
+export async function runApart(env: NodeJS.ProcessEnv, when: When, apart: Apart, built = builtAt): Promise<void> {
 	if (!syncTarget(env)) return;
-	if (when === 'now') await sendWaiting(env, after);
-	await sendWhenIdle(env, after, built);
+	if (when === 'now') await sendWaiting(env, apart);
+	await sendWhenIdle(env, apart, built);
 }

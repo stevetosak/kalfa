@@ -14,15 +14,17 @@ import { KalfaError } from '../errors.ts';
 /**
  * The format this kalfa writes. Raise it with every change of a file format of
  * the home: records, Rule packs, Task Records, the Agent registry, request
- * threads, deferred items. test/home-format.test.ts fails on a change without
+ * threads, deferred items, and the state in a machine's ref of the sync, which
+ * carries the number too. test/home-format.test.ts fails on a change without
  * it; a new kind of file in the home joins that test. booster's notes are none
  * of them: kalfa never reads one, and their form is booster's to change.
  */
-export const HOME_FORMAT = 4;
+export const HOME_FORMAT = 5;
 
 export const formatPath = (home: string): string => join(home, 'format.yaml');
 
-const formatText = `# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: ${HOME_FORMAT}\n`;
+/** The format file of this kalfa, for a home and for a machine's ref. */
+export const formatText = `# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: ${HOME_FORMAT}\n`;
 
 const formatSchema = z.looseObject({ format: z.int().min(1) });
 

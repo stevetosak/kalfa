@@ -7,7 +7,7 @@ import { projectKey } from '../../src/core/memory/home.ts';
 import { unfinishedTasks, type UnfinishedTask } from '../../src/core/task-branches.ts';
 import { MOVE_RECORDS, outsideLayer } from '../../src/core/task-checkouts.ts';
 import { scanRecords } from '../../src/core/task-store.ts';
-import { followRules, report, type Run } from './command.ts';
+import { followRules, report, type Run, sendState } from './command.ts';
 import { OTHER_SYNC_MS, syncHome } from './sync.ts';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -24,11 +24,12 @@ function stays(env: NodeJS.ProcessEnv, main: string): string[] {
 	return lines.length ? [`${projectKey(main)}, in ${main}:`, ...lines] : [];
 }
 
-export const away: Run = async (args, io, { sharedCheckouts, writeRules, ask }) => {
+export const away: Run = async (args, io, { sharedCheckouts, writeRules, hostOf, ask }) => {
 	parseCommandArgs(args, {});
 	const result = await syncHome(io.env, { waitMs: OTHER_SYNC_MS, ask });
 	if (result.outcome === 'off') throw new KalfaError('this machine does not sync, so its memory stays here: kalfa sync init shows how it starts');
 	followRules(result, io, writeRules);
+	await sendState(result, io, { hostOf, ask });
 	const code = report(io, result);
 	const lines = sharedCheckouts().flatMap((main) => stays(io.env, main));
 	if (lines.length) io.out(['', 'This code stays on this machine. Commit and push it where the work is to go on elsewhere:', ...lines].join('\n'));

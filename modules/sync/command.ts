@@ -10,18 +10,21 @@ import { dirname, join, resolve } from 'node:path';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import type { Prompter } from '../../src/cli/prompter.ts';
+import type { HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { personalLayer, scanLayer } from '../../src/core/memory/home.ts';
 import { homesWith, type TwoHomes } from '../../src/core/memory/homes.ts';
-import type { Share, SharedLayer } from '../../src/core/memory/share.ts';
+import { leavingNotes, type Share, type SharedLayer } from '../../src/core/memory/share.ts';
 import { scanPack } from '../../src/core/rules/pack.ts';
-import { loadSettings, settingsPath } from '../../src/core/settings.ts';
+import { loadSettings, MACHINE_NAME, MACHINE_NAME_FORM, settingsPath } from '../../src/core/settings.ts';
 import { listShares, syncListProblems } from '../../src/core/sync-list.ts';
 import { MOVE_RECORDS } from '../../src/core/task-checkouts.ts';
 import { BACKGROUND } from './apart.ts';
 import { runApart } from './background.ts';
 import { homeGit } from './home-git.ts';
 import { belongsTo, connect, fetchHome, hasSharedHome, type Import, importHome, importRest, leftInLocal, makeSharedHome, planRest, projectsIn, type ThreadsOf, takeHome } from './init.ts';
+import { forgetMachine, sendMachine } from './machine-ref.ts';
+import { machineLine, machinesOf } from './machines.ts';
 import { sideOf } from './merge.ts';
 import { askWithoutLogin, type AskWithoutLogin } from './private-remote.ts';
 import { BRANCH, RemoteHome } from './remote-home.ts';
@@ -43,6 +46,8 @@ export interface SyncDeps {
 	/** Asks the Operator for what the options do not say; none without a terminal. */
 	prompter?: Prompter;
 	ask?: AskWithoutLogin;
+	/** Who knows the sessions of this machine; booster when not given. */
+	hostOf?: HostOf;
 }
 
 export type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
@@ -113,7 +118,16 @@ export function report(io: Io, result: SyncResult): number {
 	return ok ? 0 : 1;
 }
 
-const now: Run = async (args, io, { ask, writeRules }) => {
+/** After a sync that a person started: sends what this machine says of itself too. It is heard of only when that did not go out. */
+export async function sendState({ outcome, sent }: SyncResult, io: Io, { hostOf, ask }: Pick<SyncDeps, 'hostOf' | 'ask'>): Promise<void> {
+	// A remote that was not reached a moment ago is not tried again: the next end of a turn does it.
+	if (outcome === 'failed') return;
+	const state = await sendMachine(io.env, { hostOf, ask, branchSent: sent > 0, fetch: outcome !== 'synced', waitMs: OTHER_SYNC_MS });
+	if (state.outcome === 'held') io.err(`What this machine says of itself did not go to the others: ${state.reason}`);
+}
+
+const now: Run = async (args, io, deps) => {
+	const { ask, writeRules } = deps;
 	parseCommandArgs(args, {});
 	const offline = !syncTarget(io.env);
 	const result = await syncHome(io.env, { finish: true, offline, waitMs: OTHER_SYNC_MS, ask });
@@ -123,13 +137,14 @@ const now: Run = async (args, io, { ask, writeRules }) => {
 		io.out('This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle');
 		return 0;
 	}
+	await sendState(result, io, deps);
 	return report(io, result);
 };
 
 /** What the events start in a process of its own (apart.ts). */
-const background: Run = async (args, io, { writeRules }) => {
+const background: Run = async (args, io, { writeRules, hostOf }) => {
 	const { values } = parseCommandArgs(args, { idle: { type: 'boolean' } });
-	await runApart(io.env, values.idle ? 'idle' : 'now', (result) => followRules(result, io, writeRules));
+	await runApart(io.env, values.idle ? 'idle' : 'now', { after: (result) => followRules(result, io, writeRules), hostOf });
 	return 0;
 };
 
@@ -210,7 +225,8 @@ function layerLines(home: string, { name, label, files }: SharedLayer): string[]
 	return [line, ...records.map(({ id, header }) => `    record ${id}: ${header.summary}`), ...rules.map(({ id, text, description }) => `    rule ${id}: ${description ?? text.split('\n')[0]}`)];
 }
 
-function importLines(homes: TwoHomes, { layers, registry, threads }: Share, project: string | undefined): string[] {
+function importLines(homes: TwoHomes, share: Share, project: string | undefined): string[] {
+	const { layers, registry, threads } = share;
 	const stays = projectsIn(homes.local).filter((key) => !listShares(homes.list, key));
 	// A session in a Shared project does not hear of a Local one.
 	const named = project === undefined || !listShares(homes.list, project);
@@ -219,6 +235,7 @@ function importLines(homes: TwoHomes, { layers, registry, threads }: Share, proj
 		...(registry ? [`  Agents: ${registry.names.join(', ')}`] : []),
 		...(threads.length ? [`  ${plural(threads.length, 'request thread')}`] : []),
 		`${stays.length === 1 ? '1 project stays' : `${stays.length} projects stay`} on this machine${named && stays.length ? `: ${stays.join(', ')}` : ''}`,
+		...leavingNotes(homes.local, share),
 	];
 }
 
@@ -285,7 +302,7 @@ const yesCommand = (list: readonly string[], target: SyncTarget): string =>
 
 const asideLine = (aside: string | undefined): string[] => (aside ? [`A Shared home that no session used, since there was no sync list, lies in ${aside} now`] : []);
 
-const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, writeRules, ask = askWithoutLogin }) => {
+const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, writeRules, hostOf, ask = askWithoutLogin }) => {
 	const { values } = parseCommandArgs(args, { remote: { type: 'string' }, key: { type: 'string' }, share: { type: 'string', multiple: true }, 'copy-to': { type: 'string' }, yes: { type: 'boolean' } });
 	const choice: Choice = { remote: values.remote, key: values.key, share: values.share ?? [] };
 	const known = loadSettings(io.env)['sync-list'];
@@ -295,6 +312,7 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 		const result = await syncHome(io.env, { waitMs: OTHER_SYNC_MS, ask });
 		// The Personal layer that loads in every project is another one now, whatever this sync changed.
 		for (const problem of writeRules()) io.err(`kalfa sync: ${problem}`);
+		await sendState(result, io, { hostOf, ask });
 		return report(io, result);
 	};
 	const problems = choice.share.length ? syncListProblems(choice.share) : [];
@@ -402,5 +420,25 @@ async function copyTo(dir: string, io: Io, { list, threadsOf, project }: { list:
 	return 0;
 }
 
+/** How long a command waits for the remote to take a ref away. */
+const FORGET_MS = 30_000;
+
+/** Takes what a machine says of itself off the remote: for one that is gone or has another name now. */
+const forget: Run = async (args, io) => {
+	const { values, positionals } = parseCommandArgs(args, { yes: { type: 'boolean' } }, true);
+	const [name] = positionals;
+	if (positionals.length !== 1 || !MACHINE_NAME.test(name!)) throw new UsageError(`give the name of one machine; ${MACHINE_NAME_FORM}`);
+	const known = machinesOf(io.env);
+	if (!known) throw new KalfaError('this machine does not sync, so it knows no other one');
+	if (!values.yes) {
+		const machine = known.twin?.name === name ? known.twin : known.others.find((other) => other.name === name);
+		io.out([machine ? machineLine(machine) : `No machine ${name} is known here`, `Nothing was changed. kalfa sync forget ${name} --yes takes what it says of itself off the remote, for a machine that is gone or has another name now. Its memory stays, and a machine that is still there says it again with its next prompt`].join('\n'));
+		return 0;
+	}
+	await forgetMachine(io.env, name!, FORGET_MS);
+	io.out(`What ${name} said of itself is off the remote`);
+	return 0;
+};
+
 /** The commands by their word; `kalfa sync` alone syncs at once. */
-export const syncCommands: Record<string, Run> = { '': now, init, drop, export: exportFile, import: importFile, [BACKGROUND]: background };
+export const syncCommands: Record<string, Run> = { '': now, init, drop, forget, export: exportFile, import: importFile, [BACKGROUND]: background };

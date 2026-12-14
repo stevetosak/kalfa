@@ -54,6 +54,8 @@ export { nameThreadSessions };
 
 /** The sync Module's commands, loaded when one of them runs: they need the secret scanner, which no hook does. */
 export const loadSyncCommands = async () => (await import('../../modules/sync/command.ts')).syncCommands;
+/** Of its own, since booster asks it often and it needs no scanner. */
+export const loadMachines = async () => (await import('../../modules/sync/machines-command.ts')).machines;
 export const loadAway = async () => (await import('../../modules/sync/away.ts')).away;
 
 /** The sync of a machine that has one, for its session starts and `kalfa doctor`; loaded only there, for the same reason. */

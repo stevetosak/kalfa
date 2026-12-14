@@ -10,7 +10,7 @@ import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
-import { isEmptyShare, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { isEmptyShare, leavingNotes, moveShare, planShare, type Share } from '../../core/memory/share.ts';
 import { mainCheckout } from '../../core/private-dir.ts';
 import { loadProject } from '../../core/project.ts';
 import { refreshEachHarness } from '../../core/rules/session.ts';
@@ -98,7 +98,7 @@ function add(threadsToShare: ThreadsToShare) {
 				io.out(`${key} is a Shared project already, and nothing of it is in the Local home`);
 				return 0;
 			}
-			io.out([`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share))].join('\n'));
+			io.out([`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share)), ...leavingNotes(homes.local, share)].join('\n'));
 			io.out('What is in the Shared home goes to every machine that syncs, and stays in its history. To share it: kalfa sync add --yes');
 			return 0;
 		}
@@ -140,16 +140,18 @@ async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsO
 }
 
 /** The subcommands of the Module; `background` is what its events start, so the usage does not name it. */
-const WORDS = ['init', 'drop', 'export', 'import', 'background'];
+const WORDS = ['init', 'drop', 'export', 'import', 'forget', 'background'];
 
-export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, loadCommands: () => Promise<Record<string, SyncRun>>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
+export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, { loadCommands, loadMachines }: { loadCommands: () => Promise<Record<string, SyncRun>>; loadMachines: () => Promise<SyncRun> }, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
 	const addHere = add(threadsToShare);
 	return {
-		summary: "Share this machine's memory with the Operator's other machines: start, sync at once or finish a repaired merge, and share one more project",
+		summary: "Share this machine's memory with the Operator's other machines: start, sync at once or finish a repaired merge, share one more project, and name the machines",
 		usage: [
 			'kalfa sync   (syncs the Shared home now, and finishes a repaired merge)',
 			'kalfa sync init [--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]   (shows how this machine starts; --yes does it)',
 			'kalfa sync add [--yes]   (shows what of this project moves to the Shared home; --yes moves it)',
+			'kalfa sync machines [--json]   (the machines that share the memory, the one in use, and what is in work on each; never asks the remote)',
+			'kalfa sync forget <machine> [--yes]   (takes what a machine says of itself off the remote: for one that is gone or has another name now)',
 			'kalfa sync drop   (takes a repair back; the next sync merges again)',
 			'kalfa sync export <file>   (writes the Shared home into a git bundle)',
 			'kalfa sync import <file>   (merges one)',
@@ -157,8 +159,10 @@ export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToSha
 		async run(args, io) {
 			const [sub = '', ...rest] = args;
 			if (sub === 'add') return addHere(rest, io);
+			const deps = () => syncDeps(io, adapters, threadsToShare, projects);
+			if (sub === 'machines') return (await loadMachines())(rest, io, await deps());
 			if (sub && !WORDS.includes(sub)) throw new UsageError(`unknown subcommand '${sub}'`);
-			return (await loadCommands())[sub]!(rest, io, await syncDeps(io, adapters, threadsToShare, projects));
+			return (await loadCommands())[sub]!(rest, io, await deps());
 		},
 	};
 }

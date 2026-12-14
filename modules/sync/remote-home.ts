@@ -1,19 +1,29 @@
 // The remote's side of a Shared home: the one branch that every machine shares,
-// read into a ref of this home and written from a commit of it. It is named by
-// its URL in each command, so the home's own git settings hold nothing of it.
+// and a ref for each machine with what it says of itself (machines.ts). Both are
+// read into refs of this home and written from commits of it. The remote is
+// named by its URL in each command, so the home's own git settings hold nothing
+// of it.
 import { KalfaError } from '../../src/core/errors.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Git } from './git-run.ts';
-import { ALONE, commitOf, homeGit } from './home-git.ts';
+import { ALONE, homeGit } from './home-git.ts';
 import { type Deadline, gitUntil, type RemoteRun } from './limited-git.ts';
 import { remoteFault, sshCommand } from './remote.ts';
+import { KNOWN_MACHINES, MACHINES } from './machines.ts';
 import type { SyncTarget } from './settings.ts';
 
 /** The branch that every machine shares. It is not a name that a rule protects. */
 export const BRANCH = 'memory';
 /** The remote's branch as it was at the last fetch or push, so git can say what waits. */
 export const REMOTE_REF = `refs/remotes/kalfa/${BRANCH}`;
+
+/** What a fetch asks for beside the branch; a machine that is gone there goes here too. */
+const ALL_MACHINES = `+${MACHINES}*:${KNOWN_MACHINES}*`;
+const FETCH = ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-auto-gc', '--prune'];
+
+/** git's words for a push that did not fit what the remote has now. */
+const MOVED = /\[(?:remote )?rejected\].*(?:fetch first|non-fast-forward|cannot lock ref|failed to update ref|reference already exists|stale info)/;
 
 /** The remote did not answer in the time a sync has. */
 export class Late extends KalfaError {
@@ -56,27 +66,39 @@ export class RemoteHome {
 		return run.out.split('\n').flatMap((line) => line.split('\trefs/heads/')[1] ?? []);
 	}
 
-	/** Reads the remote's branch into REMOTE_REF; false when it has none yet. */
+	/** Reads the remote's branch into REMOTE_REF, and in the same connection what each machine says of itself; false when it has no branch yet. */
 	async fetch(): Promise<boolean> {
-		const run = await this.run(['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-auto-gc', this.target.remote.url, `refs/heads/${BRANCH}`]);
-		if (run.code === 0) {
-			this.git.run(['update-ref', REMOTE_REF, commitOf(this.git, 'FETCH_HEAD')!]);
-			return true;
-		}
+		const run = await this.run([...FETCH, this.target.remote.url, `+refs/heads/${BRANCH}:${REMOTE_REF}`, ALL_MACHINES]);
+		if (run.code === 0) return true;
 		if (!/couldn't find remote ref/i.test(run.err)) throw new KalfaError(remoteFault(run.err));
 		this.git.run(['update-ref', '-d', REMOTE_REF]);
 		return false;
 	}
 
+	/** Reads what each machine says of itself, and leaves the branch. */
+	async fetchMachines(): Promise<void> {
+		const run = await this.run([...FETCH, this.target.remote.url, ALL_MACHINES]);
+		if (run.code !== 0) throw new KalfaError(remoteFault(run.err));
+	}
+
+	private async pushRef(...args: string[]): Promise<'sent' | 'moved'> {
+		const run = await this.run(['push', '--quiet', '--porcelain', '--no-verify', ...args]);
+		if (run.code === 0) return 'sent';
+		const said = `${run.out}\n${run.err}`;
+		if (MOVED.test(said)) return 'moved';
+		throw new KalfaError(remoteFault(said));
+	}
+
 	/** Sends the commit `head`; `moved` when the remote has something new itself. */
 	async push(head: string): Promise<'sent' | 'moved'> {
-		const run = await this.run(['push', '--quiet', '--porcelain', '--no-verify', this.target.remote.url, `${head}:refs/heads/${BRANCH}`]);
-		if (run.code === 0) {
-			this.git.run(['update-ref', REMOTE_REF, head]);
-			return 'sent';
-		}
-		const said = `${run.out}\n${run.err}`;
-		if (/\[(?:remote )?rejected\].*(?:fetch first|non-fast-forward|cannot lock ref|failed to update ref|reference already exists|stale info)/.test(said)) return 'moved';
-		throw new KalfaError(remoteFault(said));
+		const pushed = await this.pushRef(this.target.remote.url, `${head}:refs/heads/${BRANCH}`);
+		if (pushed === 'sent') this.git.run(['update-ref', REMOTE_REF, head]);
+		return pushed;
+	}
+
+	/** Puts `commit` in the place of `known` at the machine `name`, or takes its ref away without a `commit`; `moved` when the remote has another one there. */
+	replaceMachine(name: string, known: string | undefined, commit: string | undefined): Promise<'sent' | 'moved'> {
+		const ref = `${MACHINES}${name}`;
+		return this.pushRef(`--force-with-lease=${ref}:${known ?? ''}`, this.target.remote.url, `${commit ?? ''}:${ref}`);
 	}
 }

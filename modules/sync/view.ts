@@ -1,11 +1,14 @@
 // How the sync of this machine stands, from its own files alone, and the sync
 // of a session start, which the Core asks for before it reads the Shared home
 // (src/core/home-sync.ts).
+import { existsSync } from 'node:fs';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { HomeSync, SyncView } from '../../src/core/home-sync.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { ago } from '../../src/core/recap.ts';
+import { machinesLines, machinesOf, openPromptNote } from './machines.ts';
+import { closedElsewhere } from './news.ts';
 import { syncTarget } from './settings.ts';
 import { syncHome, waitingCommits } from './sync.ts';
 import { readState, readStop, type Stop } from './sync-folder.ts';
@@ -34,8 +37,25 @@ function stopLine({ at, files }: Stop, now: Date): string {
 	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: kalfa sync shows both texts and what to do.`;
 }
 
-/** How the sync of this machine stands, without one. `busy`: another process is at one that this session did not wait for. */
+/** How the sync of this machine stands and what the others last said, without a sync. `busy`: another process is at one that this session did not wait for. */
 export function syncView(env: NodeJS.ProcessEnv, { now = new Date(), busy = false } = {}): SyncView {
+	const view = ownView(env, now, busy);
+	const machines = othersOf(env, now);
+	return { ...view, ...(machines.length && { machines }) };
+}
+
+function othersOf(env: NodeJS.ProcessEnv, now: Date): string[] {
+	try {
+		const machines = machinesOf(env);
+		return machines ? machinesLines(machines, now) : [];
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return [`What the other machines say of themselves cannot be read: ${reason(error.message)}`];
+	}
+}
+
+/** The state of this machine's own sync. */
+function ownView(env: NodeJS.ProcessEnv, now: Date, busy: boolean): SyncView {
 	let home: string;
 	try {
 		syncTarget(env);
@@ -56,15 +76,28 @@ export function syncView(env: NodeJS.ProcessEnv, { now = new Date(), busy = fals
 	return { line: `Shared home: ${last}; ${waits}.`, short: held ? undefined : `Shared home ${last}${waiting ? `, ${waits}` : ''}` };
 }
 
+function newsOf(env: NodeJS.ProcessEnv, home: string, project: string): string[] {
+	try {
+		return closedElsewhere(env, home, project);
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return [`The Tasks that closed on another machine since the last session here cannot be read: ${reason(error.message)}`];
+	}
+}
+
 export const homeSync = (env: NodeJS.ProcessEnv): HomeSync => ({
-	async arrive() {
+	async arrive({ project, withOperator }) {
+		const home = twoHomes(env)?.shared;
+		// From the first session on, a prompt that the Operator types here moves the mark.
+		if (home && existsSync(home)) openPromptNote(home);
 		let busy = false;
 		try {
 			busy = (await syncHome(env, { limitMs: ARRIVE_MS, waitMs: ARRIVE_MS, gapMs: ARRIVE_GAP_MS, send: false })).outcome === 'busy';
 		} catch {
 			// A fault of kalfa itself is in the state of the sync too, and it must not take the report of the session with it.
 		}
-		return syncView(env, { busy });
+		const closed = home && project && withOperator ? newsOf(env, home, project) : [];
+		return { ...syncView(env, { busy }), ...(closed.length && { closed }) };
 	},
 	view: () => syncView(env),
 });

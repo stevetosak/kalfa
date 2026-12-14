@@ -210,6 +210,42 @@ export interface HostSessionJson {
 	machine?: string;
 }
 
+/** A session in work on one of the Operator's machines. */
+export interface WorkSessionJson {
+	role: 'worker' | 'request' | 'orchestrator';
+	host: 'booster' | 'herdr';
+	/** The host's id of the session, on its own machine. */
+	id: string;
+	/** The project key of the repository it works in. */
+	project: string;
+	/** The Task of a worker or an orchestrator. */
+	task?: string;
+	/** The request threads of a request session. */
+	threads?: string[];
+}
+
+/**
+ * `kalfa sync machines --json`: `{ schema, syncs, machines: MachineJson[], problems: string[] }`,
+ * this machine first. One of them is in use: the machine where the Operator typed
+ * last (ADR 0004). On a machine that does not sync it is this one alone.
+ */
+export interface MachineJson {
+	name: string;
+	/** Whether it is this machine. */
+	here: boolean;
+	'in-use': boolean;
+	/** When its Shared home was last in step with the remote. */
+	synced?: string;
+	/** When the Operator last typed a prompt there. */
+	prompt?: string;
+	/** When another machine last said this of itself, by its own clock. */
+	said?: string;
+	/** The sessions in work there, those of a Local project left out; absent when they are not known. */
+	sessions?: WorkSessionJson[];
+	/** Why what the machine says cannot be read here. */
+	problem?: string;
+}
+
 /** One message of a request thread. */
 export interface RequestMessageJson {
 	/** request, take, ask, reply, answer, done, drop or release. */

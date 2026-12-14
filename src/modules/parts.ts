@@ -13,6 +13,7 @@ import { thisMachine } from '../core/machine-name.ts';
 import { projectKey, projectLayerOfKey } from '../core/memory/home.ts';
 import { homeOfKey, placeOf } from '../core/memory/homes.ts';
 import { oneLine } from '../core/one-line.ts';
+import { heldElsewhere } from '../core/own-task.ts';
 import { handoffView, nextLine, notPushed, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
 import { readRecord, readRecordOf } from '../core/task-store.ts';
 import { readThread } from '../../modules/requests/threads.ts';
@@ -118,8 +119,23 @@ export function originLines({ sections }: TaskRecord, root: string, env: NodeJS.
 	return [`${at}. That commit is NOT in this repository: ${unpushed ? `push it on ${machine}, or bring it here, then` : 'run'} git fetch before you go on, or the work continues without its code.`];
 }
 
-/** The Handoff of the Task `record` of the repository at `root`: where its last Section was made when on another machine, and for an orchestrator's Task the state of each part. */
-export const handoffOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string => handoffView(record, [...originLines(record, root, env), ...partLines(partsOf(record, root, env))]);
+/** Who has the Task on another machine, as the end of a line or a line of its own; none when nobody there has it. */
+export function heldWords(record: TaskRecord, env: NodeJS.ProcessEnv): string | undefined {
+	const by = heldElsewhere(record, env);
+	return by && `Held on ${by.machine}, another machine: ${by.host} session ${by.id} there ${record.header.session ? 'works on it' : 'started it and gets its result'}`;
+}
+
+/** How a Task that is held on another machine goes on here. */
+export const GO_ON_HERE = 'A Task that is held on another machine goes on here only when the Operator says so (kalfa worker or kalfa orchestrator, with --here)';
+
+/** What the record of a Task does not say itself, where it is of another machine: who has it there, and where its last Section was made. */
+function awayLines(record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string[] {
+	const held = heldWords(record, env);
+	return [...(held ? [`${held}. ${GO_ON_HERE}.`] : []), ...originLines(record, root, env)];
+}
+
+/** The Handoff of the Task `record` of the repository at `root`: who has it and where its last Section was made when on another machine, and for an orchestrator's Task the state of each part. */
+export const handoffOf = (record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string => handoffView(record, [...awayLines(record, root, env), ...partLines(partsOf(record, root, env))]);
 
 /** The least that each text of a Handoff keeps when it gives way to the harness's cap. */
 const HANDOFF_TEXT_LEAST = 300;
@@ -137,17 +153,17 @@ function largest(least: number, most: number, fits: (n: number) => boolean): num
 
 /** The Handoff as a part of a hook's context: a goal and a Next of some thousand characters can pass the harness's cap, so then each text is cut and the first line sends the agent to the command that has them whole. */
 export function handoffPart(record: TaskRecord, root: string, env: NodeJS.ProcessEnv): ContextPart {
-	const origin = originLines(record, root, env);
+	const away = awayLines(record, root, env);
 	const parts = partsOf(record, root, env);
 	const show = `kalfa task show --handoff --task ${record.id}`;
 	const lead = `This Handoff is too long for this place, so a text that ends in … is cut. Read it whole before you go on: ${show}`;
 	return {
 		kind: 'handoff',
-		text: handoffView(record, [...origin, ...partLines(parts)]),
+		text: handoffView(record, [...away, ...partLines(parts)]),
 		what: `the Handoff of Task ${record.id}`,
 		show,
 		shorten(room) {
-			const within = (max: number) => `${lead}\n${handoffView(record, [...origin, ...partLines(parts, true)], max)}`;
+			const within = (max: number) => `${lead}\n${handoffView(record, [...away, ...partLines(parts, true)], max)}`;
 			return within(largest(HANDOFF_TEXT_LEAST, Math.max(HANDOFF_TEXT_LEAST, room), (max) => within(max).length <= room));
 		},
 	};

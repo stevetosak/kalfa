@@ -56,7 +56,7 @@ import { isContinueWord } from '../core/continue-word.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../core/events.ts';
 import type { ModuleManifest } from '../core/module-source.ts';
 import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition } from '../core/modules.ts';
-import { isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
+import { heldElsewhere, isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
@@ -64,7 +64,7 @@ import { briefView, compactFocus, LISTED_MAX, taskInShort, type TaskRecord } fro
 import { missingBranches } from '../core/task-branches.ts';
 import { lastWrite, readRecord, scanRecords } from '../core/task-store.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
-import { handoffPart } from './parts.ts';
+import { GO_ON_HERE, handoffPart, heldWords } from './parts.ts';
 
 /** One part of the session report: what the agent reads, and a short summary the Operator sees. */
 interface ReportPart {
@@ -187,16 +187,18 @@ function lineWake(project: Project, env: NodeJS.ProcessEnv, source: SessionStart
 	return { event: 'prompt.submit', data: line ? { task: line.record.id, repo: line.repo } : LIST_LINES };
 }
 
+const heldLines = (record: TaskRecord, env: NodeJS.ProcessEnv): string[] => [heldWords(record, env)].flatMap((words) => (words ? [`  ${words}`] : []));
+
 /** The session's own Task, at more length than the others, since the session works on it. */
-function ownTaskLines(record: TaskRecord): string {
+function ownTaskLines(record: TaskRecord, env: NodeJS.ProcessEnv): string {
 	const { goal, doneWhen, next } = taskInShort(record);
-	return [`- ${record.id}: ${goal} (${record.sections.length} Section(s))`, ...(doneWhen ? [`  Done when: ${doneWhen}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
+	return [`- ${record.id}: ${goal} (${record.sections.length} Section(s))`, ...heldLines(record, env), ...(doneWhen ? [`  Done when: ${doneWhen}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
 }
 
 /** `missing`: what to say of its branch when this machine has none of it. */
-function otherTaskLines(record: TaskRecord, missing: string | undefined): string {
+function otherTaskLines(record: TaskRecord, missing: string | undefined, env: NodeJS.ProcessEnv): string {
 	const { goal, next } = taskInShort(record, LISTED_MAX);
-	return [`- ${record.id}: ${goal}`, ...(missing ? [`  Not here: ${missing}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
+	return [`- ${record.id}: ${goal}`, ...heldLines(record, env), ...(missing ? [`  Not here: ${missing}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
 }
 
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
@@ -215,9 +217,10 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	const others = open.filter((r) => r !== own).sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime());
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
 	const missing = missingBranches(shown, project.root, env);
-	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id))), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
-	const lines = [...(own ? [ownTaskLines(own)] : []), ...(otherLines ? [otherLines] : [])];
-	const hint = 'Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.';
+	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id), env)), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
+	const lines = [...(own ? [ownTaskLines(own, env)] : []), ...(otherLines ? [otherLines] : [])];
+	const isHeld = [...(own ? [own] : []), ...shown].some((record) => heldElsewhere(record, env));
+	const hint = `Record each closed Section with \`kalfa section close "<title>"\` (parts on stdin); close the Task with \`kalfa task close\` once its Done when line holds.${isHeld ? ` ${GO_ON_HERE}.` : ''}`;
 	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
@@ -360,15 +363,17 @@ async function syncFirst(event: Extract<CoreEvent, { name: 'session.start' }>, {
 	const sync = event.subagent ? undefined : await homeSync?.();
 	if (!sync) return undefined;
 	if (event.source === 'compact') return { view: sync.view() };
-	const packs = packsOf(env, sessionContext(env, project).layers);
-	return { view: await sync.arrive(), packs };
+	const { layers, place, key, agent } = sessionContext(env, project);
+	const packs = packsOf(env, layers);
+	const withOperator = !agent?.role || agent.role === 'main';
+	return { view: await sync.arrive({ project: place.kind === 'shared' ? key : undefined, withOperator }), packs };
 }
 
-/** The line on the sync, which never gives way to the harness's cap: what is not here yet decides how far the rest of the report can be trusted. */
+/** The lines on the sync and on the other machines, which never give way to the harness's cap: what is not here yet, and what is in work elsewhere, decide how far the rest of the report can be trusted. */
 function syncReport(synced: Synced | undefined): ReportPart {
 	if (!synced) return {};
-	const { line, short } = synced.view;
-	return { context: line, summary: short, notice: short ? undefined : `kalfa: ${line}` };
+	const { line, short, machines = [], closed = [] } = synced.view;
+	return { context: [line, ...machines, ...closed].join('\n'), summary: short, notice: short ? undefined : `kalfa: ${line}` };
 }
 
 /**

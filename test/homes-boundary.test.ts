@@ -173,6 +173,9 @@ const CARRIES: Record<string, string[][]> = {
 	'sync drop': [['sync', 'drop']],
 	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync']],
 	away: [['away']],
+	// What a machine says of itself with the sessions of both sides is in modules/sync/machines.test.ts.
+	'sync machines': [['sync', 'machines'], ['sync', 'machines', '--json']],
+	'sync forget': [['sync', 'forget', 'gone']],
 };
 
 /** Every `<command>` or `<command> <subcommand>` of the usage texts. */

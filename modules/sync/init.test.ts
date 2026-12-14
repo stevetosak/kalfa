@@ -62,7 +62,7 @@ function assertStarted(world: Machine, bare: string): void {
 	const settings = loadSettings(world.env);
 	assert.deepEqual([settings['sync-list'], settings.modules, settings.settings?.sync], [[LIST], ['memory', 'plans', 'requests', 'sync'], { remote: bare, 'idle-minutes': 0 }]);
 	assert.match(readFileSync(settingsPath(world.env), 'utf8'), /^# the Operator's own line\n/);
-	assert.deepEqual(readdirSync(`${shared}.sync`).sort(), ['lock', 'state.json']);
+	assert.deepEqual(readdirSync(`${shared}.sync`).sort(), ['lock', 'machine', 'machine.json', 'state.json', 'typed']);
 }
 
 test('on the first machine init shows what leaves it and changes nothing; with --yes the remote gets one commit with the Personal layer and the listed projects', async () => {
@@ -72,6 +72,7 @@ test('on the first machine init shows what leaves it and changes nothing; with -
 	const look = await world.ok(world.outside, initArgs(bare));
 	assert.deepEqual(stateOf(world), before);
 	assert.equal(git(bare, 'for-each-ref'), '');
+	assert.doesNotMatch(look.out, /Cards and topics/, 'no project here has one');
 	for (const line of [
 		'This machine is the first. From its Memory home to a new Shared one:',
 		'  the Personal layer: records 2, rules 1',
@@ -207,6 +208,9 @@ test('the notes of a listed project go along, finished ones only; those of no pr
 		writeFileSync(join(dir, 'n1.json'), '{}');
 		writeFileSync(join(dir, '.n2.json'), '{');
 	}
+	const look = (await world.ok(world.outside, initArgs(bare))).out;
+	assert.ok(look.includes(`\nCards and topics of booster leave this machine too:\n  github.com/o/${SHARED}: 1 file in ${notesOf(world.memory)}\nLook at them in booster before --yes. `), look);
+	assert.equal(look.split('1 file in').length, 2, 'only of a project that leaves');
 	await world.ok(world.outside, initArgs(bare, '--yes'));
 	assert.deepEqual(tree(bare).filter((path) => path.includes('notes/')), [`projects/github.com/o/${SHARED}/notes/n1.json`]);
 	const { local } = homesOf(world);
