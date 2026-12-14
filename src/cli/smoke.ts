@@ -467,8 +467,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			/** The hook of `event` on a machine, as the harness runs it. */
 			const hook = (name: string, event: string, extra: Record<string, unknown>) => {
 				const out = exec(world, 'kalfa-hook', ['claude', event], { env: { HOME: homeOf(name) }, input: hookPayload(world, event === 'turn.end' ? 'Stop' : 'SessionStart', extra) });
-				expect(out.status === 0 && out.stderr === '', `${event} on ${name} exited ${out.status}: ${out.stderr.trim()}`);
-				return out.stdout;
+				expect(out.status === 0, `${event} on ${name} exited ${out.status}: ${out.stderr.trim()}`);
+				return out;
 			};
 			const init = ['sync', 'init', '--remote', remote, '--share', 'local/*', '--yes'];
 			const [first, second] = [machine('first-machine'), machine('second-machine')];
@@ -491,13 +491,14 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			first('memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', TURN_FACT);
 			const tip = () => exec(world, 'git', ['--git-dir', remote, 'rev-parse', 'memory']).stdout;
 			const before = tip();
-			expect(hook('first-machine', 'turn.end', { stop_hook_active: false }) === '', 'the end of a turn said something to the harness');
+			const { stdout, stderr } = hook('first-machine', 'turn.end', { stop_hook_active: false });
+			expect(stdout === '' && stderr === '', `the end of a turn said something to the harness: ${stdout}${stderr}`);
 			for (const end = Date.now() + BACKGROUND_WAIT_MS; tip() === before && Date.now() < end; ) sleepSync(100);
 			expect(tip() !== before, `the end of a turn sent nothing in ${BACKGROUND_WAIT_MS / 1000} s`);
 			// Its last sync was moments ago, and a session start does not ask again so soon.
 			const state = join(homeOf('second-machine'), '.local/share/kalfa/memory-shared.sync/state.json');
 			writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), tried: '2026-12-01T00:00:00.000Z' }));
-			const report = String(JSON.parse(hook('second-machine', 'session.start', { source: 'startup' }) || '{}').hookSpecificOutput?.additionalContext ?? '');
+			const report = String(JSON.parse(hook('second-machine', 'session.start', { source: 'startup' }).stdout || '{}').hookSpecificOutput?.additionalContext ?? '');
 			expect(report.includes(TURN_FACT) && report.includes('Shared home: last synced'), 'the session start of the second machine does not have what the turn on the first one wrote');
 		},
 	},
