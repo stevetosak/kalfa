@@ -44,6 +44,25 @@ const commits = ({ home }: Machine, range = 'HEAD') => git(home, 'rev-list', '--
 const waiting = ({ home }: Machine) => git(home, 'log', '--reverse', '--topo-order', '--format=%s', `${REMOTE_REF}..HEAD`).split('\n').filter(Boolean);
 const index = ({ home }: Machine) => git(home, 'ls-files', '-s');
 
+const GIT_HERE = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+
+/** Runs `work` with a git in front of the real one that commits `text` as a file of the home, once, right before its first command with `word`. */
+async function withWriteAt<T>({ home }: Machine, word: string, path: string, text: string, work: () => Promise<T>): Promise<T> {
+	const dir = tempDir();
+	writeFileSync(join(dir, 'text'), text);
+	const git = `'${GIT_HERE}' -C '${home}' -c user.name=t -c user.email=t@localhost -c commit.gpgsign=false`;
+	const write = `touch '${dir}/done'; cp '${dir}/text' '${home}/${path}'; ${git} add -A '${path}'; ${git} commit -q -m meanwhile`;
+	writeFileSync(join(dir, 'git'), `#!/bin/sh\ncase "$*" in *"${word} "*) if [ ! -e '${dir}/done' ]; then ${write}; fi ;; esac\nexec '${GIT_HERE}' "$@"\n`, { mode: 0o755 });
+	const { PATH } = process.env;
+	process.env.PATH = `${dir}${delimiter}${PATH}`;
+	try {
+		return await work();
+	} finally {
+		process.env.PATH = PATH;
+		assert.ok(existsSync(join(dir, 'done')), `git ran no ${word}`);
+	}
+}
+
 /** One place for a value each: how it gets there, how a finding names it, and how it is put right. */
 const PLACES: Record<string, { put: (one: Place) => Promise<void> | void; named: string; right?: (one: Place) => void }> = {
 	'a record': {
@@ -142,7 +161,7 @@ test('a value that was taken out again before any push is found in its commit, a
 	assert.equal(git(one.home, 'log', '--format=%s', `${remote}..HEAD`), '3 commits without what the secret scan found in them\none writes');
 	assert.equal(tip(), one.state().head);
 	assert.ok(!everyObject(bare, bare).includes(TOKEN));
-	assert.ok(everyObject(one.home, one.home).includes(TOKEN), 'the old text is still in the objects of this machine, as kalfa sync says');
+	assert.ok(everyObject(join(one.home, '.git'), join(one.home, '.git')).includes(TOKEN), 'the old text is still in the objects of this machine, as kalfa sync says');
 	assert.equal(git(one.home, 'fsck', '--no-dangling', '--connectivity-only'), '');
 	await two.synced();
 	assert.deepEqual(two.state(), one.state());
@@ -214,7 +233,7 @@ test('a merge among the commits that wait stays one of both sides; a conflict th
 	assert.match(out, /commits that waited are one now/);
 	assert.deepEqual(waiting(one), []);
 	assert.equal(tip(), one.state().head);
-	assert.equal(git(one.home, 'rev-parse', 'HEAD^'), remote, 'what is at the remote already is the one commit that it stands on');
+	assert.equal(git(one.home, 'log', '-1', '--format=%P'), remote, 'what is at the remote already is the one commit that it stands on');
 	assert.equal(one.read(same), recordText('The text of both'));
 	assert.ok(!everyObject(bare, bare).includes(TOKEN));
 	await two.synced();
@@ -243,6 +262,20 @@ test('a home whose remote has no branch yet goes out without the value, also whe
 	}
 });
 
+test('a remote that lost its branch gets the whole history scanned, also what it had before', async () => {
+	const { one, bare } = await twoMachines();
+	one.write({ [one.path('old')]: recordText('An old one', TOKEN) });
+	one.write({ [one.path('old')]: recordText('An old one') });
+	// As if a kalfa that did not know the rule yet had sent them.
+	git(one.home, 'update-ref', REMOTE_REF, 'HEAD');
+	one.write({ [one.path('new')]: recordText('A new one') });
+	git(bare, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+	assert.match((await kalfa(one, ['sync'])).err, /old\.md in commit [0-9a-f]{10}, line 10 \(github\)/);
+	assert.equal(git(bare, 'for-each-ref', 'refs/heads'), '');
+	assert.equal((await kalfa(one, ['sync'])).code, 0);
+	assert.ok(!everyObject(bare, bare).includes(TOKEN));
+});
+
 test('commits that the remote took without an answer are never made anew', async () => {
 	const { one, two, bare, tip } = await twoMachines();
 	one.write({ [one.path('taken')]: recordText('Taken') });
@@ -267,21 +300,8 @@ test('what is written while the commits are joined stays: a commit starts the jo
 	const note = join(one.home, inProject('notes/card.md'));
 	mkdirSync(dirname(note), { recursive: true });
 	writeFileSync(join(dirname(note), '.card.md'), 'not finished\n');
-	// git that writes to the home at the moment the joined commit is made, once.
-	const dir = tempDir();
-	const meanwhile = join(one.home, one.path('meanwhile'));
-	const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-	writeFileSync(join(dir, 'text'), recordText('Meanwhile'));
-	writeFileSync(join(dir, 'git'), `#!/bin/sh\ncase "$*" in *"commit-tree "*) if [ ! -e '${dir}/done' ]; then touch '${dir}/done'; cp '${dir}/text' '${meanwhile}'; '${real}' -C '${one.home}' add -A '${meanwhile}'; '${real}' -C '${one.home}' -c user.name=t -c user.email=t@localhost -c commit.gpgsign=false commit -q -m meanwhile; fi ;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
-	const { PATH } = process.env;
-	process.env.PATH = `${dir}${delimiter}${PATH}`;
-	try {
-		const { code, err } = await kalfa(one, ['sync']);
-		assert.deepEqual([code, err], [0, '']);
-	} finally {
-		process.env.PATH = PATH;
-	}
-	assert.ok(existsSync(join(dir, 'done')));
+	const { code, err } = await withWriteAt(one, 'commit-tree', one.path('meanwhile'), recordText('Meanwhile'), () => kalfa(one, ['sync']));
+	assert.deepEqual([code, err], [0, '']);
 	assert.equal(git(bare, 'show', `${BRANCH}:${one.path('meanwhile')}`), recordText('Meanwhile').trim());
 	assert.equal(readFileSync(join(dirname(note), '.card.md'), 'utf8'), 'not finished\n');
 	assert.equal(waitingCommits(one.home), 0);
@@ -308,7 +328,8 @@ test('kalfa sync export refuses a file with the value in the same words; kalfa s
 	const { code, err } = await kalfa(one, ['sync']);
 	assert.equal(code, 1);
 	assert.match(err, /^2 commits that waited are one now[^\n]*\nThe sync did not come to its end: /);
-	assert.equal((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).code, 0);
+	const late = await withWriteAt(one, 'worktree add', one.path('late'), recordText('After the scan', TOKEN), () => kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root }));
+	assert.equal(late.code, 0, late.err);
 	assert.ok(!existsSync(exportDir(one.home)));
 	assert.equal(git(one.home, 'worktree', 'list', '--porcelain').match(/^worktree /gm)?.length, 1);
 	const opened = join(root, 'opened.git');
@@ -347,7 +368,7 @@ test('a kalfa sync that is killed at any step of the join leaves the files as th
 	const files = filesOf(one.home);
 	const kill = join(root, 'kill');
 	mkdirSync(join(kill, 'bin'), { recursive: true });
-	writeFileSync(join(kill, 'git'), execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim());
+	writeFileSync(join(kill, 'git'), GIT_HERE);
 	writeFileSync(join(kill, 'bin', 'git'), GIT, { mode: 0o755 });
 	const copies = [dirname(one.home), bare].map((dir, i) => ({ dir, copy: join(root, `as-before-${i}`) }));
 	for (const { dir, copy } of copies) cpSync(dir, copy, { recursive: true, preserveTimestamps: true });
