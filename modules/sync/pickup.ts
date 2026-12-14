@@ -31,7 +31,7 @@ import { codeLine, codeThere, codeWords, placeWords } from './code-words.ts';
 import type { Run, SyncDeps } from './command.ts';
 import { gitIn } from './git-run.ts';
 import { commitOf, homeGit } from './home-git.ts';
-import { CODE, CODE_FILE, type HeldCode, machineLine, MACHINES, machinesOf, readMachine } from './machines.ts';
+import { CODE, CODE_FILE, type HeldCode, machineLine, MACHINES, machinesOf, readMachine, workWords } from './machines.ts';
 import { named } from './move-worktree.ts';
 import { clearUnfinished, makeWorktree, PLAIN } from './new-worktree.ts';
 import { RemoteHome } from './remote-home.ts';
@@ -184,6 +184,13 @@ function nextLine(env: NodeJS.ProcessEnv, path: string, { task, branch }: CodeBu
 	return `Go on in ${path}${header?.status === 'open' ? ` (kalfa task show --handoff --task ${task})` : ''}`;
 }
 
+/** A session that was at work on the Task when the other machine last sent: what it writes after that is not here. */
+function atWorkLines(env: NodeJS.ProcessEnv, machine: string, { project, task }: CodeBundle): string[] {
+	const other = machinesOf(env)!.others.find(({ name }) => name === machine);
+	const session = task && other?.state?.sessions?.find((work) => work.task === task && work.project === project);
+	return session ? [`${machine} said last that ${workWords(session)} is in work there; what it does from now on is not in this code, so end it there when the work goes on here`] : [];
+}
+
 /** What arrived, what stayed where it was, and what comes next. */
 function resultLines(env: NodeJS.ProcessEnv, offer: Offer, bundle: CodeBundle, { path, made }: Target, applied: AppliedCode, built: string | undefined, now: Date): string[] {
 	const { machine } = offer;
@@ -195,6 +202,7 @@ function resultLines(env: NodeJS.ProcessEnv, offer: Offer, bundle: CodeBundle, {
 		...(applied.kept ? [`What was here before is kept for ${KEPT_DAYS} days under ${applied.kept}; git stash apply ${applied.kept} puts its edits on a checkout, and git log ${applied.kept}^1 shows its commits`] : []),
 		...(untracked.names.length ? [`These files stayed on ${machine}, since git does not know them there: ${[...untracked.names, ...(untracked.more ? [`and ${untracked.more} more`] : [])].join(', ')}`] : []),
 		...(leftOut.length ? [`The content of these files stayed on ${machine}: ${leftOut.map(({ path: file, why }) => `${file} (${why})`).join(', ')}`] : []),
+		...atWorkLines(env, machine, bundle),
 		...(built ? [built] : []),
 		nextLine(env, path, bundle),
 	];

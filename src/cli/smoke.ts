@@ -500,6 +500,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), tried: '2026-12-01T00:00:00.000Z' }));
 			const report = String(JSON.parse(hook('second-machine', 'session.start', { source: 'startup' }).stdout || '{}').hookSpecificOutput?.additionalContext ?? '');
 			expect(report.includes(TURN_FACT) && report.includes('Shared home: last synced'), 'the session start of the second machine does not have what the turn on the first one wrote');
+			expect(/unfinished code/i.test(second('pickup')), 'kalfa pickup does not say what the other machine has');
 		},
 	},
 	{

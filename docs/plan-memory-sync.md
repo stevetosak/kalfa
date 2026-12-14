@@ -167,10 +167,10 @@ write on.
 **Done when:** on two clones and one remote, tests prove that a Code bundle carries the branch's unpushed commits and its changed tracked files and leaves the checkout and its index unchanged; two worktrees with unfinished code give two bundles, and the end of a turn in one keeps the other's; untracked and ignored files are named and not sent; a secret finding stops the bundle; the ref is replaced, not added to; `kalfa pickup` applies a bundle in the Task's worktree and refuses a branch that went on and a worktree with changes of its own; the turn end with a bundle stays within a measured limit on the largest Shared project; local checks pass.
 
 - [x] Choose the secret scanner and its options; it also serves Part 10. It is secretlint's rules as a library, with a few of kalfa's own for a value that only its name makes a secret (`modules/sync/secret-scan.ts`); the numbers are below.
-- [x] The Code bundle of one checkout: the unpushed commits and a commit from a copy of the index; the names of the untracked files. `makeCodeBundle` writes it as a folder of two files, `code.bundle` and the manifest `bundle.yaml`; `readCodeBundle` reads the manifest alone, and `applyCodeBundle` puts the code on a worktree. Nothing calls them yet. The manifest has a schema number of its own and counts for the format number of the machine's ref. The same unfinished code gives the same commits, so the turn end can tell that nothing changed.
-- [ ] The bundles on the machine's ref, one per checkout with unfinished code; sent at the turn end and the idle run, for Shared projects only. One whose worktree is gone or whose work is pushed leaves the ref.
-- [ ] The other machines' bundles at session start, and `kalfa pickup`, which makes the worktree as the start of a worker does (`src/cli/task-worktree.ts`).
-- [ ] Measure the turn end with a bundle.
+- [x] The Code bundle of one checkout: the unpushed commits and a commit from a copy of the index; the names of the untracked files. `makeCodeBundle` writes it as a folder of two files, `code.bundle` and the manifest `bundle.yaml`; `readCodeBundle` reads the manifest alone, and `applyCodeBundle` puts the code on a worktree. The manifest has a schema number of its own and counts for the format number of the machine's ref. The same unfinished code gives the same commits, so the turn end can tell that nothing changed.
+- [x] The bundles on the machine's ref, one per checkout with unfinished code; sent at the turn end and the idle run, for Shared projects only. One whose worktree is gone or whose work is pushed leaves the ref. The machine's ref has the manifests alone, in `bundles/<checkout>/`, and the code is in a ref for each checkout, `refs/kalfa/code/<machine>/<checkout>`, which only a pickup fetches. `lookAtCheckouts` (`modules/sync/look.ts`) makes the bundles of the checkouts where a turn ended and of those that had one, and `sendMachine` pushes both kinds of refs at once. `kalfa away` and `kalfa sync` look at every checkout of a Shared project. A bundle that was stopped holds up no other one; the reason is said on its own machine, and the others hear only that there is such code. The home's format number is 6 from here on.
+- [x] The other machines' bundles at session start, and `kalfa pickup`, which makes the worktree as the start of a worker does. The session start, `kalfa doctor` and the lines on a Task whose branch is not here name the command (`modules/sync/code-words.ts`). `kalfa pickup` (`modules/sync/pickup.ts`) lists what there is, or takes the code of a Task or a branch. A checkout that the work left takes it back: a manifest says which code its work went on from (`from`), and what was there stays for 30 days under `refs/kalfa/kept/<branch>/<time>`, which `git stash apply` reads.
+- [x] Measure the turn end with a bundle: below.
 
 **The secret scanner** was chosen on 2026-12-13 from a set of made-up cases, 38
 with a secret and 21 without, the 3,600 tracked files of eleven
@@ -187,6 +187,18 @@ kalfa's rules were written against these cases, so the first row flatters them. 
 fresh made-up values they miss about one in twenty of 16 to 20 characters without
 quotes, and fewer than one in a hundred of the longer ones. A finding that is
 none is waived with `secretlint-disable-line` in a comment on its line.
+
+**A turn's end with a bundle** keeps the session no longer than one without: its
+process goes on alone. On a copy of the largest repository at hand, with 22,000
+files, that process took 0.64 s with new code and 0.54 s with the same code as
+before, and 0.44 s with nothing unfinished, with a remote on the same disk. A
+bundle of 24 MB took 4.5 s there, again after each change of its code; over a
+line of 10 Mbit/s it takes 20 s more, and the state of the machine goes out
+before it. A session start took 0.36 s with three bundles waiting, 0.37 s when it
+brought in ten more of 18 MB each, and the same with all thirteen. `kalfa pickup`
+took 0.6 s for a small bundle and 1.4 s for one of 18 MB. Without a sync list
+151 outputs in three folders and every hook time were those of the build before,
+but for the help of the two commands and the number in `format.yaml`.
 
 **A bundle takes** 0.5 s in a checkout of 32,000 files with a few edits and
 commits, and 0.15 s in one of 700; with nothing unfinished it is 0.3 s and 0.1 s.

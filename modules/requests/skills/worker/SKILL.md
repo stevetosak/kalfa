@@ -59,7 +59,9 @@ start nothing and say what is known of the other side: when that machine synced
 last, whether a session was in work on it, and whether its code is here. Tell the
 Operator these lines and ask. Only after their yes run the command again with
 `--here`; the goal and the Done when line can be left out, since the Task has
-them. Code that is not here has to come first, or the work goes on without it.
+them. Code that is not here has to come first, or the work goes on without it:
+where a line names `kalfa pickup <branch>`, that command brings the unfinished
+code of the other machine into a worktree here.
 
 ## Work with several parts: an orchestrator
 

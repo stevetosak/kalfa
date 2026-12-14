@@ -234,7 +234,7 @@ The machine where the Operator typed last (ADR 0004); a prompt the session host 
 _Avoid_: active machine, primary machine, owner, lock
 
 **Code bundle**:
-The unfinished code of one checkout of a Shared project (ADR 0004), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work. It names the untracked files and does not hold them, and a secret in it stops it. kalfa can make one and put it on a worktree; sending it and `kalfa pickup` are not built yet.
+The unfinished code of one checkout of a Shared project (ADR 0004), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work. It names the untracked files and does not hold them, and a secret in it stops it. The end of a turn sends it, the session start of another machine names it, and `kalfa pickup` puts it on a worktree there, or on the checkout that the work once left.
 _Avoid_: snapshot (a Checkpoint is not code), WIP branch, stash
 
 **Memory record**:

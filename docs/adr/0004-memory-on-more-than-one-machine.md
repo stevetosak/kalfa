@@ -313,11 +313,16 @@ pushes too.
 
 **Each machine has a ref of its own beside the branch.** It holds the state of
 the machine (when it synced, when the Operator typed there last, and which
-worker, request and orchestrator sessions were in work, with their Tasks) and its
-Code bundles. It is replaced each time, so it makes no history, and no other
-machine writes it, so it cannot conflict and still goes out while a conflict
-holds the branch. A file per machine in the home was rejected for this, because
-every turn would be a commit.
+worker, request and orchestrator sessions were in work, with their Tasks) and
+what its Code bundles are. It is replaced each time, so it makes no history, and
+no other machine writes it, so it cannot conflict and still goes out while a
+conflict holds the branch. A file per machine in the home was rejected for this,
+because every turn would be a commit. The code of the bundles is in refs beside
+it, one for each checkout, that no session start fetches: a bundle can have 25
+MB, and a start has 4 seconds. One push replaces a machine's ref and the refs of
+its code together, so the one never names code that is not there. With one ref
+for all the code, a small change in one checkout would send the large bundle of
+another one again.
 
 **The Shared home has a format version.** Record headers are strict, so a kalfa
 that meets a field it does not know refuses the file and every write to its
@@ -411,7 +416,19 @@ works in. It fetches `origin` when the bundle's base commits are missing, and
 refuses a branch that went on there since and a worktree with changes of its own.
 A file in the way is refused as well, also an ignored one, which git itself would
 write over. The edits arrive as edits that are not staged, so a commit there
-holds only what someone adds to it.
+holds only what someone adds to it. Where the branch is checked out here already,
+as the one of a main checkout is, the code goes there, since git gives a branch
+no second worktree; not while another session works in it.
+
+**The work can come back.** The checkout it left still has the code of before, so
+it would be refused as one with changes of its own. A bundle therefore names the
+code that its work went on from, and a checkout that has exactly that code moves
+on to the newer one, however often the work goes there and back, and also when
+all that is left of it are commits on `origin`. What the checkout had stays for
+30 days under a ref of kalfa in that repository, in the form of a git stash. In
+every other case nothing changes, and joining the two is left to a person. A
+pickup that was stopped at any point is finished by the same command.
+
 A work-in-progress branch on the project's remote was rejected for the reasons
 above, and a copy of the whole checkout because it carries untracked files and
 secrets.
