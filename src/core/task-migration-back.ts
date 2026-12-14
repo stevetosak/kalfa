@@ -15,7 +15,7 @@ import { stateDir, statePath } from './private-dir.ts';
 import { type Backup, fromCheckout, fromHome, isAsWritten, lastBackup, markUndone, readBackup, RECORD_FOLDERS, timeOf } from './task-backup.ts';
 import { parseRecord, withHeader } from './task-record.ts';
 import { allPlaces, isLive, lastWrite, readPlace, readRecordOf, removePlace, withTasksLock } from './task-store.ts';
-import { writeWhole } from './whole-file.ts';
+import { writeWholeLocked } from './whole-file.ts';
 
 /** A file as it goes back into `.kalfa/`. */
 interface FileBack {
@@ -110,7 +110,7 @@ export function takeBack(env: NodeJS.ProcessEnv, main: string): WayBack {
 	return withTasksLock(env, main, () => {
 		const back = planBack(env, main);
 		if (back.files.length) stateDir(main);
-		for (const { file, bytes, at } of back.files) writeWhole(statePath(main, file), bytes, at);
+		for (const { file, bytes, at } of back.files) writeWholeLocked(statePath(main, file), bytes, at);
 		removePlace(env, main);
 		takeHomeBack(env, back.backup);
 		return back;

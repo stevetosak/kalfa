@@ -1,7 +1,7 @@
 // `kalfa pickup` on two machines with a clone each of one origin and one memory
 // remote (ADR 0004): the unfinished code of one goes on on the other and comes
 // back, where the code goes, and what stands in its way. What a killed pickup
-// leaves is in pickup-killed.test.ts.
+// leaves is in pickup-killed.slow.test.ts.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

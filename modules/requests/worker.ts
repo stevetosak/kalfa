@@ -15,6 +15,7 @@
 // does not hold stays open to be looked at. A worker starts no workers. An
 // orchestrator's Task reports and ends its session the same way (orchestrator.ts
 // starts one).
+import { basename, dirname, join } from 'node:path';
 import { startTask } from '../../src/cli/commands/task.ts';
 import { taskWorktree, type TaskWorktreeDeps } from '../../src/cli/task-worktree.ts';
 import type { Agent, Role } from '../../src/core/agents.ts';
@@ -157,6 +158,9 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 	return { task, worktree, session, notes };
 }
 
+/** A worktree by its folder and the one it lies in, for the text of a thread: a thread goes to the other machines, and the whole path holds on this one alone. */
+const worktreeWords = (path: string): string => join(basename(dirname(path)), basename(path));
+
 /** Starts a worker for a taken thread; returns the note of the start too, for the thread, and whether `taker`, the session that gives the work, has the receiver's side from now on, since the thread goes on here. */
 export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, taker: HostSession | undefined, deps: WorkerDeps): { started: WorkerStart; note: string; moves: boolean } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
@@ -167,7 +171,7 @@ export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrd
 	started.notes.unshift(...notes);
 	const { session, task, worktree } = started;
 	const { goal, 'done-when': doneWhen } = readRecord(worktree.path, task, deps.env)!.header;
-	const note = [`Worker session ${session} on Task ${task}: ${goal}`, `Done when: ${doneWhen}`, `Repository ${agent.store}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
+	const note = [`Worker session ${session} on Task ${task}: ${goal}`, `Done when: ${doneWhen}`, `Repository ${agent.store}, worktree ${worktreeWords(worktree.path)}, branch ${order.branch}.`].join('\n');
 	return { started, note, moves: !!held };
 }
 
@@ -178,7 +182,7 @@ export const isDone = (record: TaskRecord): boolean => verdictOf(record) === 'ho
 export function closeNote(record: TaskRecord, root: string): string {
 	const part = (name: string) => record.close?.get(name);
 	return [
-		`Task ${record.id} closed by its worker, in ${root}.`,
+		`Task ${record.id} closed by its worker, in ${worktreeWords(root)}.`,
 		...(part(DONE_WHEN_PART) ? [`Done when: ${part(DONE_WHEN_PART)}`] : []),
 		...(part('Done') ? [`Done: ${part('Done')}`] : []),
 		...(part('Next') ? [`Next: ${part('Next')}`] : []),

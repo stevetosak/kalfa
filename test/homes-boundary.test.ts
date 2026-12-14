@@ -173,9 +173,9 @@ const CARRIES: Record<string, string[][]> = {
 	'sync drop': [['sync', 'drop']],
 	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync']],
 	away: [['away']],
-	// With the code of another machine: modules/sync/pickup.test.ts.
+	// With the code of another machine: modules/sync/pickup.slow.test.ts.
 	pickup: [['pickup']],
-	// What a machine says of itself with the sessions of both sides is in modules/sync/machines.test.ts.
+	// What a machine says of itself with the sessions of both sides is in modules/sync/machines.slow.test.ts.
 	'sync machines': [['sync', 'machines'], ['sync', 'machines', '--json']],
 	'sync forget': [['sync', 'forget', 'gone']],
 };

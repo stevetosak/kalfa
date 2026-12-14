@@ -248,7 +248,7 @@ async function readersOf(world: World, cwd: string, word: string): Promise<strin
 		...[hook('session.start', 'SessionStart', { source: 'startup' }), hook('prompt.submit', 'UserPromptSubmit', { prompt: `what of the ${COMMON} notes` })].map((list) => [list.slice(0, 3), list[3]!] as const),
 	]) {
 		const { code, all } = await world.kalfa(cwd, args, { stdin, session: as(word, 'main') });
-		outputs.push(`${args.join(' ')} → ${code}\n${all.replace(/prompt-[0-9a-f-]+/g, 'prompt-id')}`);
+		outputs.push(`${args.join(' ')} → ${code}\n${all.replace(/prompt-[0-9a-f-]+/g, 'prompt-id').replace(/(at the last session start) \([^)]+\)/g, '$1')}`);
 	}
 	return outputs;
 }

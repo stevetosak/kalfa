@@ -328,6 +328,9 @@ const yesCommand = (list: readonly string[], target: SyncTarget): string =>
 
 const asideLine = (aside: string | undefined): string[] => (aside ? [`A Shared home that no session used, since there was no sync list, lies in ${aside} now`] : []);
 
+/** The Module is on from now on, and what it needs in the settings of the harnesses comes with the next install. */
+const INSTALL_NEXT = 'Now run kalfa install: it brings the hooks up to date, with the one at the end of a turn that sends what waits, and lets an agent run kalfa sync, kalfa away and kalfa pickup without a question';
+
 const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, writeRules, hostOf, ask = askWithoutLogin }) => {
 	const { values } = parseCommandArgs(args, { remote: { type: 'string' }, key: { type: 'string' }, share: { type: 'string', multiple: true }, 'copy-to': { type: 'string' }, yes: { type: 'boolean' } });
 	const choice: Choice = { remote: values.remote, key: values.key, share: values.share ?? [] };
@@ -339,7 +342,9 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 		// The Personal layer that loads in every project is another one now, whatever this sync changed.
 		for (const problem of writeRules()) io.err(`kalfa sync: ${problem}`);
 		await sendState(result, io, { hostOf, ask });
-		return report(io, result);
+		const code = report(io, result);
+		io.out(INSTALL_NEXT);
+		return code;
 	};
 	const problems = choice.share.length ? syncListProblems(choice.share) : [];
 	if (problems.length) throw new UsageError(problems.join('; '));
