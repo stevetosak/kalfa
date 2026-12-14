@@ -14,7 +14,7 @@ import { isProjectKey } from './memory/home.ts';
 import { MACHINE_NAME } from './settings.ts';
 import { checkoutTag } from './task-store.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
-import { writeWhole } from './whole-file.ts';
+import { writeWholeLocked } from './whole-file.ts';
 
 const backupSchema = z.strictObject({
 	schema: z.literal(1),
@@ -54,7 +54,7 @@ export const fromHome = ({ dir }: Pick<Backup, 'dir'>, file: string): string => 
 export const timeOf = (path: string): number => statSync(path).mtimeMs / 1000;
 
 function write({ dir, ...backup }: Backup): void {
-	writeWhole(join(dir, FILE), stringify({ schema: 1, ...backup }));
+	writeWholeLocked(join(dir, FILE), stringify({ schema: 1, ...backup }));
 }
 
 /** Copies the files, each by its path below `checkout` and `home`, and writes the backup down. */
