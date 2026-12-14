@@ -23,15 +23,17 @@
 //   Operator ends the turn before the request. Some prompts pass: one kalfa
 //   types for another session (a request's nudge, the result of work that
 //   ended, a worker's first prompt), since with no one there to send it again a
-//   held one is lost and its thread stands still; notifications, scheduled prompts and slash commands; and the
-//   Operator's own in a session they talk to (isOperatorSession in
-//   src/core/delegation.ts; since 2026-12-12), so the hold is for worker,
-//   request and orchestrator sessions and for sessions outside booster. A
-//   result that waits in a session comes with a prompt that passes, so a held
-//   one does not use it up. A prompt that passes begins a turn, and a wait
-//   counts from it: the first tools of the turn can end before the transcript
-//   holds its request, and the last request there is then the one from before
-//   the pause.
+//   held one is lost and its thread stands still; notifications, scheduled
+//   prompts and slash commands. The Operator's own words pass, a prompt and a
+//   late answer or approval, in a session that waits for them (hearsOperator in
+//   src/core/delegation.ts): one they talk to, and since 2026-12-14 a worker
+//   and an orchestrator, which ask them in their own session. So the hold and
+//   the stop are for request sessions, for free folders and for sessions
+//   outside booster. A result that waits in a session comes with a prompt that
+//   passes, so a held one does not use it up. A prompt that passes begins a
+//   turn, and a wait counts from it: the first tools of the turn can end before
+//   the transcript holds its request, and the last request there is then the
+//   one from before the pause.
 // The prompt and tool names below are Claude Code's; another harness adds its own.
 import { isAgentPrompt } from '../../src/core/agent-host.ts';
 import { isNotification } from '../../src/core/notification.ts';
@@ -145,7 +147,7 @@ export interface GuardInput {
 	compactAt: number;
 	/** What the Operator can do instead of going on here; read only when the idle guard speaks. */
 	fresh: () => string;
-	/** The Operator talks to this session, so their own prompt is not held; read only when the idle guard would hold one. */
+	/** This session waits for the Operator's words, so their prompt is not held and their late answer ends no turn; read only when the idle guard would do one of them. */
 	withOperator: () => boolean;
 	/** The session runs in a session host (booster, Herdr), so Auto mode can type its Reset. */
 	host?: boolean;
@@ -183,7 +185,7 @@ function idleVerdict(input: GuardInput): Verdict | undefined {
 		return { action: 'block', quiet: true, reason: `Dropped a Monitor expiry notice: this session was idle ${idle}, and a reply would write ${cost}. Nothing waits on that watch.` };
 	}
 	if (state.guardedFor === last.at) return undefined;
-	if (input.event === 'prompt' && (isWorkPrompt(prompt) || input.withOperator())) return undefined;
+	if ((input.event === 'prompt' && isWorkPrompt(prompt)) || input.withOperator()) return undefined;
 
 	if (input.event === 'prompt') {
 		return { action: 'block', quiet: false, reason: `Not sent. This session was idle ${idle}, so its prompt cache has expired: the next request writes ${cost}. ${input.fresh()} To go on here anyway, send the prompt again (↑ recalls it).` };

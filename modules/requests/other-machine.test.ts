@@ -103,6 +103,29 @@ test("nothing starts here for the Task or the thread that another machine's sess
 	assert.equal((await request(infra, inSession(base, 'new0'), ['worker', 'a-database', '--branch', 'feat/db', 'Make it', '--done-when', 'it runs'], '', host)).error, undefined, 'on its own machine it starts');
 });
 
+test('a worker with a name goes on here only with --here, also for a thread; the record names the session here then, with the goal it has', async () => {
+	const setup = ownMachine();
+	const args = ['--name', 'why-slow', 'Find it', '--done-when', 'it is found'];
+	await worker(setup.infra, setup.main, args, setup.host);
+	setup.sessions.splice(3);
+	setup.calls.length = 0;
+	const two = fromTwo(setup.main);
+	assert.match((await worker(setup.infra, two, args, setup.host)).error ?? '', /^Task 'why-slow' is held by booster session new3 on one, another machine[^]*kalfa worker --name why-slow --here$/, 'by its own session, not by the one that started it');
+	assert.deepEqual(setup.calls, []);
+	const moved = await worker(setup.infra, two, ['--name', 'why-slow', '--here'], setup.host);
+	assert.equal(moved.error, undefined);
+	assert.match(moved.out, /^Task 'why-slow' was held by booster session new3 on one; it goes on here\.$/m);
+	const { header } = readRecord(setup.repo.main, 'why-slow', setup.base)!;
+	assert.deepEqual([header.goal, header.starter, header.session], ['Find it', named('i1', 'two'), named(setup.sessions.at(-1)!.id, 'two')]);
+	assert.match((await worker(setup.infra, setup.main, ['--name', 'other', '--here'], setup.host)).error ?? '', /there is no open Task 'other' of a worker to go on with: give the goal/);
+
+	const { two: there, infra } = await takenThere();
+	const { host, calls } = fakeHost([], { 'github.com/o/infra': cloned().main });
+	const refused = await request(infra, inSession(there, 'x'), ['worker', 'a-database', '--name', 'why-slow', 'Find it', '--done-when', 'it is found'], '', host);
+	assert.match(refused.error ?? '', /^Thread 'a-database' is held by booster session new0 on one, another machine[^]*kalfa request worker a-database --name why-slow --here/);
+	assert.deepEqual(calls, []);
+});
+
 test("a name without a machine, from before it had one, is this machine's", async () => {
 	const { base, app, infra, folders, thread } = await takenThere();
 	const { machine: _, ...old } = named('new0');

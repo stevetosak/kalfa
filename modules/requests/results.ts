@@ -173,7 +173,7 @@ export function resultsHere(env: NodeJS.ProcessEnv, hostOf: HostOf): WaitingResu
 
 /** What the session does with the results, before them. */
 export const RESULTS_LEAD =
-	"Work that ended while this session waited (kalfa): background, not part of the prompt. Act on the prompt first. Then check the proof of each closed Task with read-only commands (the commit is on the default branch, the live object holds the change) and tell the Operator of each in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
+	"Work that ended while this session waited (kalfa): background, not part of the prompt. Act on the prompt first. Then read the record of each closed Task, check its proof once at most (the merge of a change is on the default branch; research or a design answers the goal) and tell the Operator of each in a few lines; what is left to do goes to another worker, or to the Operator as a question. Each comes once.";
 
 const restLine = (n: number, more = ' more') => `${plural(n)}${more} ${n === 1 ? 'waits' : 'wait'}; the next prompt brings ${n === 1 ? 'it' : 'them'}.`;
 

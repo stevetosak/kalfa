@@ -9,9 +9,9 @@
 // once. A prompt or a compaction that comes before the /clear ends that Reset
 // (claim.ts). At session start the agent is told the rule.
 import { z } from 'zod';
-import { ROLE_ENV, type Role } from '../../src/core/agents.ts';
+import { taskRoleOf } from '../../src/core/agents.ts';
 import { isContinueWord } from '../../src/core/continue-word.ts';
-import { isOperatorSession } from '../../src/core/delegation.ts';
+import { hearsOperator } from '../../src/core/delegation.ts';
 import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { isNotification } from '../../src/core/notification.ts';
 import { type HandlerContext, type ModuleDefinition, moduleSettings } from '../../src/core/modules.ts';
@@ -72,7 +72,7 @@ function meter(event: CoreEvent, context: HandlerContext, now = Date.now()): Han
 		state: before,
 		compactAt: compactPointOf(context),
 		fresh: () => freshStart(context.project, context.env),
-		withOperator: () => isOperatorSession(context),
+		withOperator: () => hearsOperator(context),
 		host: !!hostOf(context.env),
 		autoDefault: settingsOf(context).auto,
 	});
@@ -189,14 +189,11 @@ export function sectionClose(event: CoreEvent, context: HandlerContext, deps: Re
 	}
 }
 
-/** The roles whose session does one Task and ends with it. */
-const ONE_TASK_ROLES: ReadonlySet<string | undefined> = new Set<Role>(['worker', 'orchestrator']);
-
 /** Auto mode at a Task close: the Reset follows the Cleanup, when the turn ends; the session then goes on. */
 export function taskClose(event: CoreEvent, context: HandlerContext, deps: ResetDeps): HandlerResult | undefined {
 	if (event.name !== 'task.close' || event.subagent) return undefined;
 	// The Task of a worker or an orchestrator is its whole work: no next work to go on with, and the requests Module closes the session when it is done.
-	if (ONE_TASK_ROLES.has(context.env[ROLE_ENV])) return undefined;
+	if (taskRoleOf(context.env)) return undefined;
 	const { refused } = startReset(pointOf(event, context, event.task, 'task'), deps);
 	if (refused) return undefined;
 	return { context: `Auto mode: after the Cleanup, when your turn ends, this session resets (/clear), and the host types "continue", which loads this Task's record; the new session goes on with the work its Next names (the next Task of the Plan). ${GOES_ON}` };

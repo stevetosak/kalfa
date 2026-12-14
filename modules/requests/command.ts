@@ -12,7 +12,7 @@
 // (orchestrator.ts); in such a session a new request and a new worker become
 // parts of its Task.
 import type { Adapter } from '../../src/adapters/adapter.ts';
-import { type Agent, agentNamed, readRegistries, type Role } from '../../src/core/agents.ts';
+import { type Agent, agentNamed, aRole, readRegistries, type Role, type TaskRole } from '../../src/core/agents.ts';
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { isOperatorSession } from '../../src/core/delegation.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -32,7 +32,8 @@ import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, goOnNudge, 
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
 import { applyVerb, checkWritable, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
 import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
-import { type StartDeps, startThreadWorker, startWorker, type WorkerDeps, type WorkerOrder, type WorkerStart } from './worker.ts';
+import type { StartDeps, Started, Work } from './start.ts';
+import { startThreadWorker, startWorker, type WorkerDeps, type WorkerOrder } from './worker.ts';
 
 interface Context {
 	place: Place;
@@ -172,20 +173,26 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 
 /** The Operator said to go on here with work that a session on another machine holds (elsewhere.ts). */
 const hereOption = { here: { type: 'boolean' } } as const;
-const workerOptions = { ...hereOption, branch: { type: 'string' }, base: { type: 'string' }, 'done-when': { type: 'string' }, repo: { type: 'string' } } as const;
+const workerOptions = { ...hereOption, branch: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'done-when': { type: 'string' }, repo: { type: 'string' } } as const;
+
+/** What a worker's start takes after the command and the thread. */
+const ORDER = '--branch <name> (or --name <name>, for work with no file of the repository as its result) "<goal>" --done-when "<finish line>"';
 
 const onOneLine = (text = ''): string => text.replace(/\s+/g, ' ').trim();
 
 /** The goal in the words and the finish line of new work; `undefined` when one of them is missing. Work that goes on here (`here`) has both in its Task. */
-function workOf(values: { 'done-when'?: string; here?: boolean }, words: readonly string[]): { goal: string; doneWhen: string } | undefined {
+function workOf(values: { 'done-when'?: string; here?: boolean }, words: readonly string[]): Work | undefined {
 	const work = { goal: onOneLine(words.join(' ')), doneWhen: onOneLine(values['done-when']) };
 	return (work.goal && work.doneWhen) || (values.here && !work.goal && !work.doneWhen) ? work : undefined;
 }
 
 /** The order in the options and the goal's words; `undefined` when a part of it is missing. */
-function orderOf(values: { branch?: string; base?: string; 'done-when'?: string; here?: boolean }, words: readonly string[]): WorkerOrder | undefined {
+function orderOf({ branch, base, name, ...values }: { branch?: string; base?: string; name?: string; 'done-when'?: string; here?: boolean }, words: readonly string[]): WorkerOrder | undefined {
+	if (name !== undefined && (branch !== undefined || base !== undefined)) throw new UsageError('--name starts a worker with no branch, so it goes with neither --branch nor --base');
 	const work = workOf(values, words);
-	return values.branch && work ? { branch: values.branch, base: values.base, ...work } : undefined;
+	if (!work) return undefined;
+	if (name) return { name, ...work };
+	return branch ? { branch, base, ...work } : undefined;
 }
 
 /**
@@ -203,9 +210,9 @@ function checkOldRepo(repo: string | undefined, agent: Agent, io: Io): void {
 }
 
 /** What the start of a session with the role `role` needs from this session's machine; refused without a host that knows Agents. */
-function startDeps(ctx: Context, io: Io, role: Role): StartDeps {
+function startDeps(ctx: Context, io: Io, role: TaskRole): StartDeps {
 	const host = ctx.host();
-	if (!host) throw new KalfaError(`${role === 'orchestrator' ? 'an' : 'a'} ${role} session needs a session host with Agents (booster) on this machine`);
+	if (!host) throw new KalfaError(`${aRole(role)} session needs a session host with Agents (booster) on this machine`);
 	return { host, env: io.env, settings: loadSettings(io.env), place: ctx.place, now: now() };
 }
 
@@ -216,9 +223,9 @@ function workerDeps(ctx: Context, io: Io, adapters: ReadonlyMap<string, Adapter>
 }
 
 /** Says what a start made, and where the worker's close reports. */
-function printStart(io: Io, agent: Agent, started: WorkerStart, noted: string, report: string): void {
+function printStart(io: Io, agent: Agent, started: Started, noted: string, report: string): void {
 	for (const note of started.notes) io.out(note);
-	io.out(`Started worker session ${started.session} of Agent ${agent.name} in ${started.worktree.path} on Task ${started.task}${noted}.`);
+	io.out(`Started worker session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}${noted}.`);
 	io.out(`${report}: do not wait in this turn.`);
 }
 
@@ -227,7 +234,7 @@ async function threadWorker(args: string[], io: Io, adapters: ReadonlyMap<string
 	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
 	const [id, ...words] = positionals;
 	const order = orderOf(values, words);
-	if (!id || !order) throw new UsageError('give kalfa request worker <id> --branch <name> "<goal>" --done-when "<finish line>"');
+	if (!id || !order) throw new UsageError(`give kalfa request worker <id> ${ORDER}`);
 	const ctx = contextOf(io, hostOf);
 	const thread = readThread(ctx.place.reads, id);
 	if (sideOf(thread, ctx, false) !== 'receiver') throw new KalfaError(`only the receiving Agent, ${thread.to}, gives '${id}' to a worker`);
@@ -253,7 +260,7 @@ async function threadWorker(args: string[], io: Io, adapters: ReadonlyMap<string
 async function ownWorker(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
 	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
 	const order = orderOf(values, positionals);
-	if (!order) throw new UsageError('give --branch <name> "<goal>" --done-when "<finish line>"');
+	if (!order) throw new UsageError(`give ${ORDER}`);
 	const ctx = contextOf(io, hostOf);
 	if (!ctx.agent) throw new KalfaError(noAgent);
 	if (ctx.role === 'request') throw new KalfaError("a request session gives its thread's work to a worker: kalfa request worker <id>");
@@ -264,7 +271,7 @@ async function ownWorker(args: string[], io: Io, adapters: ReadonlyMap<string, A
 	const own = partsList(io.env);
 	const started = startWorker({ starter: ctx.session }, agent, order, { ...deps, here: values.here });
 	printStart(io, agent, started, '', 'Its Task close tells this session the result, as a later prompt');
-	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.worktree.path)), io.env));
+	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.dir)), io.env));
 	return 0;
 }
 
@@ -282,7 +289,7 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 	if (!ctx.session || !ctx.withOperator()) throw new KalfaError(`${FOR_THE_OPERATOR}, that ${deps.host.name} runs`);
 	const agent = agentNamed(ctx.agents, ctx.agent, ctx.agentHome)!;
 	const started = startOrchestrator(ctx.session, agent, { name: values.name, ...work, plan: values.plan }, { ...deps, here: values.here });
-	io.out(started.note);
+	for (const note of started.notes) io.out(note);
 	io.out(`Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
 	io.out('It asks the Operator in its own session. Its Task close tells this session the result, as a later prompt: do not wait in this turn.');
 	return 0;
@@ -381,7 +388,7 @@ export function requestCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: H
 			'       kalfa request take <id>   (the receiving Agent, at once: the proof of delivery)',
 			'       kalfa request ask|note|answer <id>   (the receiving Agent; the text on stdin: a question, a step of the work, the answer with its proof)',
 			'       kalfa request reply|done <id>   (the asking Agent; reply on stdin, done after the proof is checked)',
-			'       kalfa request worker <id> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (the receiving Agent: a worker session does the work as a Task in its own worktree of the Agent\'s repository; its close reports in the thread; with --here, after the Operator\'s yes, also for a thread that a session on another machine holds)',
+			'       kalfa request worker <id> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (the receiving Agent: a worker session does the work as a Task in its own worktree of the Agent\'s repository, or with --name <name> in place of --branch as one with no branch, for work with no file as its result; its close reports in the thread; with --here, after the Operator\'s yes, also for a thread that a session on another machine holds)',
 			'       kalfa request drop <id> "<why>"   (either side)',
 			'       kalfa request release <id>   (the Operator only: a request that waits past its chain\'s hops goes on)',
 			'       kalfa request nudge [<id> [--here]]   (nudge again each receiver that has not taken its thread for 5 minutes, or the one of <id> at once; --here, after the Operator\'s yes: a request session on this machine goes on with a thread that one on another machine holds)',
@@ -400,8 +407,8 @@ export function requestCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: H
 /** `kalfa worker`: a worker session for work the Operator asked of this session. */
 export function workerCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start a worker session for the Operator's own work - a Task in its own worktree of the repository of this session's Agent; its result comes to this session as a prompt of its own",
-		usage: 'kalfa worker --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (in this Agent\'s repository, from origin\'s default branch; a worker whose Done when holds closes its session)\n       kalfa worker --branch <name> --here   (after the Operator\'s yes: go on here with the open Task of a worker on another machine)',
+		summary: "requests Module: start a worker session for the Operator's own work - a Task in the repository of this session's Agent, on a branch in its own worktree, or with a name and no branch for work that has no file as its result (research, a diagnosis, an install); its result comes to this session as a prompt of its own",
+		usage: 'kalfa worker --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (in this Agent\'s repository, from origin\'s default branch; a worker whose Done when holds closes its session)\n       kalfa worker --name <name> "<goal>" --done-when "<finish line>"   (work with no file of the repository as its result: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record)\n       kalfa worker --branch <name> | --name <name> --here   (after the Operator\'s yes: go on here with the open Task of a worker on another machine)',
 		run: (args, io) => ownWorker(args, io, adapters, hostOf),
 	};
 }

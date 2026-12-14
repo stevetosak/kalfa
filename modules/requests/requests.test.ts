@@ -419,7 +419,7 @@ test("a worker start is refused where its close could not report, or where the w
 		[infra, main, [...workerArgs(id), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app; work in another Agent's repository is a request to that Agent \(kalfa request new\)/],
 		[infra, main, workerArgs(id), fakeHost().host, /github\.com\/o\/infra is not in booster's Project list/],
 		[infra, main, workerArgs(id), undefined, /a worker session needs a session host with Agents \(booster\)/],
-		[infra, main, ['worker', id, 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --branch <name>/],
+		[infra, main, ['worker', id, 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --branch <name> \(or --name <name>/],
 	];
 	for (const [cwd, env, args, h, says] of cases) assert.match((await request(cwd, env, args, '', h)).error ?? '', says, says.source);
 
@@ -599,7 +599,7 @@ test('kalfa worker is refused where the work or its report has no place', async 
 		[main, [...ownArgs(), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app/],
 		[main, ownArgs(), undefined, /a worker session needs a session host with Agents \(booster\)/],
 		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the result of the worker's Task is for the session that starts it/],
-		[main, ['No branch', '--done-when', 'x'], host, /give --branch <name>/],
+		[main, ['No branch', '--done-when', 'x'], host, /give --branch <name> \(or --name <name>, [^)]*\) "<goal>" --done-when/],
 	];
 	for (const [env, args, h, says] of cases) assert.match((await worker(infra, env, args, h)).error ?? '', says, says.source);
 	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
@@ -681,8 +681,10 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor(undefined, { ...hosted, KALFA_AGENT: 'infra' }, true, free), undefined);
 	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 
-	assert.match(DELEGATE_LINE, /do no implementation, not even a small one\. Give each repository change to a worker session \(kalfa worker; [^)]*\), separate pieces to parallel workers, then end your turn/);
-	assert.match(DELEGATE_LINE, /Each result, of a worker, of an orchestrator or of a request sent from here, comes as a prompt of its own \("kalfa … result <id>: …"\) once this session is free: check the proof of a closed Task with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
+	assert.match(DELEGATE_LINE, /^This session is the Operator's first interface.* All else goes to a worker, whatever its kind \(code, research, a plan, a design, an install\): kalfa worker.* Say which session has it and end your turn\./);
+	assert.match(DELEGATE_LINE, /Each result comes as a prompt of its own \("kalfa … result <id>: …"\) once this session is free: read the record, check its proof once at most, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
+	assert.doesNotMatch(DELEGATE_LINE, /minute|\d/, 'no limit in time or in commands');
+	assert.ok(DELEGATE_LINE.length <= 686, 'the report of every main session has it, and the cap of the harness is near');
 	assert.doesNotMatch(mainSessionLine('infra'), /small piece/);
 });
 

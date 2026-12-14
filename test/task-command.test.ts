@@ -377,7 +377,7 @@ async function agentRepo() {
 
 test('a main session, or one with no role, goes on by giving the Next to a worker; a worker goes on with its own Task', async () => {
 	const { root, home, goOn } = await agentRepo();
-	const byWorker = /Go on with the work its Next names, but do no implementation here: give each repository change to a worker session \(kalfa worker; [^)]*\), then end your turn\. When the Next waits for the Operator/;
+	const byWorker = /Go on with the work its Next names, but keep this session free: give that work, whatever its kind, to a worker session \(kalfa worker; [^)]*\), then end your turn\. When the Next waits for the Operator/;
 	const itself = /^The Operator continues Task feat-monitoring\. When the Next waits for the Operator[\s\S]*Continue the Task from its record/;
 	for (const role of ['main', undefined]) {
 		const text = await goOn(role);
@@ -407,7 +407,7 @@ test('"continue" in a main session with no line of work: the line the Operator c
 	const { root, goOn } = await agentRepo();
 	// The branch's open Task would be what the session goes on with.
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'main-view']);
-	assert.match(await goOn('main', { id: 'b2' }), /ask which one to continue; then read its Handoff \([^)]*\)\. Do no implementation here: give what its Next names to a worker session \(kalfa worker\), unless a live session works on it\./);
+	assert.match(await goOn('main', { id: 'b2' }), /ask which one to continue; then read its Handoff \([^)]*\)\. Keep this session free: give what its Next names to a worker session \(kalfa worker\), unless a live session works on it\./);
 	assert.doesNotMatch(await goOn('worker', { id: 'b3' }), /kalfa worker/);
 });
 

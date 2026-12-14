@@ -116,7 +116,7 @@ test('the first tool result of a turn that a passing prompt began does not stop 
 		['a notification', { prompt: '<task-notification>\n<event>build failed</event>\n</task-notification>' }],
 		['a scheduled prompt', { prompt: '<<autonomous-loop-dynamic>>' }],
 		['a slash command', { prompt: '/close-task section' }],
-		["the Operator's own in a session they talk to", { withOperator: () => true }],
+		["the Operator's own in a session that waits for it", { withOperator: () => true }],
 	];
 	for (const [name, over] of passing) {
 		const prompt = input({ ...over, last: last(300_000, 575) });
@@ -150,6 +150,8 @@ test('a late answer or approval ends the turn; a long tool run does not', () => 
 	assert.equal(decide(input({ ...late, tool: 'AskUserQuestion', durationMs: 90 * 60_000 })).verdict.action, 'stop');
 	assert.equal(decide(input({ ...late, tool: 'Bash', durationMs: 2_000 })).verdict.action, 'stop', 'approved 90 min late');
 	assert.equal(decide(input({ ...late, tool: 'Agent', durationMs: 89 * 60_000 })).verdict.action, 'allow', 'the time was work');
+	for (const tool of ['AskUserQuestion', 'Bash']) assert.equal(decide(input({ ...late, tool, durationMs: 2_000, withOperator: () => true })).verdict.action, 'allow', `the session waits for the Operator's words: ${tool}`);
+	assert.equal(decide(input({ prompt: EXPIRY, withOperator: () => true })).verdict.action, 'block', 'an expiry notice is nobody\'s word');
 	assert.equal(decide(input({ ...late, tool: 'Agent' })).verdict.action, 'allow', 'no duration: cannot tell');
 	const stopped = decide(input({ ...late, tool: 'AskUserQuestion', durationMs: IDLE_MS }));
 	assert.equal(decide(input({ last: late.last, state: stopped.state, prompt: 'go on' })).verdict.action, 'allow', 'typing after the pause goes on');
@@ -192,28 +194,46 @@ function agentRepo() {
 	return { base, root, session: (role?: string): NodeJS.ProcessEnv => ({ ...base, BOOSTER_SESSION_ID: 'b1', BOOSTER_SOCKET: '/run/booster.sock', KALFA_AGENT_ROLE: role }) };
 }
 
-test("the Operator's typed prompt passes a cold session they talk to, with the first tool result after it; other sessions still hold it", async () => {
+test("the Operator's typed prompt and their late answer pass a cold session that waits for their words, with the first tool result after a prompt; other sessions still hold and stop them", async () => {
 	const { base, root, session } = agentRepo();
 	const free = gitRepo();
 	const path = transcript(300_000, 575);
 	let count = 0;
+	const inTurn = (env: NodeJS.ProcessEnv, cwd: string) => ({
+		context: { ...handlerContext(['meter'], cwd), env, usage: claudeAdapter.usage },
+		event: { harness: 'claude', cwd, sessionId: `t${count++}`, transcript: path },
+	});
 	const turn = async (env: NodeJS.ProcessEnv, prompt = 'what next?', cwd = root) => {
-		const context = { ...handlerContext(['meter'], cwd), env, usage: claudeAdapter.usage };
-		const event = { harness: 'claude', cwd, sessionId: `t${count++}`, transcript: path };
+		const { context, event } = inTurn(env, cwd);
 		const typed = await meterModule.handlers['prompt.submit']({ ...event, name: 'prompt.submit', prompt }, context);
 		if (typed?.block) return typed.block;
 		const first = await meterModule.handlers['tool.after']({ ...event, name: 'tool.after', tool: 'Bash', durationMs: 10 }, context);
 		return first?.stop ?? 'passed';
 	};
-	assert.equal(await turn(session('main')), 'passed', 'a main session');
-	assert.equal(await turn(session()), 'passed', "no role, in its Agent's repository");
+	/** A tool that ends after the Operator answered it, or approved it, hours later. */
+	const late = async (env: NodeJS.ProcessEnv, tool: string, cwd = root) => {
+		const { context, event } = inTurn(env, cwd);
+		const durationMs = tool === 'Bash' ? 2_000 : 570 * 60_000;
+		return (await meterModule.handlers['tool.after']({ ...event, name: 'tool.after', tool, durationMs }, context))?.stop ?? 'passed';
+	};
+	for (const role of ['main', undefined, 'worker', 'orchestrator']) {
+		assert.equal(await turn(session(role)), 'passed', `a prompt, role ${role}`);
+		assert.equal(await late(session(role), 'AskUserQuestion'), 'passed', `an answer, role ${role}`);
+		assert.equal(await late(session(role), 'Bash'), 'passed', `an approval, role ${role}`);
+	}
+	const others: [string, NodeJS.ProcessEnv, string][] = [
+		['a request session', session('request'), root],
+		['a worker outside its host', { ...base, KALFA_AGENT_ROLE: 'worker' }, root],
+		['a plain terminal', base, root],
+		['Herdr, which starts no Agent sessions', { ...base, HERDR_ENV: '1', HERDR_PANE_ID: 'p1' }, root],
+		['a repository no Agent owns', session(), free],
+	];
+	for (const [what, env, cwd] of others) {
+		assert.match(await turn(env, 'what next?', cwd), /^Not sent/, what);
+		for (const tool of ['AskUserQuestion', 'Bash']) assert.match(await late(env, tool, cwd), /^Paused before the next request/, `${what}, ${tool}`);
+	}
 	assert.equal(await turn(session(), 'look at this\n\nkalfa worker result: Task feat-own closed.'), 'passed', "a result behind the Operator's draft is theirs");
 
-	assert.match(await turn(session('worker')), /^Not sent/);
-	assert.match(await turn(session('request')), /^Not sent/);
-	assert.match(await turn(base), /^Not sent/, 'a plain terminal');
-	assert.match(await turn({ ...base, HERDR_ENV: '1', HERDR_PANE_ID: 'p1' }), /^Not sent/, 'Herdr starts no Agent sessions');
-	assert.match(await turn(session(), 'what next?', free), /^Not sent/, 'a repository no Agent owns');
 	for (const role of ['main', 'request', 'worker']) assert.equal(await turn(session(role), 'kalfa request a-database: Agent infra answered "A database".'), 'passed', `a kalfa prompt in a ${role} session`);
 });
 

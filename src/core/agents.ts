@@ -30,6 +30,16 @@ export const ROLE_ENV = 'KALFA_AGENT_ROLE';
 export const ROLES = ['main', 'orchestrator', 'request', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
 
+/** A role whose session does one Task and ends with it. */
+export type TaskRole = Extract<Role, 'orchestrator' | 'worker'>;
+const TASK_ROLES: readonly TaskRole[] = ['orchestrator', 'worker'];
+
+/** The role of the session this runs in, when that session does one Task and ends with it. */
+export const taskRoleOf = (env: NodeJS.ProcessEnv): TaskRole | undefined => TASK_ROLES.find((role) => role === env[ROLE_ENV]);
+
+/** The role in a sentence: `a worker`, `an orchestrator`. */
+export const aRole = (role: Role): string => `${role === 'orchestrator' ? 'an' : 'a'} ${role}`;
+
 const projectKeySchema = z.string().refine(isProjectKey, 'a repository is named by its project key, such as github.com/owner/repo');
 /** The shape of an Agent's name. */
 export const AGENT_NAME = /^[a-z][a-z0-9-]*$/;

@@ -49,7 +49,7 @@ export interface TaskJson {
 	thread?: string;
 	/** The session that started the Task's worker or orchestrator for the Operator's own work. */
 	starter?: HostSessionJson;
-	/** The orchestrator session that has the Task as its own, the last one where it started more than once, also after the Task closed. Absent for any other Task, whose session is the one on its branch, and for an orchestrator's Task from before 2026-12-13 that its session has not written since. */
+	/** The session that has the Task as its own where the Task has no `branch`: an orchestrator (the Task has `parts`) or a worker that was started with a name (it has none). The last one where it started more than once, also after the Task closed. Absent for any other Task, whose session is the one on its branch, and for an orchestrator's Task from before 2026-12-13 that its session has not written since. */
 	session?: HostSessionJson;
 	/** The local day; `startedAt` is the exact time. */
 	started: string;
