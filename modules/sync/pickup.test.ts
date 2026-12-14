@@ -3,21 +3,32 @@
 // back, where the code goes, and what stands in its way. What a killed pickup
 // leaves is in pickup-killed.test.ts.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { adapters } from '../../src/adapters/index.ts';
+import { main } from '../../src/cli/main.ts';
 import type { HostAgentSession } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import { HOME_FORMAT } from '../../src/core/memory/home-format.ts';
 import type { TaskHeader } from '../../src/core/task-record.ts';
-import { captureIo } from '../../test/helpers.ts';
+import { captureIo, tempDir } from '../../test/helpers.ts';
 import { fakeHost, inSession, named } from '../../test/request-fixtures.ts';
 import { putRecord } from '../../test/task-fixtures.ts';
 import { commit, git, stateOf, statusOf, write } from './bundle-fixtures.ts';
 import { cloneAs, type Place, twoPlaces } from './code-fixtures.ts';
-import { syncView } from './view.ts';
+import { BUNDLES, CODE, MACHINES } from './machines.ts';
 import { pickup } from './pickup.ts';
 import { KEY } from './sync-fixtures.ts';
+import { noteState } from './sync-folder.ts';
+import { homeSync, syncView } from './view.ts';
+
+// The session host of the machine that runs the tests is not asked.
+const bin = tempDir();
+writeFileSync(join(bin, 'booster'), "#!/bin/sh\ncase \"$*\" in *project*) echo '{\"projects\":[]}' ;; *) echo '[]' ;; esac\n", { mode: 0o755 });
+process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
 const read = (root: string, path: string) => readFileSync(join(root, path), 'utf8');
 const headOf = (root: string) => git(root, 'rev-parse', 'HEAD');
@@ -279,4 +290,80 @@ test('code that did not go out is named with the machine that says why, and one 
 	writeFileSync(config, readFileSync(config, 'utf8').replace('sync-list: [github.com/o/*]', 'sync-list: ["github.com/o/*", "!github.com/o/app"]'));
 	assert.deepEqual((syncView(two.env).machines ?? []).filter((line) => line.startsWith('Unfinished')), []);
 	assert.match((await picks(two, ['feat/x'])).err, /^no other machine sent unfinished code of 'feat\/x'/);
+});
+
+test('a session start with ten large bundles waiting brings none of them in and names the ones of its own project first', async () => {
+	const { one, two, root, bare } = await twoPlaces();
+	const tool = cloneAs(join(root, 'app.git'), 'git@github.com:o/tool.git', join(one.env.HOME!, 'work', 'tool'));
+	write(tool, { 'a.txt': 'an edit of the tool\n' });
+	for (let n = 0; n < 10; n++) {
+		const tree = one.worktree(`feat/${n}`);
+		commit(tree, { 'large.bin': randomBytes(1_500_000) });
+		assert.equal((await one.turn(tree)).outcome, 'sent');
+	}
+	assert.equal((await one.turn(tool)).outcome, 'sent');
+	assert.equal(git(bare, 'for-each-ref', '--format=%(refname)', CODE).split('\n').length, 11);
+
+	noteState(two.home, { tried: new Date(Date.now() - 3 * 60_000).toISOString() });
+	const { line, machines = [], code = [] } = await homeSync(two.env).arrive({ project: 'github.com/o/tool', withOperator: true });
+	// A start that has to give up after its 4 seconds says so.
+	assert.equal(line, 'Shared home: last synced this minute; nothing waits here.');
+	const told = machines.filter((text) => !text.startsWith('Machine '));
+	assert.match(told[0]!, /^Unfinished code on one: tool, branch main: edits, /);
+	assert.equal(told.filter((text) => text.startsWith('Unfinished code on one: app, branch feat/')).length, 3);
+	assert.deepEqual([told.length, told.at(-1)], [5, '… and 7 more: kalfa pickup']);
+	assert.equal(code.length, 11, 'a Task whose branch is not here hears of each');
+	const sizes = git(two.home, 'cat-file', '--batch-all-objects', '--batch-check=%(objectsize)').split('\n').map(Number);
+	assert.ok(Math.max(...sizes) < 10_000, 'the code stays on the remote');
+	assert.equal((await picks(two, [])).out.split('\n').length, 11, 'kalfa pickup lists every one');
+});
+
+test('kalfa pickup of the command line sends what this machine has from now on, with no one waiting for it', async () => {
+	const { one, two, bare } = await twoPlaces();
+	const first = await started(one);
+	await two.synced();
+	assert.equal((await picks(two, ['feat/x'])).err, '');
+	write(worktreeOf(two), { 'b.txt': 'edited on two\n' });
+	await two.turn(worktreeOf(two));
+	await one.synced();
+	assert.equal((await picks(one, ['feat/x'])).err, '');
+	write(first, { 'b.txt': 'edited on one\n' });
+	await one.turn(first);
+	const sentBy = (name: string) => git(bare, 'for-each-ref', '--format=%(refname)', `${CODE}${name}`);
+	assert.notEqual(sentBy('two'), '', 'the code that the first machine went on from');
+
+	const io = captureIo(two.app, two.env);
+	assert.equal(await main(['pickup', 'feat/x'], io), 0, io.stderr.join('\n'));
+	assert.equal(read(worktreeOf(two), 'b.txt'), 'edited on one\n');
+	for (const end = Date.now() + 30_000; sentBy('two') !== ''; await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < end, 'the code of before leaves the remote');
+	assert.notEqual(sentBy('one'), '');
+});
+
+test('what a newer kalfa says of its code is named and left alone', async () => {
+	const { one, two, bare } = await twoPlaces();
+	await started(one);
+	const ref = `${MACHINES}one`;
+	/** Puts another text in place of one file of what the machine says. */
+	const change = (path: string, from: RegExp, to: string) => {
+		const index = { ...process.env, GIT_INDEX_FILE: join(tempDir(), 'index') };
+		const run = (args: string[], input?: string) => execFileSync('git', ['-C', bare, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env: index, input, encoding: 'utf8' }).trim();
+		run(['read-tree', ref]);
+		const text = git(bare, 'cat-file', 'blob', `${ref}:${path}`);
+		assert.match(text, from);
+		run(['update-index', '--cacheinfo', `100644,${run(['hash-object', '-w', '--stdin'], `${text.replace(from, to)}\n`)},${path}`]);
+		run(['update-ref', ref, run(['commit-tree', '-m', 'one', run(['write-tree'])])]);
+	};
+	const manifest = git(bare, 'ls-tree', '-r', '--name-only', ref, `${BUNDLES}/`);
+	change(manifest, /^schema: 1$/m, 'schema: 2');
+	const [line, ...more] = await linesOf(two);
+	assert.deepEqual(more, []);
+	assert.match(line!, /^Unfinished code on one cannot be read here: bundle\.yaml.*(?:newer|upgrade)/);
+	assert.match((await picks(two, ['feat/x'])).err, /^no other machine sent unfinished code of 'feat\/x', as far as this machine knows; Unfinished code on one cannot be read here: /);
+
+	change('format.yaml', /^format: \d+$/m, `format: ${HOME_FORMAT + 1}`);
+	await two.synced();
+	const unread = /Machine one: what it says of itself cannot be read here: its format \d+ is newer than this kalfa knows .*upgrade kalfa/;
+	assert.match((await picks(two, [])).out, unread);
+	assert.match((await picks(two, ['feat/x'])).err, unread);
+	assert.ok(!existsSync(worktreeOf(two)));
 });

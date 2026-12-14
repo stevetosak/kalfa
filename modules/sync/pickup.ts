@@ -31,7 +31,7 @@ import { codeLine, codeThere, codeWords, placeWords } from './code-words.ts';
 import type { Run, SyncDeps } from './command.ts';
 import { gitIn } from './git-run.ts';
 import { commitOf, homeGit } from './home-git.ts';
-import { CODE, CODE_FILE, MACHINES, machinesOf, readMachine } from './machines.ts';
+import { CODE, CODE_FILE, type HeldCode, machineLine, MACHINES, machinesOf, readMachine } from './machines.ts';
 import { named } from './move-worktree.ts';
 import { clearUnfinished, makeWorktree, PLAIN } from './new-worktree.ts';
 import { RemoteHome } from './remote-home.ts';
@@ -202,14 +202,18 @@ function resultLines(env: NodeJS.ProcessEnv, offer: Offer, bundle: CodeBundle, {
 
 function listLines(env: NodeJS.ProcessEnv, from: string | undefined, now: Date): string[] {
 	const found = codeThere(env).filter(({ machine }) => !from || machine === from);
-	return found.length ? found.map((code) => codeLine(code, now)) : [`${from ?? 'No other machine'} has ${from ? 'no ' : ''}unfinished code that is not here`];
+	const lines = [...found.map((code) => codeLine(code, now)), ...unreadLines(env, from)];
+	return lines.length ? lines : [`${from ?? 'No other machine'} has ${from ? 'no ' : ''}unfinished code that is not here`];
 }
 
-/** Why another machine's code of `name` cannot come, for a name that no bundle has; a manifest that cannot be read does not say its name. */
+/** The machines whose state a kalfa of another version wrote, or that is broken: their code is not known here. */
+const unreadLines = (env: NodeJS.ProcessEnv, from: string | undefined): string[] => machinesOf(env)!.others.filter(({ name, state }) => !state && (!from || name === from)).map((machine) => machineLine(machine));
+
+/** Why another machine's code of `name` cannot come, for a name that no bundle has; what cannot be read does not say its name. */
 function untakenLines(env: NodeJS.ProcessEnv, name: string, from: string | undefined, now: Date): string[] {
-	return codeThere(env)
-		.filter(({ machine, held, problem }) => (!from || machine === from) && (problem || (held && [held.branch, held.task, held.branch && taskIdOf(held.branch)].includes(name))))
-		.map((code) => codeLine(code, now));
+	const isOfName = ({ branch, task }: HeldCode) => [branch, task, branch && taskIdOf(branch)].includes(name);
+	const untaken = codeThere(env).filter(({ machine, held, problem }) => (!from || machine === from) && (problem || (held && isOfName(held))));
+	return [...untaken.map((code) => codeLine(code, now)), ...unreadLines(env, from)];
 }
 
 async function pickUp(io: Io, home: string, name: string, from: string | undefined, deps: SyncDeps): Promise<string[]> {

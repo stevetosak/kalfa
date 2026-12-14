@@ -98,6 +98,7 @@ const heldSchema = z.strictObject({
 export type HeldCode = z.infer<typeof heldSchema>;
 
 export const heldFormat: VersionedFormat<HeldCode> = { name: 'code that did not go out', current: 1, schema: heldSchema };
+export const heldText = (held: HeldCode): string => stringify(held);
 
 /** The unfinished code of one checkout of another machine. */
 export interface OtherCode {

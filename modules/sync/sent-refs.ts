@@ -5,13 +5,12 @@
 // clean-up, while in the home every code bundle would stay for weeks.
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { stringify } from 'yaml';
 import { formatText } from '../../src/core/memory/home-format.ts';
 import { manifestText } from './code-bundle.ts';
 import { type Git, gitIn } from './git-run.ts';
 import { homeGit } from './home-git.ts';
 import type { SentCheckout } from './look.ts';
-import { BUNDLES, CODE, CODE_FILE, FORMAT_FILE, HELD_FILE, MACHINES, machineText, type MachineState, MANIFEST_FILE, type OtherMachine, readMachine, STATE_FILE } from './machines.ts';
+import { BUNDLES, CODE, CODE_FILE, FORMAT_FILE, HELD_FILE, heldText, MACHINES, machineText, type MachineState, MANIFEST_FILE, type OtherMachine, readMachine, STATE_FILE } from './machines.ts';
 import { sentDir } from './sync-folder.ts';
 
 /** The refs of one machine with the commit of each. */
@@ -77,7 +76,7 @@ export class SentRefs {
 	/** The folder with what the others get of each checkout beside its code; none when there is nothing. */
 	bundlesTree(checkouts: readonly SentCheckout[]): string | undefined {
 		const folders = checkouts.map(({ id, manifest, held }): TreeEntry => {
-			const file = manifest ? { path: MANIFEST_FILE, object: this.blob(manifestText(manifest)) } : { path: HELD_FILE, object: this.blob(stringify(held)) };
+			const file = manifest ? { path: MANIFEST_FILE, object: this.blob(manifestText(manifest)) } : { path: HELD_FILE, object: this.blob(heldText(held!)) };
 			return { path: id, object: this.tree([file]), isTree: true };
 		});
 		return folders.length ? this.tree(folders) : undefined;
