@@ -10,3 +10,4 @@ plans:
   - docs/plan-agents.md
   - docs/plan-agent-per-repository.md
   - docs/plan-memory-sync.md
+  - docs/plan-introspection.md
