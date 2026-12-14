@@ -406,7 +406,7 @@ class SyncRun {
 			const joined = (await this.scan(head, known))?.joined;
 			if (!joined) return;
 			if (!putJoined(this.git, this.home, head, joined.commit, this.lockWait())) continue;
-			this.clean = joined.commit;
+			// The push scans what came of it once more.
 			this.joined = joined.commits;
 			return;
 		}

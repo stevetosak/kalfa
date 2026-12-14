@@ -149,18 +149,21 @@ test('a value that was taken out again before any push is found in its commit, a
 	one.write({ [one.path('a-first')]: recordText('A clean one') });
 	one.write({ [path]: recordText('A key', TOKEN) });
 	one.write({ [path]: recordText('No key') });
-	one.write({ [one.path('b-last')]: recordText('The last one') });
+	const another = githubToken('another');
+	one.write({ [one.path('b-second')]: recordText('A second key', another) });
+	one.write({ [one.path('b-second')]: recordText('No second key') });
 	const before = one.state();
 	for (let turn = 0; turn < 2; turn++) await turnEnds(one);
 	assert.equal((await kalfa(one, ['away'])).code, 1);
 	assert.deepEqual([one.state(), tip()], [before, remote], 'neither a background run nor kalfa away changes a commit');
-	assert.match(readState(one.home).unsent!, new RegExp(`: ${path} in commit ${commits(one).at(-3)!.slice(0, 10)}, line \\d+ \\(github\\)$`));
+	const named = ([file, at]: [string, number]) => `${file} in commit ${commits(one).at(at)!.slice(0, 10)}, line 10 (github)`;
+	assert.equal(readState(one.home).unsent, `the secret scan found what must not leave this machine: ${([[one.path('b-second'), -2], [path, -4]] as [string, number][]).map(named).join('; ')}`);
 
-	assert.match((await kalfa(one, ['sync'])).out, /^3 commits that waited are one now/);
+	assert.match((await kalfa(one, ['sync'])).out, /^4 commits that waited are one now/);
 	assert.deepEqual(one.state().files, before.files);
-	assert.equal(git(one.home, 'log', '--format=%s', `${remote}..HEAD`), '3 commits without what the secret scan found in them\none writes');
+	assert.equal(git(one.home, 'log', '--format=%s', `${remote}..HEAD`), '4 commits without what the secret scan found in them\none writes');
 	assert.equal(tip(), one.state().head);
-	assert.ok(!everyObject(bare, bare).includes(TOKEN));
+	for (const token of [TOKEN, another]) assert.ok(!everyObject(bare, bare).includes(token));
 	assert.ok(everyObject(join(one.home, '.git'), join(one.home, '.git')).includes(TOKEN), 'the old text is still in the objects of this machine, as kalfa sync says');
 	assert.equal(git(one.home, 'fsck', '--no-dangling', '--connectivity-only'), '');
 	await two.synced();
@@ -338,6 +341,19 @@ test('kalfa sync export refuses a file with the value in the same words; kalfa s
 	writeFileSync(join(bare, 'config'), config);
 	assert.equal((await kalfa(two, ['sync', 'import', file])).code, 0);
 	assert.equal(two.read(path), one.read(path));
+});
+
+test('on a machine whose remote is off, kalfa sync joins the commits for the export', async () => {
+	const { root, one } = await twoMachines();
+	const config = join(one.env.HOME!, '.config', 'kalfa', 'config.yaml');
+	writeFileSync(config, readFileSync(config, 'utf8').replace('modules: [sync]', 'modules: []'));
+	one.write({ [one.path('key')]: recordText('A key', TOKEN) });
+	one.write({ [one.path('key')]: recordText('No key') });
+	assert.equal((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).code, 1);
+	const { code, out } = await kalfa(one, ['sync']);
+	assert.equal(code, 0);
+	assert.match(out, /^2 commits that waited are one now[^\n]*\nThis machine has no remote, so nothing was sent or fetched/);
+	assert.equal((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).code, 0);
 });
 
 /** git in front of the real one: it counts the commands that change the home or the remote, and ends kalfa before the one that `at` names. */
