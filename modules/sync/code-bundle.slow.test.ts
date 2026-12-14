@@ -30,7 +30,7 @@ async function stopped(m: Machines, options?: MakeOptions): Promise<string> {
 	return result.state === 'stopped' ? result.reason : '';
 }
 
-/** Where the bundles of these tests come from; the way back, which asks for it, has its own (way-back.test.ts). */
+/** Where the bundles of these tests come from; the way back, which asks for it, has its own (way-back.slow.test.ts). */
 const SOURCE = { machine: 'one', checkout: 'app' };
 const apply = (m: Machines, bundle = readCodeBundle(m.bundle)!) => applyCodeBundle(m.two, m.bundle, bundle, SOURCE);
 

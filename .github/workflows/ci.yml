@@ -4,26 +4,50 @@
 # the oldest one too. The macOS job runs the same steps on Apple silicon with
 # the system's own bash (3.2) and BSD tools first on PATH. Both are standard
 # runners, which are free for a public repository; a larger one never is.
+#
+# macOS is slow and its runners are sometimes not to be had, so test-macos runs
+# one time, before the merge: a pull request is a draft while it is worked on,
+# and gets test-macos when it becomes ready for review, and at each push after
+# that. On a draft the job is not in the matrix at all. It must not be skipped
+# with an `if`: main requires test-macos, and GitHub takes a skipped check for a
+# passed one, so a commit could be merged in the moment between "ready" and the
+# start of its run. A push to main does not run it again, since main takes only
+# a branch that is up to date with it, whose tree is the one that passed.
+#
+# The slow tests of the sync run when the change can reach them
+# (scripts/sync-tests-needed.ts), always on main, and on macOS each night.
 name: ci
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
+  schedule:
+    - cron: '23 2 * * *'
 permissions:
   contents: read
+# A newer push to a pull request, or its "ready", ends the run before it.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   test:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.name == 'test-macos' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: test, os: ubuntu-24.04 }
-          - { name: test-macos, os: macos-26 }
+        name: >-
+          ${{ fromJSON(
+            github.event_name == 'schedule' && '["test-macos"]' ||
+            (github.event_name == 'push' || github.event.pull_request.draft) && '["test"]' ||
+            '["test", "test-macos"]'
+          ) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # a pull request is checked out as its merge, whose first parent is main
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -40,6 +64,15 @@ jobs:
       - run: npm run typecheck
       - name: Unit and Adapter contract tests
         run: npm test
+      - name: Can this change reach the sync?
+        id: sync
+        if: github.event_name == 'pull_request'
+        run: |
+          tests=$(node scripts/sync-tests-needed.ts HEAD^1)
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+      - name: Slow tests of the sync
+        if: steps.sync.outputs.tests != 'false'
+        run: npm run test:sync
       - run: npm run build
       - name: Clean-state smoke (Node 24)
         run: npm run smoke

@@ -17,7 +17,8 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "typecheck": "tsc",
-    "test": "node --test 'test/**/*.test.ts' 'modules/**/*.test.ts'",
+    "test": "node --test '{test,modules}/**/!(*.slow).test.ts'",
+    "test:sync": "node --test '{test,modules}/**/*.slow.test.ts'",
     "smoke": "node dist/kalfa.mjs doctor --smoke"
   },
   "dependencies": {
