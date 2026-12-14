@@ -56,7 +56,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 	const taskFile = (machine: Machine, task: string) => join(machine.shared, 'projects', HERON, 'tasks', `${task}.md`);
 	const refs = () => git(w.memory, 'for-each-ref', '--format=%(refname)').split('\n');
 	/** The machine in use, as a machine knows it. */
-	const inUse = (machine: Machine) => JSON.parse(machine.kalfa(machine.home, ['sync', 'machines', '--json']))['in-use'];
+	const inUse = (machine: Machine): string | undefined => JSON.parse(machine.kalfa(machine.home, ['sync', 'machines', '--json'])).machines.find((each: Record<string, unknown>) => each['in-use'])?.name;
 	const codeOf = (machine: Machine) => refs().filter((ref) => ref.startsWith(`refs/kalfa/code/${machine.name}/`));
 	const secret = githubToken('the story');
 
