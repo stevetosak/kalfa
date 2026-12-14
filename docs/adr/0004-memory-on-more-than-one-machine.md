@@ -490,6 +490,16 @@ would need neither the place nor a second switch. It was rejected (the Operator'
 choice, 2026-12-13) because every machine would carry the code and a fault in it
 would reach sessions that never sync.
 
+**A machine can stop syncing.** Without `sync` among the Modules of its settings
+it sends nothing and takes nothing in, and its two homes stay as they are; with
+it back, the next sync sends what waited. To give up the Shared home altogether,
+the files of its last commit (`git archive HEAD`) go into the Local home and are
+committed there, both registries are joined by hand, the folders `memory-shared`
+and `memory-shared.sync` are moved away, `sync`, `settings.sync` and `sync-list`
+leave the settings, and `kalfa install` follows. There is no command for it,
+since nobody is expected to need it twice. What went to the remote stays in its
+history until the repository is deleted.
+
 **booster's notes travel through the Shared home.** booster keeps the Operator's
 notes in its state folder, as cards of its board. It will write each one as a
 file of its own in the layer of its Project, at the place a kalfa command names,
