@@ -134,7 +134,7 @@ second way into the session.
 - [x] The sync line in the session report and in `kalfa doctor`: when the last sync came to its end, how many commits wait, and what stands in the way, or the files of a stop and the way to its repair. The Operator sees it in the summary, and a fault as a notice. Why nothing came in and why nothing went out are kept apart, since a session start fetches with success where a push is refused. The line does not give way to the harness's cap.
 - [x] `kalfa away`, and the missing branches in the list of open Tasks. `away` syncs at once and names each open Task of a Shared project with commits or edits that are on this machine alone (`unfinishedTasks` in `src/core/task-branches.ts`); Part 7 sends those as bundles there. The session start and `kalfa task list` say of an open Task whose branch is not here whether it is on origin.
 - [x] Export and import as a `git bundle`, with `kalfa sync export` and `kalfa sync import`, also on a machine without a remote.
-- [x] Each push of the branch is scanned for secrets (the Operator, 2026-12-14), and so is an export. `scanOutgoing` (`modules/sync/outgoing.ts`) reads what the waiting commits add; a finding sends nothing of the branch, and its file, line and rule stand with the way out in the state of the sync, where the session start and `kalfa doctor` read them. Once the files are clean, `kalfa sync` makes one commit of those from the first finding on. It does so before it asks the remote, so an export goes on without a network, and it leaves the clean commits before that one as they are, since the remote can have taken them without an answer. The tests (`modules/sync/push-scan.test.ts`) read every object of the remote, also after a `kalfa sync` that was killed at each step.
+- [x] Each push of the branch is scanned for secrets (the Operator, 2026-12-14), and so is an export. `scanOutgoing` (`modules/sync/outgoing.ts`) reads what the waiting commits add; a finding sends nothing of the branch, and its file, line and rule stand with the way out in the state of the sync, where the session start and `kalfa doctor` read them. Once the files are clean, `kalfa sync` makes one commit of those from the first finding on. It does so before it asks the remote, so an export goes on without a network, and it leaves the clean commits before that one as they are, since the remote can have taken them without an answer. The tests (`modules/sync/push-scan.slow.test.ts`) read every object of the remote, also after a `kalfa sync` that was killed at each step.
 
 **A sync takes**, on a copy of a home with 2,000 files and a remote on the same
 disk, 0.15 s with nothing new, 0.2 s with one commit to push, 0.26 s with one
@@ -228,7 +228,7 @@ first step on, CI checks their work on macOS too.
 
 **Done when:** the tests and the clean-state smoke pass on macOS in CI, with the system's own bash; every Module either works there or says why it does not.
 
-- [x] A macOS job in CI, after a check that it costs nothing: `test-macos` runs the steps of the Linux job on a standard arm64 runner, which is free for a public repository (GitHub's runners reference, 2026-12-13), with `/bin` and `/usr/bin` first on PATH, so bash is the system's 3.2.
+- [x] A macOS job in CI, after a check that it costs nothing: `test-macos` runs the steps of the Linux job on a standard arm64 runner, which is free for a public repository (GitHub's runners reference, 2026-12-13), with `/bin` and `/usr/bin` first on PATH, so bash is the system's 3.2. It runs once, when a pull request is ready for review, and each night on main.
 - [x] The hook shim, the context probe and the status tap under bash 3.2, without `jq` where it is missing. bash 3.2 compares file times in whole seconds, so Node judges an event table the same way. Without `jq` Node starts on more events and no usage limits are saved; `kalfa doctor` says so.
 - [x] The PATH of a hook. A harness that an app started, not a shell, has `/usr/bin:/bin:/usr/sbin:/sbin`, where no Node is, and every hook failed there. `kalfa install` records where Node is, and the hooks take that one when PATH has none. `kalfa link` says when `~/.local/bin` is not on PATH, which is so on a new Mac.
 - [x] One file under two names: the temp folder is behind a symbolic link, and the file system ignores case. Paths from a session host, a link or a settings file are compared as files, in `src/core/same-path.ts`.
@@ -245,6 +245,22 @@ first step on, CI checks their work on macOS too.
 - [ ] The second machine: upgrade kalfa, keep its home as the Local home, clone the Shared home.
 - [ ] booster on the second machine: a main session, a worker and a request session started there, and a note from the first machine. If the port or the notes are late, the sync goes live without this step, and the step follows when booster is ready.
 - [ ] One week on both machines; then look at each stop of the sync and its repair, and decide whether one of them came often enough for a resolver.
+
+`test/built/two-machines.story.ts` goes through such a change of machine before
+it is live: two simulated machines, each with its own HOME, clones and a
+stand-in for booster, share one bare repository, and every act is a process of
+the built kalfa. A Task stops on one and goes on on the other and back, with a
+remote that goes away, a secret in a Section and one Task Record written on both
+sides in between; at the end every object of the remote is read. It takes one
+minute, and CI runs it on Linux and macOS after the build (`npm run test:built`), in a pull request only when the change can reach the sync.
+What it cannot show is a real host, a real harness and booster itself.
+
+The steps were rehearsed on 2026-12-14 on a copy of a real home of 2,400 files,
+with a remote on the same disk: 3 s for what `kalfa sync init` shows, 6 s for
+the first machine with `--yes`, 2 s for the second, and 4 MB at the remote.
+`kalfa install` has to follow on each, for the approvals of the new commands.
+Two machines with one name are found at the first sync of the second. Sessions
+that are open while the first machine starts go on.
 
 ## Order
 

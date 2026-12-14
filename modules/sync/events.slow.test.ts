@@ -206,7 +206,7 @@ test('sessions that start at the same moment share one fetch, and each has what 
 	const repo = checkout();
 	const reports = await Promise.all(Array.from({ length: 4 }, () => apart(two, repo, 'session.start')));
 	assert.equal(fetches(calls()), 1);
-	for (const { out } of reports) assert.match(reportOf(out).context, /feat-x: A goal of the first machine/);
+	for (const { out } of reports) assert.match(reportOf(out).context, /feat-x: A goal of the first machine/, `a session said: ${out || 'nothing'}`);
 });
 
 /** What a session start may take at the most: the limit of its sync, and the rest of it on a slow machine. */

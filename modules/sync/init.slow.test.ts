@@ -89,7 +89,7 @@ test('on the first machine init shows what leaves it and changes nothing; with -
 	assert.doesNotMatch((await world.ok(world.shared, initArgs(bare))).out, new RegExp(LOCAL), 'a session in a Shared project hears of no Local one');
 
 	const done = await world.ok(world.outside, initArgs(bare, '--yes'));
-	assert.match(done.out, /The Shared home is in step: 1 commit went to the remote/);
+	assert.match(done.out, /The Shared home is in step: 1 commit went to the remote\nNow run kalfa install: /);
 	assertStarted(world, bare);
 	assert.equal(git(homesOf(world).local, 'log', '-1', '--format=%s'), 'moved to the Shared home: the Personal layer and 1 project');
 	assert.match((await world.ok(world.shared, ['memory', 'show', `${SHARED}-fact`])).out, new RegExp(`add fact ${SHARED}-fact`), 'the history goes on before the move');

@@ -25,7 +25,7 @@ import { homeOfKey, type Place } from './memory/homes.ts';
 import { mainCheckout, stateDir, statePath } from './private-dir.ts';
 import { parseRecord, renderRecord, type TaskRecord, withHeader } from './task-record.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
-import { writeWhole } from './whole-file.ts';
+import { writeWholeLocked } from './whole-file.ts';
 
 const placeSchema = z.strictObject({
 	schema: z.literal(1),
@@ -59,7 +59,7 @@ export function allPlaces(env: NodeJS.ProcessEnv): TaskPlace[] {
 
 /** Writes the place down in one step: a reader sees the old answer or the new one. Whoever calls it holds the lock of the home. */
 export function writePlace(env: NodeJS.ProcessEnv, place: TaskPlace): void {
-	writeWhole(placePath(env, place.checkout), stringify({ schema: 1, ...place }));
+	writeWholeLocked(placePath(env, place.checkout), stringify({ schema: 1, ...place }));
 }
 
 export const removePlace = (env: NodeJS.ProcessEnv, main: string): void => rmSync(placePath(env, main), { force: true });

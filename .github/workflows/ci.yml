@@ -14,8 +14,9 @@
 # start of its run. A push to main does not run it again, since main takes only
 # a branch that is up to date with it, whose tree is the one that passed.
 #
-# The slow tests of the sync run when the change can reach them
-# (scripts/sync-tests-needed.ts), always on main, and on macOS each night.
+# The slow tests of the sync (npm run test:sync, test:built) run when the change
+# can reach them (scripts/sync-tests-needed.ts), always on main, and on macOS
+# each night.
 name: ci
 on:
   pull_request:
@@ -76,6 +77,9 @@ jobs:
       - run: npm run build
       - name: Clean-state smoke (Node 24)
         run: npm run smoke
+      - name: The whole memory sync between two machines, with the built kalfa
+        if: steps.sync.outputs.tests != 'false'
+        run: npm run test:built
       # booster opened from Finder has the PATH of an app, asks the login shell
       # for its environment once, and gives that to kalfa and to the sessions.
       # The profile gets the line that kalfa link prints, and Node's folder, as
