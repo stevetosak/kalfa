@@ -1,11 +1,11 @@
 schema: 1
-description: The context meter (tells the agent the context size, or in Auto mode resets the session itself at a logical point through its host, booster or Herdr), the idle guard (stops a cold session from writing its whole context again unasked; the work of other sessions passes, and so do the Operator's own prompts in a session they talk to), the usage-limit tap of the status line and the usage report.
+description: The context meter (tells the agent the context size, or in Auto mode resets the session itself at a logical point through its host, booster or Herdr), the idle guard (stops a cold session from writing its whole context again unasked; the work of other sessions passes, and so do the Operator's own prompts and answers in a session they talk to and in a worker or an orchestrator session of booster), the usage-limit tap of the status line and the usage report.
 needs:
   - capability: usage
     without: no meter and no idle guard, because kalfa cannot see the context size
   - capability: context-injection
     without: the agent is not told the context size; the idle guard still works
   - capability: turn-stop
-    without: a tool result that waited on the Operator for an hour goes on and writes the whole context again; a typed prompt is still held where the guard holds one
+    without: where the guard stops a tool result that waited on the Operator for an hour, it goes on and writes the whole context again; a typed prompt is still held where the guard holds one
   - capability: status-line
     without: no usage limits are saved, so kalfa herdr continue cannot check them
