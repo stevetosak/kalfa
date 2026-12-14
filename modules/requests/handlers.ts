@@ -2,8 +2,9 @@
 // the session's Agent, so a nudge lost while the session host was down loses
 // no request; a request session gets its own threads and its way of working,
 // and a main session (or one with no role) learns that each thread has its own
-// session, so it works none unless the Operator asks, and that it gives each
-// repository change to a worker (src/core/delegation.ts). An orchestrator session
+// session, so it works none unless the Operator asks, and that it is the
+// Operator's first interface, which gives its work to workers
+// (src/core/delegation.ts). An orchestrator session
 // gets its way of working and no list: its Task names its parts. The report of
 // the Task close of a worker, in its thread with a nudge to the thread's own
 // session, or to the session that started it, and of an orchestrator, and the
@@ -11,7 +12,8 @@
 // that wait for this session, with its prompt (results.ts); and the
 // refusal of `kalfa request release` in an agent's shell, since the release of
 // a request that waits past its chain's hops is the Operator's. A worker
-// session gets no list: its Task is its work.
+// session gets no list, since its Task is its work; one with no branch is told
+// again after each start how it works in a checkout that is not its own.
 import { type AgentHost, agentHostOf, type HostOf } from '../../src/core/agent-host.ts';
 import { readRegistries, type Role } from '../../src/core/agents.ts';
 import { delegatesWork } from '../../src/core/delegation.ts';
@@ -21,6 +23,7 @@ import type { CoreEvent, HandlerResult } from '../../src/core/events.ts';
 import { type HostSession, hostSessionOf, sameSession } from '../../src/core/host-session.ts';
 import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts';
+import { namedTask } from '../../src/core/own-task.ts';
 import type { TaskRecord } from '../../src/core/task-record.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
@@ -29,7 +32,7 @@ import { deliverAll, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
 import { isLive, isOn, noteStep, readThread, scanThreads, type Thread } from './threads.ts';
 import { threadLine } from './view.ts';
-import { closeNote, closeNudge, closeOwnSession, isDone, reportResult } from './worker.ts';
+import { closeNote, closeNudge, closeOwnSession, isDone, NAMED_WORKER_LINE, reportResult } from './worker.ts';
 
 /** How many threads the session start names; the rest are in kalfa request list. */
 const SHOWN = 8;
@@ -51,7 +54,7 @@ export const mainSessionLine = (agent: string): string =>
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'The Operator plans and talks here, so keep this session free: do no implementation, not even a small one. Give each repository change to a worker session (kalfa worker; the worker skill says how), separate pieces to parallel workers, then end your turn. Each result, of a worker, of an orchestrator or of a request sent from here, comes as a prompt of its own ("kalfa … result <id>: …") once this session is free: check the proof of a closed Task with read-only commands, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn. Do here what needs no worker: questions, lookups, decisions, plans, memory, Tasks and requests.';
+	'This session is the Operator\'s first interface, so keep it free and do little work in it: answer what you know, research a little on the matter at hand, report on the work that goes on, keep memory, Tasks and requests. All else goes to a worker, whatever its kind (code, research, a plan, a design, an install): kalfa worker, in the Operator\'s words; the worker skill says how. Say which session has it and end your turn. Each result comes as a prompt of its own ("kalfa … result <id>: …") once this session is free: read the record, check its proof once at most, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
@@ -59,7 +62,7 @@ export const requestSessionLine = (agent: string): string =>
 
 /** How an orchestrator session works; the orchestrator skill has the steps. */
 export const orchestratorSessionLine = (agent: string): string =>
-	`This is an orchestrator session of Agent ${agent}: it holds one piece of the Operator's work with several parts together, its Task, and does nothing else. It starts the parts and acts on each result, and it changes no file itself: a change in this Agent's repository goes to a worker session (kalfa worker), and one that another Agent owns is a request to that Agent (kalfa request new). Do not wait in a turn: each result and each answer comes as a prompt of its own. Its Task lists the parts with their state (kalfa task show --handoff). Ask the Operator in this session for what needs them. When the parts have ended, test the whole against the Done when line, then close the Task (kalfa task close): the close reports to the session that started this one, and this session closes once your turn has ended. The orchestrator skill says how.`;
+	`This is an orchestrator session of Agent ${agent}: it holds one piece of the Operator's work with several parts together, its Task, and does nothing else. It starts the parts and acts on each result, and it changes no file itself: work of this Agent, a change or research, goes to a worker session (kalfa worker), and that of another one is a request to it (kalfa request new). Do not wait in a turn: each result and each answer comes as a prompt of its own. Its Task lists the parts with their state (kalfa task show --handoff). Ask the Operator in this session for what needs them. When the parts have ended, test the whole against the Done when line, then close the Task (kalfa task close): the close reports to the session that started this one, and this session closes once your turn has ended. The orchestrator skill says how.`;
 
 /** The lead of the list in a session host with Agents: the list is for the Operator's view, since each thread has its own session. */
 const HOSTED_LEAD = 'Each has its own request session, which booster nudges; work one here only when the Operator asks.';
@@ -92,7 +95,8 @@ export const sessionStartHandler = (hostOf: HostOf) => (event: CoreEvent, contex
 /** What the session start says by the session's role: its way of working, and the threads it works or lists. */
 function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | undefined {
 	const { agent, place } = sessionContext(context.env, context.project);
-	if (!agent || agent.role === 'worker') return undefined;
+	if (!agent) return undefined;
+	if (agent.role === 'worker') return namedTask(context.env) ? { context: NAMED_WORKER_LINE } : undefined;
 	const name = agent.agent.name;
 	if (agent.role === 'orchestrator') return { context: orchestratorSessionLine(name) };
 	const scan = scanThreads(place.reads);

@@ -95,7 +95,7 @@ function sessionOf({ env, repo }: Machine, role: Who) {
 }
 
 const ROLE_LINE: Record<Who, RegExp> = {
-	main: /This is Agent app's main session.*\nThe Operator plans and talks here/,
+	main: /This is Agent app's main session.*\nThis session is the Operator's first interface/,
 	worker: /^This session: Agent app .*, worker session\.$/m,
 	request: /This is a request session of Agent app:.* The request skill says how\.$/m,
 	orchestrator: /This is an orchestrator session of Agent app:.* The orchestrator skill says how\.$/m,

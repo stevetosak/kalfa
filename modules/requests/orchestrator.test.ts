@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { sectionCommand, taskCommand } from '../../src/cli/commands/task.ts';
 import { type AgentHost, boosterAgentHost, isAgentPrompt, UnknownRole } from '../../src/core/agent-host.ts';
 import { continuePrompt } from '../../src/core/continue-word.ts';
 import { isOperatorHostSession } from '../../src/core/delegation.ts';
@@ -18,36 +17,16 @@ import { memoryHome } from '../../src/core/memory/homes.ts';
 import type { WorkPart } from '../../src/core/task-record.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { waitingResults } from '../../src/core/waiting-results.ts';
-import { coreModule } from '../../src/modules/core.ts';
 import { partsOf } from '../../src/modules/parts.ts';
-import { fakeAdapter, registry } from '../../test/fakes.ts';
-import { captureIo, gitRepo, otherNames } from '../../test/helpers.ts';
-import { end, handlerContext, inSession, named, orchestrator, ownArgs, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
+import { gitRepo, otherNames } from '../../test/helpers.ts';
+import { agentEnv, cli, end, handlerContext, inSession, modulesOf, named, orchestrator, ownArgs, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { cloned, git } from '../../test/space-fixtures.ts';
 import { putRecord } from '../../test/task-fixtures.ts';
-import { DELEGATE_LINE, mainSessionLine, orchestratorSessionLine, sessionStartHandler, taskCloseHandler } from './handlers.ts';
+import { DELEGATE_LINE, mainSessionLine, orchestratorSessionLine, sessionStartHandler } from './handlers.ts';
 import { orchestratorPrompt } from './orchestrator.ts';
 import { readThread, threadPath } from './threads.ts';
 
 const args = (name = 'both-tools', ...more: string[]) => ['--name', name, ...more, 'Change', 'both tools', '--done-when', 'both are merged and work together'];
-
-const agentEnv = (base: NodeJS.ProcessEnv, id: string, role: string, agent = 'infra'): NodeJS.ProcessEnv => ({ ...inSession(base, id), KALFA_AGENT: agent, KALFA_AGENT_ROLE: role });
-
-/** The modules of a session on this machine, with the fake host. */
-const modulesOf = (host: AgentHost) => registry(coreModule, { name: 'requests', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
-
-/** `kalfa task …` or `kalfa section …` in `cwd`. */
-async function cli(host: AgentHost, cwd: string, env: NodeJS.ProcessEnv, argv: string[], stdin = '') {
-	const io = captureIo(cwd, env, stdin);
-	const [name, ...rest] = argv;
-	const command = (name === 'section' ? sectionCommand : taskCommand)(new Map([['fake', fakeAdapter]]), modulesOf(host));
-	try {
-		return { code: await command.run(rest, io), out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
-	} catch (error) {
-		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: '', error: error.message };
-		throw error;
-	}
-}
 
 /** The main session i1 of Agent infra has started an orchestrator per name; each is a live session with an environment of its own. */
 async function started(...names: string[]) {
@@ -317,7 +296,7 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 
 	// Every other session there has the Task of the branch, as before.
 	git(root, 'checkout', '-q', '-b', 'feat/here');
-	for (const env of [main, agentEnv(base, 'i9', 'request'), agentEnv(base, 'i8', 'worker'), inSession(base, 'i2'), base]) {
+	for (const env of [main, agentEnv(base, 'i9', 'request'), inSession(base, 'i2'), base]) {
 		assert.equal((await cli(host, root, env, ['task', 'show'])).error, "no Task Record 'feat-here'");
 	}
 	assert.match((await cli(host, root, two.env, ['task', 'show', '--handoff'])).out, /^Task two: /, 'a checkout on another branch changes nothing for it');

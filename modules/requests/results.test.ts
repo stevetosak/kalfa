@@ -67,7 +67,7 @@ test("a worker's result is typed into the free session that started it, after it
 		assert.deepEqual(more, []);
 		assert.equal(
 			typed,
-			`kalfa worker result ${waitingResults(setup.base)[0]!.id}: Task feat-own closed, Done when ${verdict}: Make my change. Read its record (kalfa task show --handoff --task feat-own, in ${setup.repo.main}), check the proof with read-only commands and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
+			`kalfa worker result ${waitingResults(setup.base)[0]!.id}: Task feat-own closed, Done when ${verdict}: Make my change. Read its record (kalfa task show --handoff --task feat-own, in ${setup.repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
 		);
 		assert.ok(isAgentPrompt(typed!), 'the idle guard lets it pass');
 		assert.deepEqual(setup.told, [], 'what the host types needs no notice');
@@ -112,7 +112,7 @@ test("an Operator's prompt that comes before the queued one brings the result as
 		'the record is named in the main checkout, since the worktree can be gone',
 	);
 	assert.equal(first.notice, 'kalfa: requests: 1 result given with this prompt');
-	assert.match(RESULTS_LEAD, /Act on the prompt first\. Then check the proof of each closed Task with read-only commands .* and tell the Operator of each/);
+	assert.match(RESULTS_LEAD, /Act on the prompt first\. Then read the record of each closed Task, check its proof once at most .* and tell the Operator of each/);
 	const late = { ...NOTHING, stop: ['kalfa: Task feat-own closed: a prompt before this one brought the result already, so this one starts no second turn.'] };
 	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host, { prompt: typed }), late, 'stopped, not blocked: a blocked text comes back into the input and holds the prompts that wait');
 	assert.deepEqual(await promptIn(setup.infra, setup.main, setup.host), NOTHING, 'the session goes on as usual');
@@ -473,7 +473,7 @@ const ENDINGS: Record<string, (setup: ReturnType<typeof ownMachine>) => Ending> 
 		},
 	}),
 	"an orchestrator's result": ({ repo }) => ({
-		says: `Task both-tools closed, Done when holds: Change both tools. Read its record (kalfa task show --handoff --task both-tools, in ${repo.main}), check the proof with read-only commands and tell the Operator in a few lines. ${GOES_ON}`,
+		says: `Task both-tools closed, Done when holds: Change both tools. Read its record (kalfa task show --handoff --task both-tools, in ${repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. ${GOES_ON}`,
 		what: 'Task both-tools closed',
 		line: 'Task both-tools closed, Done when holds: Change both tools',
 		background: ['- Task both-tools closed by its orchestrator: Change both tools', '  Done when: holds — tested together', `  Its record: kalfa task show --handoff --task both-tools, in ${repo.main}`],

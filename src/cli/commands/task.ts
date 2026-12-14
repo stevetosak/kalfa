@@ -13,7 +13,8 @@ import type { HomeSyncOf } from '../../core/home-sync.ts';
 import type { HostSession } from '../../core/host-session.ts';
 import { thisMachine } from '../../core/machine-name.ts';
 import type { ModuleDefinition } from '../../core/modules.ts';
-import { isOrchestrator, markWork, ownTaskId } from '../../core/own-task.ts';
+import { ROLE_ENV } from '../../core/agents.ts';
+import { markWork, ownTaskId } from '../../core/own-task.ts';
 import type { Project } from '../../core/project.ts';
 import { checkDoneWhen, closeParts, LISTED_MAX, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart } from '../../core/task-record.ts';
 import type { NameThreadSessions } from '../../core/task-migration.ts';
@@ -30,13 +31,13 @@ import { migrateTasks } from './task-migrate.ts';
 
 const taskOption = { task: { type: 'string' } } as const;
 
-/** The Task named by --task, else the one this session works on: that of the checked-out branch, or an orchestrator's own. */
+/** The Task named by --task, else the one this session works on: that of the checked-out branch, or the session's own where that has a name and no branch. */
 export function taskId(project: Project, flag: string | undefined, env: NodeJS.ProcessEnv): string {
 	if (flag) return taskIdOf(flag);
 	const own = ownTaskId(project.root, env);
 	if (own) return own;
-	if (isOrchestrator(env)) throw new KalfaError('this orchestrator session has no Task in this repository; run the command in its main checkout, or name the Task with --task <id> (kalfa task list)');
-	throw new KalfaError('no branch is checked out; name the Task with --task <id>');
+	if (!currentBranch(project.root)) throw new KalfaError('no branch is checked out; name the Task with --task <id>');
+	throw new KalfaError(`this ${env[ROLE_ENV]} session has no Task in this repository; run the command in its main checkout, or name the Task with --task <id> (kalfa task list)`);
 }
 
 export const openRecord = (project: Project, id: string, env: NodeJS.ProcessEnv): TaskRecord => requireOpen(readRecord(project.root, id, env), id);
@@ -55,21 +56,24 @@ function requirePlan(project: Project, path: string): void {
 	if (!parsePlan(readFileSync(file, 'utf8'), path)) throw new KalfaError(`--plan: '${path}' is not a Plan (no \`type: plan\` frontmatter)`);
 }
 
-/** What a new Task starts with. `parts` makes it an orchestrator's, which has no branch: the branch of the main checkout is not its own. */
+/** What a new Task starts with. */
 export interface NewTask {
 	goal: string;
 	doneWhen: string;
 	plan?: string;
 	thread?: string;
 	starter?: HostSession;
+	/** Makes it an orchestrator's. */
 	parts?: WorkPart[];
+	/** It has a name of its own and no branch, since its session works in the main checkout, whose branch is not its own. */
+	named?: boolean;
 }
 
-/** Writes a new open Task Record, on the checked-out branch, and returns its path; refused when the id exists. */
+/** Writes a new open Task Record, on the checked-out branch unless it is `named`, and returns its path; refused when the id exists. */
 export function startTask(project: Project, id: string, task: NewTask, env: NodeJS.ProcessEnv): string {
 	if (task.plan) requirePlan(project, task.plan);
 	const now = new Date();
-	const branch = task.parts ? undefined : currentBranch(project.root);
+	const branch = task.named ? undefined : currentBranch(project.root);
 	const started = changeRecord(project.root, id, env, 'start', (existing) => {
 		if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
 		return {

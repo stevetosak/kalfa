@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { orchestratorCommand, requestCommand, workerCommand } from '../modules/requests/command.ts';
-import { taskCloseHandler } from '../modules/requests/handlers.ts';
+import { sessionStartHandler, taskCloseHandler } from '../modules/requests/handlers.ts';
 import { adapters } from '../src/adapters/index.ts';
 import type { Command } from '../src/cli/command.ts';
+import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import type { AgentHost, HostAgentSession, HostOf } from '../src/core/agent-host.ts';
 import { registryPath } from '../src/core/agents.ts';
 import type { HostSession } from '../src/core/host-session.ts';
@@ -17,6 +18,8 @@ import type { HandlerContext } from '../src/core/modules.ts';
 import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';
 import { readRecord } from '../src/core/task-store.ts';
+import { coreModule } from '../src/modules/core.ts';
+import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempRepo } from './helpers.ts';
 import { cloned } from './space-fixtures.ts';
 import { putRecord } from './task-fixtures.ts';
@@ -134,4 +137,23 @@ export async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS
 	const closeIn = (session: NodeJS.ProcessEnv) =>
 		taskCloseHandler(() => setup.host)({ name: 'task.close', task: 'feat-own', record: record.path, session: 's', cwd: setup.worktree } as never, handlerContext(setup.worktree, session));
 	return { id, closed, closeIn, worker: { ...inSession(setup.base, id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'worker' } };
+}
+
+/** The environment of a booster session with a role of an Agent. */
+export const agentEnv = (base: NodeJS.ProcessEnv, id: string, role: string, agent = 'infra'): NodeJS.ProcessEnv => ({ ...inSession(base, id), KALFA_AGENT: agent, KALFA_AGENT_ROLE: role });
+
+/** The modules of a session on this machine, with the fake host. */
+export const modulesOf = (host: AgentHost) => registry(coreModule, { name: 'requests', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
+
+/** `kalfa task …` or `kalfa section …` in `cwd`. */
+export async function cli(host: AgentHost, cwd: string, env: NodeJS.ProcessEnv, argv: string[], stdin = '') {
+	const io = captureIo(cwd, env, stdin);
+	const [name, ...rest] = argv;
+	const command = (name === 'section' ? sectionCommand : taskCommand)(new Map([['fake', fakeAdapter]]), modulesOf(host));
+	try {
+		return { code: await command.run(rest, io), out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
+	} catch (error) {
+		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: '', error: error.message };
+		throw error;
+	}
 }

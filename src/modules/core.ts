@@ -9,8 +9,8 @@
 // sessions, and the agent asks: it never guesses. A session that gives its work
 // away (core/delegation.ts) goes on by starting a worker. After /compact or a fork
 // the session goes on with the branch's Task, so the Handoff loads at once. An
-// orchestrator session has no branch: its own Task stands in for the branch's in
-// all of this (core/own-task.ts).
+// orchestrator session, and a worker whose Task has a name, have no branch: their
+// own Task stands in for the branch's in all of this (core/own-task.ts).
 // Before a compaction (the Operator's /compact, or the harness's own near the
 // limit or after idle time) the summary is told what the branch's Task needs;
 // after it, the summary is kept as the Task's Checkpoint.
@@ -40,7 +40,7 @@ import { placeOfProject, readsProjectAt, twoHomes } from '../core/memory/homes.t
 import { holdsHere, recordsHere } from '../core/memory/on-machine.ts';
 import { sessionContext } from '../core/memory/session-layers.ts';
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../core/memory/share.ts';
-import { sessionAgentLine } from '../core/agents.ts';
+import { sessionAgentLine, taskRoleOf } from '../core/agents.ts';
 import type { SyncView } from '../core/home-sync.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
@@ -56,7 +56,7 @@ import { isContinueWord } from '../core/continue-word.ts';
 import type { CoreEvent, HandlerResult, SessionStartSource } from '../core/events.ts';
 import type { ModuleManifest } from '../core/module-source.ts';
 import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition } from '../core/modules.ts';
-import { heldElsewhere, isOrchestrator, ownOpenTask, ownTaskId } from '../core/own-task.ts';
+import { hasNamedTask, heldElsewhere, isOrchestrator, lineRecord, ownOpenTask, ownTaskId } from '../core/own-task.ts';
 import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
@@ -130,15 +130,6 @@ interface Continuation {
 	from: 'line' | 'branch';
 }
 
-/** The record a line names; one that is gone or cannot be read counts as none. */
-function lineRecord(line: Pick<LineOfWork, 'task' | 'repo'>, env: NodeJS.ProcessEnv): TaskRecord | undefined {
-	try {
-		return readRecord(line.repo, line.task, env);
-	} catch {
-		return undefined;
-	}
-}
-
 /** Whether a session in `project` may go on with the work of the repository a line names: one in a Shared project does not read a Local one's (ADR 0004). */
 const mayContinue = (project: Project | undefined, env: NodeJS.ProcessEnv) => {
 	const place = placeOfProject(env, project);
@@ -166,9 +157,9 @@ function clearReport({ record, repo, from }: Continuation, root: string, env: No
 	const elsewhere = samePath(repo, root) ? '' : ` in ${repo}`;
 	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
 	const handoff = `kalfa task show --handoff --task ${record.id}${elsewhere}`;
-	// An orchestrator session has no work but its Task, and a result of one of its parts can be the first prompt.
-	const other = isOrchestrator(env)
-		? `Any other first prompt is about this Task too (a result or an answer of a part, or the Operator's word): read the Handoff first (${handoff}).`
+	// A worker and an orchestrator have no work but their Task: the first prompt can be the Operator's answer to what they asked, or the result of an orchestrator's part.
+	const other = taskRoleOf(env)
+		? `Any other first prompt is about this Task too (${isOrchestrator(env) ? 'a result or an answer of a part, or ' : ''}the Operator's word): read the Handoff first (${handoff}).`
 		: `Any other first prompt is a new task: read the Handoff (${handoff}) only when the prompt is about Task ${record.id}.`;
 	return {
 		wake: { event: 'prompt.submit', data: { task: record.id, repo } },
@@ -222,7 +213,7 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	const lines = [...(own ? [ownTaskLines(own, env)] : []), ...(otherLines ? [otherLines] : [])];
 	const isHeld = [...(own ? [own] : []), ...shown].some((record) => heldElsewhere(record, env));
 	const hint = `Record each closed Section with \`kalfa section close "<title>"\` (parts on stdin); close the Task with \`kalfa task close\` once its Done when line holds.${isHeld ? ` ${GO_ON_HERE}.` : ''}`;
-	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
+	const summary = [own ? `Task ${own.id} open ${hasNamedTask(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
 	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa task list')] : [], summary, notice };
@@ -443,8 +434,8 @@ const sessionReport: Handler = async (event, context) => {
 /** A continue word often follows a Reset that cleared the question from the screen: a Next that waits for the Operator is asked again. */
 const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes, a test), ask it in a few lines, with what the Operator needs to answer, and end your turn.';
 
-/** How a session that gives its work away goes on: a worker does the next implementation. */
-const GO_ON_BY_WORKER = 'Go on with the work its Next names, but do no implementation here: give each repository change to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
+/** How a session that gives its work away goes on: a worker does the next work. */
+const GO_ON_BY_WORKER = 'Go on with the work its Next names, but keep this session free: give that work, whatever its kind, to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
 
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
 function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): { context: string; gives: ContextPart[] } {
@@ -469,7 +460,7 @@ function linesContext(project: Project, env: NodeJS.ProcessEnv, delegates: boole
 		const record = lineRecord(line, env);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${taskInShort(record, LISTED_MAX).next ?? 'not recorded'}`] : [];
 	});
-	const byWorker = delegates ? ' Do no implementation here: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
+	const byWorker = delegates ? ' Keep this session free: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
 	// The Operator allows the transcripts as a fallback (2026-12-10); the lines come first.
 	const fallback = 'When no line fits, the last session transcripts are a fallback: read them, and confirm the work with the Operator before you go on.';
 	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. Do not guess it: ask the Operator what to continue (kalfa task list shows this repository's Tasks). ${fallback}`;
