@@ -31,8 +31,8 @@ export async function syncReach(): Promise<Set<string>> {
 	return new Set([...Object.keys(metafile.inputs), ...JOINTS]);
 }
 
-/** Files that surely cannot break a slow test, when they are not in the reach: prose, and the TypeScript of kalfa and its tests. */
-const JUDGED = /\.md$|^(?:src|modules|test)\/.*\.ts$/;
+/** Files that surely cannot break a slow test, when they are not in the reach: prose, the list of Plans in kalfa.yaml, and the TypeScript of kalfa and its tests. */
+const JUDGED = /\.md$|^kalfa\.yaml$|^(?:src|modules|test)\/.*\.ts$/;
 
 /** Whether a change of this file can break a slow test. */
 export const reachesSync = (path: string, reach: ReadonlySet<string>): boolean => path.startsWith(SYNC) || reach.has(path) || !JUDGED.test(path);

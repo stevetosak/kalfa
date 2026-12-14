@@ -23,5 +23,5 @@ test('a change of the sync, of what it builds on or of an unknown kind runs its 
 		'scripts/build.ts',
 	];
 	assert.deepEqual(reaching(runs), runs);
-	assert.deepEqual(reaching(['docs/plan.md', 'CONTEXT.md', 'modules/herdr/board.ts', 'modules/meter/meter.test.ts', 'test/recap.test.ts']), []);
+	assert.deepEqual(reaching(['docs/plan.md', 'kalfa.yaml', 'modules/herdr/board.ts', 'modules/meter/meter.test.ts', 'test/recap.test.ts']), []);
 });
