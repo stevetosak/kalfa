@@ -4,7 +4,7 @@ import type { Section } from './task-record.ts';
 // The harness-neutral moments of a session. An Adapter turns a harness hook
 // into one of these; Modules handle them and never see a harness payload.
 
-export const CORE_EVENTS = ['session.start', 'prompt.submit', 'command.before', 'tool.after', 'compact.before', 'compact.after', 'section.close', 'task.close'] as const;
+export const CORE_EVENTS = ['session.start', 'prompt.submit', 'command.before', 'tool.after', 'compact.before', 'compact.after', 'turn.end', 'section.close', 'task.close'] as const;
 
 export type CoreEventName = (typeof CORE_EVENTS)[number];
 
@@ -40,6 +40,8 @@ export type CoreEvent = EventBase &
 		| { name: 'compact.before'; trigger: CompactTrigger; instructions?: string }
 		/** The harness has summarised the session; `summary` replaces the conversation from now on. */
 		| { name: 'compact.after'; trigger: CompactTrigger; summary: string }
+		/** The agent has ended its turn. The shim runs its handlers apart from the harness, so nothing that they give back reaches anyone. */
+		| { name: 'turn.end' }
 		/**
 		 * Raised by `kalfa section close` after the Section is written. `switch`: the work moves on, so Auto mode
 		 * resets the session when the turn ends, and the session goes on by itself.

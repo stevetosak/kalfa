@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';
 import type { CoreEvent, CoreEventName, HandlerResult } from './events.ts';
+import type { HomeSync } from './home-sync.ts';
 import type { Project } from './project.ts';
 import type { RuleLayouts } from './rules/session.ts';
 import type { Settings } from './settings.ts';
@@ -21,6 +22,8 @@ export interface HandlerContext {
 	contextCap?: number;
 	/** Where the Adapter writes the layers' rules (`UserFiles.rules`, `ProjectFiles.rules`). */
 	rules?: RuleLayouts;
+	/** The sync of the Shared home on a machine that has one, for a session start (home-sync.ts). */
+	homeSync?: () => Promise<HomeSync | undefined>;
 	/** On an event this Module asked a wake for in this session (`HandlerResult.wake`): the data it left. */
 	wake?: Readonly<Record<string, string>>;
 }

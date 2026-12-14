@@ -20,7 +20,7 @@ import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { scanCommits } from './scan-commits.ts';
 import { scanForSecrets, type SecretFinding } from './secret-scan.ts';
 import { type SyncTarget, syncTarget } from './settings.ts';
-import { knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop } from './sync-folder.ts';
+import { knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop, type SyncState } from './sync-folder.ts';
 
 /** A merge that a person repaired, and a bundle that was imported: each is merged into the home like what a fetch brings. */
 const REPAIRED_REF = 'refs/kalfa/repaired';
@@ -29,8 +29,10 @@ const IMPORTED_REF = 'refs/kalfa/imported';
 export interface SyncOptions {
 	/** How long it may take as a whole; no limit when nobody waits for it. */
 	limitMs?: number;
-	/** Not again when the last try is less than this ago. */
+	/** Not again when the last try is less than this ago; one that is at work is waited for until it has taken in what the remote had. */
 	gapMs?: number;
+	/** Ask the remote only when it lacks something that is here, or when the last try did not come to its end. */
+	ifNeeded?: boolean;
 	/** How long to wait for another sync; without it, that one has the work. */
 	waitMs?: number;
 	/** Whether to push what the remote has not yet (default true). */
@@ -45,12 +47,13 @@ export interface SyncOptions {
 export interface SyncResult {
 	/**
 	 * `off`: this machine does not sync. `recent`: the last try is too new.
+	 * `idle`: the remote has all that is here, and that was to be enough.
 	 * `busy`: another sync has the work. `synced`: all that was asked is done.
 	 * `failed`: the remote could not be reached or did not take it; the next
 	 * sync tries again. `refused`: something has to be put right first.
 	 * `stopped`: a merge waits for a person.
 	 */
-	outcome: 'off' | 'recent' | 'busy' | 'synced' | 'failed' | 'refused' | 'stopped';
+	outcome: 'off' | 'recent' | 'idle' | 'busy' | 'synced' | 'failed' | 'refused' | 'stopped';
 	/** What stands in the way, when something does. */
 	reason?: string;
 	/** The paths in the home that this sync changed, also when it did not come to its end. */
@@ -126,11 +129,11 @@ function countOrNone(home: string): number {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The lock of the sync, after at most `waitMs`. */
-export async function syncLock(home: string, waitMs = 0): Promise<{ release(): void } | undefined> {
+/** The lock of the sync, after at most `waitMs`; none when `enough` says that the one at work has done what it was for. */
+export async function syncLock(home: string, waitMs = 0, enough: () => boolean = () => false): Promise<{ release(): void } | undefined> {
 	for (const end = Date.now() + waitMs; ; await pause(100)) {
 		const lock = tryFileLock(lockPath(home));
-		if (lock || Date.now() >= end) return lock;
+		if (lock || Date.now() >= end || enough()) return lock;
 	}
 }
 
@@ -196,6 +199,8 @@ type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'stop'>;
 class SyncRun {
 	readonly changed = new Set<string>();
 	sent = 0;
+	/** Whether the home has all of the remote, so what goes wrong now is the push. */
+	private pushing = false;
 	readonly env: NodeJS.ProcessEnv;
 	readonly home: string;
 	readonly target?: SyncTarget;
@@ -214,15 +219,22 @@ class SyncRun {
 		if (this.target) this.remote = new RemoteHome(home, this.target, knownHostsPath(home), deadline);
 	}
 
+	/** A try within the window, unless a merge waits: that is told each time. `taken`: it also had all of the remote here. */
+	private recent(taken: boolean): boolean {
+		const state = readState(this.home);
+		if (!state.tried || Math.abs(Date.now() - Date.parse(state.tried)) >= (this.options.gapMs ?? 0) || readStop(this.home)) return false;
+		return !taken || (state.taken !== undefined && state.taken >= state.tried);
+	}
+
 	async underLock(): Promise<Outcome> {
-		const { gapMs = 0, waitMs, send = true } = this.options;
-		const tried = readState(this.home).tried;
-		if (tried && Math.abs(Date.now() - Date.parse(tried)) < gapMs && !readStop(this.home)) return { outcome: 'recent' };
+		const { waitMs, send = true } = this.options;
+		if (this.recent(true)) return { outcome: 'recent' };
 		for (let round = 1; ; round++) {
-			const lock = await syncLock(this.home, waitMs);
-			if (!lock) return { outcome: 'busy' };
+			const lock = await syncLock(this.home, waitMs, () => round === 1 && this.recent(true));
+			if (!lock) return { outcome: this.recent(true) ? 'recent' : 'busy' };
 			let result: Outcome;
 			try {
+				if (round === 1 && this.recent(false)) return { outcome: 'recent' };
 				result = await this.once();
 			} finally {
 				lock.release();
@@ -233,17 +245,36 @@ class SyncRun {
 	}
 
 	private async once(): Promise<Outcome> {
+		const note = (change: Partial<SyncState>) => this.remote && noteState(this.home, change);
 		try {
-			await this.steps();
-			if (this.remote) noteState(this.home, { synced: new Date().toISOString() });
+			if ((await this.steps()) === 'idle') return { outcome: 'idle' };
+			note({ synced: new Date().toISOString(), fault: undefined, ...(this.options.send !== false && { unsent: undefined }) });
 			return { outcome: 'synced' };
 		} catch (error) {
-			if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
-			return { outcome: 'failed', reason: error instanceof Late ? `the remote did not answer within ${this.options.limitMs! / 1000} s` : kalfaReason(error) };
+			const why = error instanceof Halt && error.stop ? undefined : this.reasonOf(error);
+			note(this.pushing ? { fault: undefined, unsent: why } : { fault: why });
+			return this.halted(error);
 		}
 	}
 
-	private async steps(): Promise<void> {
+	private reasonOf(error: unknown): string {
+		if (error instanceof Late) return `the remote did not answer within ${this.options.limitMs! / 1000} s`;
+		return error instanceof Halt || error instanceof KalfaError ? error.message : `a fault of kalfa itself: ${(error as Error).message}`;
+	}
+
+	private halted(error: unknown): Outcome {
+		if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
+		if (error instanceof Late || error instanceof KalfaError) return { outcome: 'failed', reason: this.reasonOf(error) };
+		throw error;
+	}
+
+	/** Whether the remote lacks something that is here, or a sync before this one did not come to its end. */
+	private isNeeded(): boolean {
+		const { tried, synced } = readState(this.home);
+		return !synced || (tried !== undefined && tried > synced) || waitingCommits(this.home) > 0;
+	}
+
+	private async steps(): Promise<'done' | 'idle'> {
 		if (!commitOf(this.git, 'HEAD')) throw new Halt('refused', 'this machine has no Shared home yet: kalfa sync init makes it');
 		this.repaired();
 		const [problem] = homeProblems(this.home);
@@ -253,13 +284,17 @@ class SyncRun {
 			this.take(ref);
 			if (commitOf(this.git, ref)) this.git.run(['update-ref', '-d', ref]);
 		}
-		if (!this.remote || !this.target) return;
+		if (!this.remote || !this.target) return 'done';
+		if (this.options.ifNeeded && !this.isNeeded()) return 'idle';
 		noteState(this.home, { tried: new Date().toISOString() });
 		for (let round = 0; round < ROUNDS; round++) {
+			this.pushing = false;
 			const first = !(await this.remote.fetch());
 			this.take(REMOTE_REF);
-			if (this.options.send === false) return;
-			if ((await this.push(this.remote, this.target, first)) === 'sent') return;
+			noteState(this.home, { taken: new Date().toISOString() });
+			this.pushing = true;
+			if (this.options.send === false) return 'done';
+			if ((await this.push(this.remote, this.target, first)) === 'sent') return 'done';
 		}
 		throw new Halt('failed', 'the remote moved during each try; the next sync goes on');
 	}

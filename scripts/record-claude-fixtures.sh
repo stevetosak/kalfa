@@ -29,7 +29,8 @@ else
   "PreToolUse": [{"matcher": "Bash", "hooks": $(record PreToolUse)}],
   "PostToolUse": [{"matcher": "Bash", "hooks": $(record PostToolUse)}],
   "PreCompact": [{"hooks": $(record PreCompact)}],
-  "PostCompact": [{"hooks": $(record PostCompact)}]
+  "PostCompact": [{"hooks": $(record PostCompact)}],
+  "Stop": [{"hooks": $(record Stop)}]
 }}
 JSON
 	(cd "$repo" && claude -p 'Run the shell command `echo hi` with the Bash tool, then reply with the single word: done.' \
@@ -40,7 +41,7 @@ fi
 dest=$kalfa/test/fixtures/claude/$version
 mkdir -p "$dest"
 # The values that change from run to run are fixed, so every version meets the same expected events.
-for hook in SessionStart UserPromptSubmit PreToolUse PostToolUse PreCompact PostCompact; do
+for hook in SessionStart UserPromptSubmit PreToolUse PostToolUse PreCompact PostCompact Stop; do
 	file=$(ls "$out"/*-"$hook".json | head -n 1)
 	jq --arg home "$HOME" --arg repo "$repo" '
 		def literal($from; $to): split($from) | join($to);

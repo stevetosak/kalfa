@@ -22,10 +22,14 @@ import { orchestratorCommand, requestCommand, workerCommand } from '../../module
 import { requestsModule } from '../../modules/requests/handlers.ts';
 import { nameThreadSessions } from '../../modules/requests/name-sessions.ts';
 import { threadsToShare } from '../../modules/requests/share.ts';
+import { followWrite } from '../../modules/sync/apart.ts';
+import { syncModule } from '../../modules/sync/handlers.ts';
+import { isSyncOn } from '../../modules/sync/settings.ts';
+import type { HomeSyncOf } from '../core/home-sync.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
-export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, requestsModule].map((m) => [m.name, m]));
+export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, requestsModule, syncModule].map((m) => [m.name, m]));
 
 /** The Modules' own CLI commands, `kalfa <name> …` (the Module's name, or a verb of its own); each says whether it needs its Module on in the repository. */
 export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapter>) => Command> = {
@@ -50,6 +54,13 @@ export { nameThreadSessions };
 
 /** The sync Module's commands, loaded when one of them runs: they need the secret scanner, which no hook does. */
 export const loadSyncCommands = async () => (await import('../../modules/sync/command.ts')).syncCommands;
+export const loadAway = async () => (await import('../../modules/sync/away.ts')).away;
+
+/** The sync of a machine that has one, for its session starts and `kalfa doctor`; loaded only there, for the same reason. */
+export const loadHomeSync: HomeSyncOf = async (env, settings) => (isSyncOn(settings) ? (await import('../../modules/sync/view.ts')).homeSync(env) : undefined);
+
+/** What has to follow a command that wrote to a home. */
+export { followWrite };
 
 /** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */
 export const machineSteps: ReadonlyMap<string, MachineStep> = new Map([

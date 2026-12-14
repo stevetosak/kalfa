@@ -9,6 +9,10 @@ import { z } from 'zod';
 const folder = (home: string): string => `${home}.sync`;
 
 export const lockPath = (home: string): string => join(folder(home), 'lock');
+/** The lock of the one process that waits for the idle minutes (idle.ts). */
+export const waiterPath = (home: string): string => join(folder(home), 'waiter');
+/** Empty; its time says when something last happened here that the idle minutes count from. */
+export const workPath = (home: string): string => join(folder(home), 'work');
 export const knownHostsPath = (home: string): string => join(folder(home), 'known_hosts');
 /** The worktree a merge is made in. It is there after a sync only when that merge waits for a person. */
 export const mergeDir = (home: string): string => join(folder(home), 'merge');
@@ -22,8 +26,14 @@ const time = z.iso.datetime({ offset: true });
 const stateSchema = z.object({
 	/** When a sync last asked the remote, whatever came of it. */
 	tried: time.optional(),
+	/** When one last had all that the remote had in the live home. */
+	taken: time.optional(),
 	/** When one last did all it was to do. */
 	synced: time.optional(),
+	/** Why the last one did not take in what the remote has; a merge that waits for a person has its own file. */
+	fault: z.string().optional(),
+	/** Why the last one that was to send did not. One that only takes keeps it. */
+	unsent: z.string().optional(),
 	/** The remote that last refused a read without a login, and when it did. */
 	private: z.object({ remote: z.string(), at: time }).optional(),
 });

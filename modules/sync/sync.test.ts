@@ -17,7 +17,7 @@ import { changesBetween, homeGit, moveLiveFiles } from './home-git.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { REMOTE_REF } from './remote-home.ts';
 import { dropRepair, syncHome, type SyncResult, syncLock, waitingCommits } from './sync.ts';
-import { filesOf, git, inProject, KEY, type Machine, personal, recordText, twoMachines } from './sync-fixtures.ts';
+import { filesOf, git, inProject, KEY, type Machine, overSsh, personal, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
 import { mergeDir, noteState, readState, readStop } from './sync-folder.ts';
 
 const A = 'personal/a.md';
@@ -509,33 +509,6 @@ test('a file that is renamed on one side and changed on the other is no silent e
 	const { stop } = await two.sync();
 	assert.deepEqual(stop?.files.map((f) => f.path), [A]);
 });
-
-// A remote over ssh: a program named ssh, first on PATH, that answers for it.
-const bin = tempDir();
-writeFileSync(
-	join(bin, 'ssh'),
-	`#!/bin/sh
-printf '%s\\n' "$*" >> "$KALFA_TEST_SSH/calls"
-for command; do :; done
-case "$(cat "$KALFA_TEST_SSH/mode" 2>/dev/null)" in
-	refused) echo 'git@git.test: Permission denied (publickey).' >&2; exit 255 ;;
-	changed) echo 'Host key verification failed.' >&2; exit 255 ;;
-	gone) echo 'ssh: connect to host git.test port 22: Network is unreachable' >&2; exit 255 ;;
-	hangs) echo $$ > "$KALFA_TEST_SSH/pid"; trap '' TERM; while :; do sleep 0.1; done ;;
-esac
-cd "$KALFA_TEST_SSH" && eval "$command"
-`,
-	{ mode: 0o755 },
-);
-process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
-
-const refusedRead = async () => 'refused' as const;
-
-async function overSsh() {
-	const world = await twoMachines({ remote: 'git@git.test:remote.git', settings: '    key: /keys/memory\n' });
-	process.env.KALFA_TEST_SSH = world.root;
-	return { ...world, mode: (mode: string) => writeFileSync(join(world.root, 'mode'), mode), calls: () => readFileSync(join(world.root, 'calls'), 'utf8') };
-}
 
 test('a remote over ssh is reached with the key of the settings alone, and without a prompt', async () => {
 	const { one, two, calls } = await overSsh();

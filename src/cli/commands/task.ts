@@ -16,6 +16,7 @@ import { isOrchestrator, markWork, ownTaskId } from '../../core/own-task.ts';
 import type { Project } from '../../core/project.ts';
 import { checkDoneWhen, closeParts, LISTED_MAX, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart } from '../../core/task-record.ts';
 import type { NameThreadSessions } from '../../core/task-migration.ts';
+import { missingBranches } from '../../core/task-branches.ts';
 import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
@@ -140,14 +141,16 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 		},
 		async list(args, io) {
 			const { values } = parseCommandArgs(args, jsonOption);
-			const { records, problems } = scanRecords(requireProject(io).root, io.env);
+			const project = requireProject(io);
+			const { records, problems } = scanRecords(project.root, io.env);
 			for (const problem of problems) io.err(`kalfa: left out: ${problem}`);
 			if (values.json) {
 				printJson(io, { tasks: records.map(taskJson) });
 				return 0;
 			}
 			if (!records.length) io.out('no Task Records');
-			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${oneLine(r.header.goal, LISTED_MAX)}`);
+			const missing = missingBranches(records, project.root, io.env);
+			for (const r of records) io.out(`${r.id}  ${r.header.status}  ${r.sections.length} Section(s)  ${missing.has(r.id) ? `[${missing.get(r.id)}]  ` : ''}${oneLine(r.header.goal, LISTED_MAX)}`);
 			return 0;
 		},
 		migrate: (args, io) => migrateTasks(nameThreads, args, io),

@@ -339,6 +339,16 @@ by hand after the last turn, and a turn the Operator interrupted, for which
 several sessions that end together share one. `kalfa away` does the same at once
 and shows the result.
 
+The harness waits for a hook and for whatever holds its output, so the sync runs
+in a process of its own, in a process group that outlives the harness and its
+window. There is no daemon: each turn that ends starts the sync, and one such
+process of the machine stays for the idle minutes, syncs once more and ends. It
+only sleeps, so it keeps no machine awake, and it ends at a logout. On a machine
+that does not sync the shim finds no Module for the event and starts no Node.
+Nothing in the background can tell a person what went wrong, so the sync notes
+it, and the next session start and `kalfa doctor` say it: why nothing came in,
+and, apart from that, why nothing went out.
+
 **Unfinished code travels as a Code bundle.** A Task whose code stays on the
 machine that was closed cannot go on elsewhere. A push of unfinished work to the
 project's own remote is not kalfa's to make: it starts CI, and it is public in
@@ -482,7 +492,11 @@ before the rules and the Root Hubs, the one place where a Module runs ahead of
 the Core, and a new Core event at the end of each turn syncs again. The personal
 Instruction files are rewritten at session start, after the harness has read
 them, and a layer counts as current once they are; a rule that a sync brought
-would first hold in the next session, so the report of that session carries it.
+would first hold in the next session, so the report of the session that synced
+carries it. The order is proved with Claude Code 2.1.346: it reads its rule files
+before the hook starts, and lists its skills before the hook has ended. A sync
+that no session start waits for writes these files itself, or the next session
+would read old ones and find nothing changed.
 
 Of ADR 0005, the registry and the threads are in the home of their projects, the
 name of a session holds its machine, request sessions start only on the machine

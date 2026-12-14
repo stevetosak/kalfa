@@ -1,7 +1,7 @@
 // The fast-path shim decides without Node. KALFA_NODE points at a stub that
 // records the call, so the test sees whether Node would have started.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -200,4 +200,31 @@ test('with the PATH of an app, which has no Node, the shim runs the one kalfa in
 	const bare = { ...dirs, PATH: pathOf('bash', 'cat', 'readlink'), KALFA_NODE: undefined };
 	assert.equal(shimRuns(tempDir(), 'session.start', bare), true);
 	assert.equal(shimRuns(tempDir(), 'tool.after', bare), false, 'the fast path needs no Node');
+});
+
+test("a turn's end starts no Node where no Module waits for it; where one does, Node runs apart with the whole payload, and the hook ends at once and says nothing", async () => {
+	const root = tempRepo();
+	const ended = join(root, 'ended');
+	const slow = join(bin, 'slow-node');
+	// What Node would do: it goes on after the hook has ended, in a process group of its own.
+	writeFileSync(slow, `#!/usr/bin/env bash\ninput=$(cat)\necho out; echo err >&2\nsleep 1\nprintf '%s\\n' "$*" "$input" "$(( $(ps -o pgid= -p $$) == $$ ))" > '${ended}.part' && mv '${ended}.part' '${ended}'\n`);
+	chmodSync(slow, 0o755);
+	// With its output in pipes that it holds to the end, as the harness reads them.
+	const turnEnds = (dirs: NodeJS.ProcessEnv) => {
+		const start = Date.now();
+		const { stdout, stderr, status } = spawnSync('bash', [shim, 'fake', 'turn.end'], { cwd: root, input: `{"text":"${'x'.repeat(200_000)}"}`, env: { ...env, ...dirs, KALFA_NODE: slow }, encoding: 'utf8' });
+		assert.deepEqual([stdout, stderr, status], ['', '', 0]);
+		return Date.now() - start;
+	};
+	for (const dirs of [{}, machineSettings('section.close\n')]) turnEnds(dirs);
+	await new Promise((resolve) => setTimeout(resolve, 1_500));
+	assert.ok(!existsSync(ended), 'no Module waits for it');
+
+	const took = turnEnds(machineSettings('turn.end\n'));
+	assert.ok(!existsSync(ended) && took < 1_000, `the hook took ${took} ms`);
+	for (const end = Date.now() + 10_000; !existsSync(ended) && Date.now() < end; ) await new Promise((resolve) => setTimeout(resolve, 50));
+	const [args, input, leads] = readFileSync(ended, 'utf8').split('\n');
+	assert.equal(args, `${join(bin, 'kalfa.mjs')} hook fake turn.end`);
+	assert.equal(input!.length, 200_000 + '{"text":""}'.length);
+	assert.equal(leads, '1');
 });

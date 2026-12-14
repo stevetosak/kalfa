@@ -16,6 +16,9 @@
 // after it, the summary is kept as the Task's Checkpoint.
 // After some days with no activity in the repository, a new session starts
 // with the Recap instead of the list of open Tasks.
+// On a machine that syncs, the Shared home is brought up to date before any of
+// it is read (core/home-sync.ts), and a rule that came with that is in the
+// report, since the harness has read its files by then (core/rules/news.ts).
 // The Agent of the session and its role come first, in one line (ADR 0005).
 // Rules: each layer's Rule pack loads from its Instruction files; a layer whose
 // files are not there for this harness gets its rules in the report (ADR 0003).
@@ -38,9 +41,11 @@ import { holdsHere, recordsHere } from '../core/memory/on-machine.ts';
 import { sessionContext } from '../core/memory/session-layers.ts';
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../core/memory/share.ts';
 import { sessionAgentLine } from '../core/agents.ts';
+import type { SyncView } from '../core/home-sync.ts';
 import { rootHubOf } from '../core/memory/root-hub.ts';
 import { budgetOf, type LayerView, layerView, overBudgetNotice, renderLayer } from '../core/memory/standing.ts';
 import { readUsage } from '../core/memory/usage.ts';
+import { type Packs, packsOf, ruleNews } from '../core/rules/news.ts';
 import { type RuleLayouts, sessionRules } from '../core/rules/session.ts';
 import { hostSessionOf } from '../core/host-session.ts';
 import { thisMachine } from '../core/machine-name.ts';
@@ -56,6 +61,7 @@ import { findPlans, isOpenPlan, planSummary } from '../core/plans.ts';
 import type { Project } from '../core/project.ts';
 import { samePath } from '../core/same-path.ts';
 import { briefView, compactFocus, LISTED_MAX, taskInShort, type TaskRecord } from '../core/task-record.ts';
+import { missingBranches } from '../core/task-branches.ts';
 import { lastWrite, readRecord, scanRecords } from '../core/task-store.ts';
 import { resultOfPrompt } from '../core/waiting-results.ts';
 import { handoffPart } from './parts.ts';
@@ -187,9 +193,10 @@ function ownTaskLines(record: TaskRecord): string {
 	return [`- ${record.id}: ${goal} (${record.sections.length} Section(s))`, ...(doneWhen ? [`  Done when: ${doneWhen}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
 }
 
-function otherTaskLines(record: TaskRecord): string {
+/** `missing`: what to say of its branch when this machine has none of it. */
+function otherTaskLines(record: TaskRecord, missing: string | undefined): string {
 	const { goal, next } = taskInShort(record, LISTED_MAX);
-	return [`- ${record.id}: ${goal}`, ...(next ? [`  Next: ${next}`] : [])].join('\n');
+	return [`- ${record.id}: ${goal}`, ...(missing ? [`  Not here: ${missing}`] : []), ...(next ? [`  Next: ${next}`] : [])].join('\n');
 }
 
 function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session.start' }>, env: NodeJS.ProcessEnv): ReportPart {
@@ -207,7 +214,8 @@ function taskReport(project: Project, event: Extract<CoreEvent, { name: 'session
 	// The session's own Task, and of the others only the most recently written.
 	const others = open.filter((r) => r !== own).sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime());
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
-	const otherLines = [...shown.map(otherTaskLines), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
+	const missing = missingBranches(shown, project.root, env);
+	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id))), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
 	const lines = [...(own ? [ownTaskLines(own)] : []), ...(otherLines ? [otherLines] : [])];
 	const hint = 'Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.';
 	const summary = [own ? `Task ${own.id} open ${isOrchestrator(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
@@ -341,6 +349,28 @@ function placeReport(project: Project | undefined, env: NodeJS.ProcessEnv): Repo
 	return { context: `${left}. Tell the Operator; kalfa sync add shows what moves, and moves it with --yes after the Operator's yes.`, notice: [notice, `kalfa: ${left}: kalfa sync add moves it`].filter(Boolean).join('\n') };
 }
 
+/** What the sync at a session start gave: its state in words, and the Rule packs as they were before it. */
+interface Synced {
+	view: SyncView;
+	packs?: Packs;
+}
+
+/** Brings the Shared home up to date, before anything of it is read. A session that goes on after a compaction has read it already, so it only hears how the sync stands. */
+async function syncFirst(event: Extract<CoreEvent, { name: 'session.start' }>, { project, env, homeSync }: HandlerContext): Promise<Synced | undefined> {
+	const sync = event.subagent ? undefined : await homeSync?.();
+	if (!sync) return undefined;
+	if (event.source === 'compact') return { view: sync.view() };
+	const packs = packsOf(env, sessionContext(env, project).layers);
+	return { view: await sync.arrive(), packs };
+}
+
+/** The line on the sync, which never gives way to the harness's cap: what is not here yet decides how far the rest of the report can be trusted. */
+function syncReport(synced: Synced | undefined): ReportPart {
+	if (!synced) return {};
+	const { line, short } = synced.view;
+	return { context: line, summary: short, notice: short ? undefined : `kalfa: ${line}` };
+}
+
 /**
  * This machine's name (ADR 0004), where the memory is of more than one machine:
  * it syncs, or a record or a rule was left out (`elsewhere`) because it names
@@ -354,37 +384,54 @@ function machineReport(env: NodeJS.ProcessEnv, elsewhere: boolean): ReportPart {
 	};
 }
 
-/** The rules the harness cannot load from files, for the report; `elsewhere`: one was left out because it holds on another machine. */
-function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities']): ReportPart & { elsewhere: boolean } {
+/** What of the rules comes in the report. */
+interface RulesReport extends ReportPart {
+	/** Whether a rule was left out because it holds on another machine. */
+	elsewhere: boolean;
+}
+
+/** The rules the harness cannot load from files, and those that the sync changed after it had read them, for the report. */
+function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, harness: string, layouts: RuleLayouts, capabilities: HandlerContext['capabilities'], before: Packs | undefined): RulesReport {
 	const part = sessionRules(project, env, harness, layouts, capabilities);
-	return { elsewhere: part.elsewhere, context: part.context, gives: part.context ? [givingList('rules', part.context, 'the rules', 'kalfa rule list')] : [], summary: part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, notice: part.notice };
+	const news = before && ruleNews(env, before, sessionContext(env, project).layers, part.context);
+	const texts = [news, part.context].filter((text) => text !== undefined);
+	return {
+		elsewhere: part.elsewhere,
+		context: texts.join('\n\n') || undefined,
+		gives: texts.map((text) => givingList('rules', text, 'the rules', 'kalfa rule list')),
+		summary: [part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, news ? 'rules changed on another machine' : undefined].filter(Boolean).join(' · ') || undefined,
+		notice: part.notice,
+	};
 }
 
 /**
  * The agent gets the full report; the Operator sees one line of what it
  * holds (harnesses show a notice to the Operator, not the context).
  */
-const sessionReport: Handler = (event, { project, settings, env, capabilities, contextCap, rules: layouts }) => {
+const sessionReport: Handler = async (event, context) => {
 	if (event.name !== 'session.start') return undefined;
+	const { project, settings, env, capabilities, contextCap, rules: layouts } = context;
+	const synced = await syncFirst(event, context);
 	// Every session start is an Active day, whatever started it (a /clear on a new day too).
 	if (project) markActiveDay(project.root, env);
 	const agent = agentReport(project, env);
 	const placed = placeReport(project, env);
-	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities);
+	const sync = syncReport(synced);
+	const rules = rulesReportPart(project, env, event.harness, layouts ?? {}, capabilities, synced?.packs);
 	const layers = readLayers(project, env);
 	const machine = machineReport(env, rules.elsewhere || layers.some((layer) => layer.elsewhere));
 	// The Recap comes first: a harness can show only the start of a long report.
 	const recap = project ? recapReport(project, settings, event, env) : undefined;
 	const rest = recap ? [recap, planReport(project!)] : project ? [planReport(project), taskReport(project, event, env)] : [];
-	const used = [agent, placed, machine, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
+	const used = [agent, placed, sync, machine, rules, ...rest].reduce((sum, part) => sum + (part.context ? part.context.length + 2 : 0), 0);
 	const memory = memoryReport(project, settings, env, layers, contextCap === undefined ? undefined : contextCap - OTHER_MODULES_ROOM - used);
-	const parts = recap ? [recap, agent, placed, machine, rules, memory, rest[1]!] : [agent, placed, machine, rules, memory, ...rest];
-	const context = parts.map((p) => p.context).filter(Boolean).join('\n\n');
+	const parts = recap ? [recap, agent, placed, sync, machine, rules, memory, rest[1]!] : [agent, placed, sync, machine, rules, memory, ...rest];
+	const text = parts.map((p) => p.context).filter(Boolean).join('\n\n');
 	const summary = parts.map((p) => p.summary).filter(Boolean).join(' · ');
 	const notice = [summary ? `kalfa: ${summary}` : undefined, ...parts.map((p) => p.notice)].filter(Boolean).join('\n');
 	const wake = parts.find((p) => p.wake)?.wake ?? (project && lineWake(project, env, event.source));
-	if (!context && !notice && !wake) return undefined;
-	return { context: context || undefined, gives: parts.flatMap((p) => p.gives ?? []), notice: notice || undefined, ...(wake && { wake }) };
+	if (!text && !notice && !wake) return undefined;
+	return { context: text || undefined, gives: parts.flatMap((p) => p.gives ?? []), notice: notice || undefined, ...(wake && { wake }) };
 };
 
 /** A continue word often follows a Reset that cleared the question from the screen: a Next that waits for the Operator is asked again. */

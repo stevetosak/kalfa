@@ -10,6 +10,7 @@ import { KalfaError } from '../../core/errors.ts';
 import { NEAR_CAP, recordContextSize } from '../../core/context-size.ts';
 import { contextText, type CoreEventName, type DispatchResult, isCoreEventName } from '../../core/events.ts';
 import { EVENT_TABLE, isTableFresh, machineEventTablePath, writeEventTable, writeMachineEventTable } from '../../core/fast-path.ts';
+import type { HomeSyncOf } from '../../core/home-sync.ts';
 import type { HandlerContext, ModuleDefinition } from '../../core/modules.ts';
 import { PRIVATE_DIR } from '../../core/private-dir.ts';
 import { loadProject, PROJECT_FILE, type Project, repoRootOf } from '../../core/project.ts';
@@ -60,7 +61,7 @@ function checkContextSize(event: CoreEventName, adapter: Adapter, root: string |
 	if (event === 'session.start') recordContextSize(env, root, adapter.name, { chars, cap, at: new Date().toISOString() });
 }
 
-async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Promise<number> {
+async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, homeSyncOf: HomeSyncOf | undefined): Promise<number> {
 	const [harness, name, ...rest] = args;
 	if (!harness || !name || rest.length) throw new KalfaError(`usage: ${USAGE}`);
 	const adapter = adapters.get(harness);
@@ -88,6 +89,7 @@ async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Ada
 		usage: adapter.usage,
 		contextCap: adapter.contextCap,
 		rules: { user: adapter.user?.rules, project: adapter.project?.rules },
+		...(homeSyncOf && { homeSync: () => homeSyncOf(io.env, settings) }),
 	};
 
 	const result = await dispatch(event, registry, context);
@@ -102,13 +104,13 @@ async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Ada
 	return out.exitCode;
 }
 
-export function hookCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
+export function hookCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, homeSyncOf?: HomeSyncOf): Command {
 	return {
 		summary: 'Run the handlers for one Core event (called by a harness hook)',
 		usage: USAGE,
 		async run(args, io) {
 			try {
-				return await runHook(args, io, adapters, registry);
+				return await runHook(args, io, adapters, registry, homeSyncOf);
 			} catch (error) {
 				io.err(`kalfa hook: ${(error as Error).message}`);
 				return 1;

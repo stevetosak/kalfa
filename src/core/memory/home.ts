@@ -292,6 +292,12 @@ function commitEdits(home: string, changed: readonly ChangedFile[]): void {
 	if (git(home, ['diff', '--cached', '--name-only'])) git(home, ['commit', '-q', '-m', 'hand edits']);
 }
 
+/** The homes that this process has written to. */
+const writtenHomes = new Set<string>();
+
+/** Whether this process has written to `home`, or to any home: for what has to follow a write. */
+export const hasWritten = (home?: string): boolean => (home === undefined ? writtenHomes.size > 0 : writtenHomes.has(home));
+
 export interface HomeChange {
 	/** Files to write: absolute paths inside the home, with their text. */
 	write?: { path: string; text: string }[];
@@ -366,6 +372,7 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 	if (paths.length) git(home, ['add', '-A', '--', ...paths]);
 	// A confirm on the day of the last one changes no byte, but its proof still goes into the history.
 	git(home, ['commit', '-q', '--allow-empty', '-m', message]);
+	writtenHomes.add(home);
 }
 
 /** Which of `files` the home holds, or held at some time, at `path` (inside it) with the same bytes as the file `from`. What was only fetched into it does not count. */

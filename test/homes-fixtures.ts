@@ -17,6 +17,8 @@ import { registryPath } from '../src/core/agents.ts';
 import { commitHome } from '../src/core/memory/home.ts';
 import { memoryHome, twoHomes } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
+import { loadSettings } from '../src/core/settings.ts';
+import { editSettings } from '../src/core/settings-edit.ts';
 import { machineSteps } from '../src/modules/index.ts';
 import { writeNote } from './home-writer.ts';
 import { captureIo, tempDir } from './helpers.ts';
@@ -139,6 +141,8 @@ function open(root: string) {
 	const kalfa = async (cwd: string, args: string[], { stdin = '', session = {} }: { stdin?: string; session?: NodeJS.ProcessEnv } = {}): Promise<Run> => {
 		const io = captureIo(cwd, { ...env, ...session }, stdin);
 		const code = args[0] === 'install' ? await install.run(args.slice(1), io) : await main(args, io);
+		// Each write on a machine that syncs would leave a process that waits for the idle minutes.
+		if (code === 0 && args[0] === 'sync' && loadSettings(env).settings?.sync) editSettings(env, (settings) => settings.setIn(['settings', 'sync', 'idle-minutes'], 0));
 		const [out, err] = [io.stdout.join('\n'), io.stderr.join('\n')];
 		return { code, out, err, all: `${out}\n${err}` };
 	};

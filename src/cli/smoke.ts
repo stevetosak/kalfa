@@ -33,6 +33,9 @@ const MEMORY_HOME = '.local/share/kalfa/memory';
 /** Which repository has its Task Records there (src/core/task-store.ts). */
 const TASK_PLACES = '.local/share/kalfa/task-places';
 const FINDING = 'Smoke finding from the Task.';
+const TURN_FACT = 'Smoke fact of a turn on the first machine.';
+/** How long what runs in the background may take on a slow machine. */
+const BACKGROUND_WAIT_MS = 20_000;
 const REMEMBERED = 'Smoke remembered finding.';
 const ROOT_HUB = 'Smoke map of the project layer.';
 const GOAL = 'smoke goal';
@@ -444,32 +447,59 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		},
 	},
 	{
-		name: 'sync: a machine starts a Shared home on a remote, with the code that only these commands load, and a second one takes it from there',
+		name: 'sync: a machine starts a Shared home on a remote, with the code that only these commands load, and a second one takes it from there; the end of a turn sends what it wrote, and the next session start on the other one has it',
 		run(world) {
 			cpSync(join(world.packageRoot, 'modules', 'sync'), join(world.root, 'modules', 'sync'), { recursive: true });
 			const remote = join(world.root, 'remote.git');
 			const made = exec(world, 'git', ['init', '-q', '--bare', remote]);
 			expect(made.status === 0, `git init --bare failed: ${made.stderr.trim()}`);
 			// Machines of their own, since the smoke's own one has to be clean at the end.
+			const homeOf = (name: string) => join(world.root, name);
+			const config = (name: string) => join(homeOf(name), '.config/kalfa/config.yaml');
 			const machine = (name: string) => {
-				const home = join(world.root, name);
-				writeFiles(home, { '.config/kalfa/config.yaml': 'schema: 1\nmodules: []\n' });
+				writeFiles(homeOf(name), { '.config/kalfa/config.yaml': 'schema: 1\nmodules: []\n' });
 				return (...args: string[]) => {
-					const out = exec(world, 'kalfa', args, { env: { HOME: home } });
+					const out = exec(world, 'kalfa', args, { env: { HOME: homeOf(name) } });
 					expect(out.status === 0, `kalfa ${args.join(' ')} on ${name} exited ${out.status}: ${out.stderr.trim()}`);
 					return out.stdout;
 				};
+			};
+			/** The hook of `event` on a machine, as the harness runs it. */
+			const hook = (name: string, event: string, extra: Record<string, unknown>) => {
+				const out = exec(world, 'kalfa-hook', ['claude', event], { env: { HOME: homeOf(name) }, input: hookPayload(world, event === 'turn.end' ? 'Stop' : 'SessionStart', extra) });
+				expect(out.status === 0, `${event} on ${name} exited ${out.status}: ${out.stderr.trim()}`);
+				return out;
 			};
 			const init = ['sync', 'init', '--remote', remote, '--share', 'local/*', '--yes'];
 			const [first, second] = [machine('first-machine'), machine('second-machine')];
 			first('memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', PROJECT_FACT);
 			expect(first(...init).includes('1 commit went to the remote'), 'the first machine sent nothing');
 			second(...init);
+			for (const name of ['first-machine', 'second-machine']) {
+				const settings = parse(readFileSync(config(name), 'utf8'));
+				// No process of the smoke waits for idle minutes when it is over.
+				settings.settings.sync['idle-minutes'] = 0;
+				writeFileSync(config(name), stringify(settings));
+			}
 			expect(second('memory', 'list').includes(PROJECT_FACT), 'the second machine does not have the record of the first');
 			second('memory', 'confirm', 'smoke-project-fact', 'seen on the second machine');
 			second('sync');
 			first('sync');
 			expect(first('memory', 'show', 'smoke-project-fact').includes('seen on the second machine'), 'what the second machine wrote did not come to the first');
+
+			hook('first-machine', 'session.start', { source: 'startup' });
+			first('memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', TURN_FACT);
+			const tip = () => exec(world, 'git', ['--git-dir', remote, 'rev-parse', 'memory']).stdout;
+			const before = tip();
+			const { stdout, stderr } = hook('first-machine', 'turn.end', { stop_hook_active: false });
+			expect(stdout === '' && stderr === '', `the end of a turn said something to the harness: ${stdout}${stderr}`);
+			for (const end = Date.now() + BACKGROUND_WAIT_MS; tip() === before && Date.now() < end; ) sleepSync(100);
+			expect(tip() !== before, `the end of a turn sent nothing in ${BACKGROUND_WAIT_MS / 1000} s`);
+			// Its last sync was moments ago, and a session start does not ask again so soon.
+			const state = join(homeOf('second-machine'), '.local/share/kalfa/memory-shared.sync/state.json');
+			writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), tried: '2026-12-01T00:00:00.000Z' }));
+			const report = String(JSON.parse(hook('second-machine', 'session.start', { source: 'startup' }).stdout || '{}').hookSpecificOutput?.additionalContext ?? '');
+			expect(report.includes(TURN_FACT) && report.includes('Shared home: last synced'), 'the session start of the second machine does not have what the turn on the first one wrote');
 		},
 	},
 	{

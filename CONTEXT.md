@@ -46,7 +46,7 @@ _Avoid_: feature flag, requirement
 ### Events
 
 **Core event**:
-A harness-neutral moment in a session that Modules handle: `session.start`, `prompt.submit`, `command.before`, `tool.after`, `compact.before`, `compact.after`, `section.close` or `task.close`.
+A harness-neutral moment in a session that Modules handle: `session.start`, `prompt.submit`, `command.before`, `tool.after`, `compact.before`, `compact.after`, `turn.end`, `section.close` or `task.close`. The end of a turn is for work that nobody waits for: its handlers run apart from the harness.
 _Avoid_: hook (for the neutral event), trigger
 
 **Dispatcher**:
@@ -214,7 +214,7 @@ The one private place, with its own history, that holds the Personal layer and e
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). `kalfa sync` carries it through one branch of a private remote. That the sessions sync it by themselves is not built yet.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). The sync Module carries it through one branch of a private remote: a session start takes in what the other machines sent, and the end of a turn sends what it wrote; `kalfa sync` does both at once.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:

@@ -71,6 +71,8 @@ function toEvent(name: CoreEventName, payload: unknown): CoreEvent | undefined {
 			const { trigger, compact_summary } = parse(payloads[name], payload, hook);
 			return { ...common, name, trigger, summary: compact_summary };
 		}
+		case 'turn.end':
+			return { ...common, name };
 		default:
 			return undefined;
 	}
@@ -88,6 +90,8 @@ function renderCompactFocus(result: DispatchResult): HookOutput {
 
 function render(event: CoreEvent, result: DispatchResult): HookOutput {
 	if (event.name === 'compact.before') return renderCompactFocus(result);
+	// What a Stop hook prints can start the turn again.
+	if (event.name === 'turn.end') return { exitCode: 0 };
 	const hookEventName = CLAUDE_HOOKS[event.name]?.hook;
 	const output: Record<string, unknown> = {};
 	const context = contextText(result.context);
@@ -112,7 +116,7 @@ const sessionArgs = ({ name, prompt, model }: SessionStart) => ['-n', name, ...(
 
 export const claudeAdapter: Adapter = {
 	name: 'claude',
-	capabilities: new Set<Capability>(['context-injection', 'command-block', 'transcript', 'task-list', 'status-line', 'background-agent', 'usage', 'turn-stop', 'compaction', 'instruction-file', 'path-rules', 'skills']),
+	capabilities: new Set<Capability>(['context-injection', 'command-block', 'transcript', 'task-list', 'status-line', 'background-agent', 'usage', 'turn-stop', 'turn-end', 'compaction', 'instruction-file', 'path-rules', 'skills']),
 	// Claude Code sets CLAUDECODE=1 for the commands it runs.
 	detect: (env) => env.CLAUDECODE === '1',
 	// Not portable: Claude Code gives its commands the session id; another harness may not.

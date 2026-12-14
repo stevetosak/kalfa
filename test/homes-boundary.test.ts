@@ -172,6 +172,7 @@ const CARRIES: Record<string, string[][]> = {
 	'sync import': [['sync', 'import', 'BUNDLE']],
 	'sync drop': [['sync', 'drop']],
 	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync']],
+	away: [['away']],
 };
 
 /** Every `<command>` or `<command> <subcommand>` of the usage texts. */

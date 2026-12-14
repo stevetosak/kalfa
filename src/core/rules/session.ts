@@ -14,7 +14,7 @@
 // and comes with the report when it is a project's, whose files name no machine.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { RuleLayout } from '../../adapters/adapter.ts';
+import type { Adapter, RuleLayout } from '../../adapters/adapter.ts';
 import type { Capability } from '../capabilities.ts';
 import { readInstallState, writeInstallState } from '../install.ts';
 import { type Layer, layerTitle } from '../memory/home.ts';
@@ -68,6 +68,20 @@ export function refreshUserRules(env: NodeJS.ProcessEnv, harness: string, layout
 		writeInstallState(env, state);
 	}
 	return !problems.length && result.owned?.skills.length === planned.skills.length;
+}
+
+/** The same for every harness, after a change of the Personal layer's pack outside a session start: the ones whose files are current, and why another's were not written. */
+export function refreshEachHarness(env: NodeJS.ProcessEnv, adapters: Iterable<Adapter>): { written: string[]; problems: string[] } {
+	const written: string[] = [];
+	const problems: string[] = [];
+	for (const { name, user, capabilities } of adapters) {
+		try {
+			if (refreshUserRules(env, name, user?.rules, capabilities)) written.push(name);
+		} catch (error) {
+			problems.push(`${name}: the Personal layer's files were not written: ${(error as Error).message}`);
+		}
+	}
+	return { written, problems };
 }
 
 function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
