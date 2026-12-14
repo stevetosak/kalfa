@@ -43,6 +43,8 @@ jobs:
       - run: npm run build
       - name: Clean-state smoke (Node 24)
         run: npm run smoke
+      - name: The whole memory sync between two machines, with the built kalfa
+        run: npm run test:built
       # booster opened from Finder has the PATH of an app, asks the login shell
       # for its environment once, and gives that to kalfa and to the sessions.
       # The profile gets the line that kalfa link prints, and Node's folder, as

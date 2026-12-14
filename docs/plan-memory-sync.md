@@ -246,6 +246,22 @@ first step on, CI checks their work on macOS too.
 - [ ] booster on the second machine: a main session, a worker and a request session started there, and a note from the first machine. If the port or the notes are late, the sync goes live without this step, and the step follows when booster is ready.
 - [ ] One week on both machines; then look at each stop of the sync and its repair, and decide whether one of them came often enough for a resolver.
 
+`test/built/two-machines.story.ts` goes through such a change of machine before
+it is live: two simulated machines, each with its own HOME, clones and a
+stand-in for booster, share one bare repository, and every act is a process of
+the built kalfa. A Task stops on one and goes on on the other and back, with a
+remote that goes away, a secret in a Section and one Task Record written on both
+sides in between; at the end every object of the remote is read. It takes one
+minute, and CI runs it on Linux and macOS after the build (`npm run test:built`).
+What it cannot show is a real host, a real harness and booster itself.
+
+The steps were rehearsed on 2026-12-14 on a copy of a real home of 2,400 files,
+with a remote on the same disk: 3 s for what `kalfa sync init` shows, 6 s for
+the first machine with `--yes`, 2 s for the second, and 4 MB at the remote.
+`kalfa install` has to follow on each, for the approvals of the new commands.
+Two machines with one name are found at the first sync of the second. Sessions
+that are open while the first machine starts go on.
+
 ## Order
 
 Part 1 decided that the rest is built. Part 9 runs beside the other Parts,
