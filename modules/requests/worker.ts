@@ -93,8 +93,8 @@ export function workerPrompt(agent: string, source: WorkSource, task: string, br
 /** Whether the Task Record is one an earlier start for the same source made; an orchestrator's Task has a starter too and is no worker's. */
 const isFrom = ({ header }: TaskRecord, source: WorkSource): boolean => ('thread' in source ? header.thread === source.thread : !!header.starter && !header.parts);
 
-/** The Task of an earlier start for this source, so a start that failed after the Task is made can run again, and one that a session on another machine holds goes on here; `notes` say what is known of that one. */
-function earlierTask(root: string, task: string, source: WorkSource, branch: string, { env, here }: StartDeps): { record: TaskRecord; notes: string[] } | undefined {
+/** The Task of an earlier start for this source, so a start that failed after the Task is made can run again, and one that a session on another machine holds (`moves`) goes on here; `notes` say what is known of that one. */
+function earlierTask(root: string, task: string, source: WorkSource, branch: string, { env, here }: StartDeps): { record: TaskRecord; notes: string[]; moves: boolean } | undefined {
 	const record = readRecord(root, task, env);
 	if (!record) return undefined;
 	if (!isFrom(record, source) || record.header.status !== 'open') {
@@ -102,11 +102,9 @@ function earlierTask(root: string, task: string, source: WorkSource, branch: str
 	}
 	// The worker runs on the machine of the session that started it.
 	const held = taskHeldBy(task, root, record.header.starter, env);
-	if (!held) return { record, notes: [] };
+	if (!held) return { record, notes: [], moves: false };
 	const command = 'thread' in source ? `kalfa request worker ${source.thread} --branch ${branch} --here` : `kalfa worker --branch ${branch} --here`;
-	const notes = goOnHere(heldTask(record, root, held, command, env), here, env);
-	if ('starter' in source) setStarter(root, record, source.starter, env);
-	return { record, notes };
+	return { record, notes: goOnHere(heldTask(record, root, held, command, env), here, env), moves: true };
 }
 
 /** Writes that the close of the Task reports to `starter` from now on. */
@@ -131,11 +129,12 @@ export function reportingCheckout(agent: Agent, who: Role, { host, settings, pla
 export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): WorkerStart {
 	const main = reportingCheckout(agent, 'worker', deps);
 	const task = taskIdOf(order.branch);
+	const earlier = earlierTask(main, task, source, order.branch, deps);
 	const path = worktreePath(main, task);
 	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, path));
 	if (running) throw new KalfaError(`worker session ${running.id} already works in ${path}; name another branch for other work`);
-	const earlier = earlierTask(main, task, source, order.branch, deps);
 	if (!earlier && !(order.goal && order.doneWhen)) throw new KalfaError(`there is no open Task '${task}' to go on with: give the goal and --done-when "<finish line>" of a new one`);
+	if (earlier?.moves && 'starter' in source) setStarter(main, earlier.record, source.starter, deps.env);
 	const worktree = taskWorktree(main, order.branch, deps, order.base);
 	const notes = [...(earlier?.notes ?? []), worktree.note];
 	if (earlier) {
