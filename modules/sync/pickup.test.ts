@@ -13,6 +13,7 @@ import { main } from '../../src/cli/main.ts';
 import type { HostAgentSession } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { HOME_FORMAT } from '../../src/core/memory/home-format.ts';
+import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import type { TaskHeader } from '../../src/core/task-record.ts';
 import { captureIo, tempDir } from '../../test/helpers.ts';
 import { fakeHost, inSession, named } from '../../test/request-fixtures.ts';
@@ -22,7 +23,7 @@ import { cloneAs, type Place, twoPlaces } from './code-fixtures.ts';
 import { BUNDLES, CODE, MACHINES } from './machines.ts';
 import { pickup } from './pickup.ts';
 import { KEY } from './sync-fixtures.ts';
-import { noteState } from './sync-folder.ts';
+import { noteState, pickupLockPath } from './sync-folder.ts';
 import { homeSync, syncView } from './view.ts';
 
 // The session host of the machine that runs the tests is not asked.
@@ -296,12 +297,13 @@ test('a session start with ten large bundles waiting brings none of them in and 
 	const { one, two, root, bare } = await twoPlaces();
 	const tool = cloneAs(join(root, 'app.git'), 'git@github.com:o/tool.git', join(one.env.HOME!, 'work', 'tool'));
 	write(tool, { 'a.txt': 'an edit of the tool\n' });
+	// The oldest of them, and the one of the session's own project.
+	assert.equal((await one.turn(tool)).outcome, 'sent');
 	for (let n = 0; n < 10; n++) {
 		const tree = one.worktree(`feat/${n}`);
 		commit(tree, { 'large.bin': randomBytes(1_500_000) });
 		assert.equal((await one.turn(tree)).outcome, 'sent');
 	}
-	assert.equal((await one.turn(tool)).outcome, 'sent');
 	assert.equal(git(bare, 'for-each-ref', '--format=%(refname)', CODE).split('\n').length, 11);
 
 	noteState(two.home, { tried: new Date(Date.now() - 3 * 60_000).toISOString() });
@@ -366,4 +368,19 @@ test('what a newer kalfa says of its code is named and left alone', async () => 
 	assert.match((await picks(two, [])).out, unread);
 	assert.match((await picks(two, ['feat/x'])).err, unread);
 	assert.ok(!existsSync(worktreeOf(two)));
+});
+
+test('a new worktree gets the files of the harness from the code that came, and one pickup runs at a time', async () => {
+	const { one, two } = await twoPlaces();
+	const tree = one.worktree('feat/x');
+	commit(tree, { 'kalfa.yaml': 'schema: 1\nmodules: []\n', '.gitignore': '.kalfa/\n' });
+	await one.turn(tree);
+	const lock = tryFileLock(pickupLockPath(two.home))!;
+	assert.equal((await picks(two, ['feat/x'])).err, 'another kalfa pickup is at work on this machine; try again when it is done');
+	lock.release();
+	const { out, err } = await picks(two, ['feat/x']);
+	assert.equal(err, '');
+	// The commit that the worktree began at has no kalfa.yaml, and nothing is built without one.
+	assert.match(out, /^kalfa build there: /m);
+	assert.deepEqual(statusOf(worktreeOf(two)), []);
 });
