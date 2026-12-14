@@ -24,6 +24,7 @@ import type { HandlerContext, ModuleDefinition } from '../../src/core/modules.ts
 import type { TaskRecord } from '../../src/core/task-record.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { RESULT_PROMPT_FILTER } from '../../src/core/waiting-results.ts';
+import { heldSide } from './elsewhere.ts';
 import { deliverAll, recordDeliveries } from './nudge.ts';
 import { promptHandler, waitingNotice } from './results.ts';
 import { isLive, isOn, noteStep, readThread, scanThreads, type Thread } from './threads.ts';
@@ -69,8 +70,15 @@ const threadsPart = (text: string): ContextPart => ({ kind: 'threads', text, wha
 /** A request session: its line and the live threads it is on, so a session cleared or compacted still knows its thread. */
 function requestSessionStart(name: string, threads: readonly Thread[], context: HandlerContext): HandlerResult {
 	const own = threads.filter((t) => isLive(t) && isOn(t, hostSessionOf(context.env)));
-	if (!own.length) return { context: requestSessionLine(name) };
-	const list = ['The threads of this session (kalfa request show <id> reads one):', ...own.map(threadLine)].join('\n');
+	const line = (t: Thread) => threadLine(t, context.env);
+	if (!own.length) {
+		// The thread of this session can be one that the Operator went on with on another machine.
+		const gone = threads.filter((t) => isLive(t) && heldSide(t, context.env));
+		if (!gone.length) return { context: requestSessionLine(name) };
+		const list = ['No live thread names this session. These are in work on another machine, so do not go on with one of them here, also when it was this session\'s:', ...gone.map(line)].join('\n');
+		return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
+	}
+	const list = ['The threads of this session (kalfa request show <id> reads one):', ...own.map(line)].join('\n');
 	return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
 }
 
@@ -109,7 +117,7 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	for (const [title, list] of parts) {
 		if (!list.length) continue;
 		lines.push(`${title}:`);
-		for (const thread of list) if (shown++ < SHOWN) lines.push(threadLine(thread));
+		for (const thread of list) if (shown++ < SHOWN) lines.push(threadLine(thread, context.env));
 	}
 	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa request list`);
 	const notice = [`kalfa: requests: ${groups.take.length} for Agent ${name} to take, ${total} live`, left].filter(Boolean).join('\n');

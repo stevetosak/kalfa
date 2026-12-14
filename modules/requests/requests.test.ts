@@ -16,7 +16,7 @@ import { end, fakeHost, handlerContext, inSession, machine, named, ownArgs, ownC
 import { cloned } from '../../test/space-fixtures.ts';
 import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
-import { applyVerb, readThread, threadPath, writeThread } from './threads.ts';
+import { applyVerb, readThread, type Thread, threadPath, writeThread } from './threads.ts';
 import { workerPrompt } from './worker.ts';
 import { putRecord } from '../../test/task-fixtures.ts';
 
@@ -209,9 +209,12 @@ test('kalfa request nudge sends again to a receiver that has not taken its threa
 	const path = threadPath(memoryHome(base), 'old-one');
 	const thread = readThread([memoryHome(base)], 'old-one');
 	const old = new Date(Date.now() - RENUDGE_MS - 1000).toISOString();
-	assert.equal(renudgeDue({ ...thread, nudged: old }, Date.now()), true);
-	assert.equal(renudgeDue({ ...thread, nudged: old, status: 'taken' }, Date.now()), false);
-	assert.equal(renudgeDue({ ...thread, nudged: old, waits: 'operator' }, Date.now()), false);
+	const due = (change: Partial<Thread>, others = false) => renudgeDue({ ...thread, ...change }, Date.now(), () => others);
+	assert.equal(due({ nudged: old }), true);
+	assert.equal(due({ nudged: old, status: 'taken' }), false);
+	assert.equal(due({ nudged: old, waits: 'operator' }), false);
+	const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+	assert.deepEqual([due({ nudged: undefined, created: minutesAgo(2) }), due({ nudged: undefined, created: minutesAgo(2) }, true), due({ nudged: undefined, created: minutesAgo(0.5) }, true), due({ nudged: minutesAgo(2) }, true)], [false, true, false, false], 'one that no nudge reached is due sooner where another machine is known');
 	const age = () => writeFileSync(path, readFileSync(path, 'utf8').replace(/^nudged: .*$/m, `nudged: ${old}`));
 	age();
 	const sent = await request(app, base, ['nudge'], '', host);

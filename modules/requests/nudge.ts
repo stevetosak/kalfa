@@ -11,7 +11,10 @@
 // lands in a session that works on other work, the Agent's main session
 // included. A side that a session on another machine holds stays with it (ADR
 // 0004): nothing starts for it here, and the thread, which travels, tells it
-// what happened. A nudge that reaches no one loses nothing: the session start of the
+// what happened. A request session for a thread that nobody took starts on the
+// machine in use alone (elsewhere.ts): where the Operator is not, the thread waits,
+// and `kalfa request nudge`, which booster runs on every machine, starts it on
+// the one where the Operator types next. A nudge that reaches no one loses nothing: the session start of the
 // Agent lists its threads, and `kalfa request nudge` sends again to a receiver
 // that has not taken its thread. When the thread is done or dropped, its request
 // sessions close once their turn has ended.
@@ -21,11 +24,14 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { type HostSession, isElsewhere, sessionHere, sessionWords } from '../../src/core/host-session.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { oneLine } from '../../src/core/one-line.ts';
+import { waitsElsewhere } from './elsewhere.ts';
 import { isActor, leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
 import { readThread, type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
 /** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */
 export const RENUDGE_MS = 5 * 60_000;
+/** The same for a thread that no nudge reached yet, where another machine is known: it can wait for the Operator to come to this one. Long enough that the nudge of the command that wrote it is over. */
+const FIRST_NUDGE_MS = 60_000;
 
 /** The side of a thread that a nudge goes to. */
 export type NudgeSide = 'asker' | 'receiver';
@@ -39,6 +45,8 @@ export interface Nudge {
 	sessions: (SessionRef | undefined)[];
 	/** Whether a new request session starts when none of them lives. */
 	start: boolean;
+	/** It asks the receiver to take the thread, so a new session for it starts on the machine in use alone. */
+	take?: boolean;
 	text: string;
 }
 
@@ -56,6 +64,16 @@ const show = (id: string) => `kalfa request show ${id}`;
 
 /** The prompt that tells the receiver of a new (or released) thread to take it. */
 export const takeText = (t: Thread): string => `kalfa request ${t.id}: Agent ${t.from.agent} asks Agent ${t.to}: "${t.summary}". Read it (${show(t.id)}), then take it at once: kalfa request take ${t.id}.`;
+
+/** The nudge that asks the receiver of `thread` to take it; also where the Operator is not, when they ask for it there (`here`). */
+export const takeNudge = (thread: Thread, here = false): Nudge => ({ ...nudgeTo(thread, 'receiver', takeText(thread)), take: !here });
+
+/** The nudge that starts a request session here for the side of `thread` that a session on another machine held, after the Operator's yes: no session of this machine is on it. */
+export function goOnNudge(thread: Thread, side: NudgeSide): Nudge {
+	const work = side === 'asker' ? `as the asking Agent ${thread.from.agent}: answer the question, or check the answer's proof` : thread.taker ? `as the receiving Agent ${thread.to}: go on with its work` : `as the receiving Agent ${thread.to}: take it at once (kalfa request take ${thread.id})`;
+	const text = `kalfa request ${thread.id}: this session goes on here with the thread "${thread.summary}", which a session on another machine had. Read it (${show(thread.id)}), then work it ${work}.`;
+	return { ...nudgeTo(thread, side, text), sessions: [] };
+}
 
 const TEXTS: Partial<Record<Verb, (t: Thread, by: string) => string>> = {
 	request: takeText,
@@ -75,6 +93,7 @@ export function nudgesOf(thread: Thread, verb: Verb, side: 'asker' | 'receiver' 
 	switch (verb) {
 		case 'request':
 		case 'release':
+			return [takeNudge(thread)];
 		case 'reply':
 			return [receiver];
 		case 'ask':
@@ -123,6 +142,8 @@ export function deliver(nudge: Nudge, { host, agents, env }: DeliveryDeps): Deli
 	const away = nudge.sessions.find((ref) => isElsewhere(ref, env));
 	if (away) return none(heldThere(away));
 	if (!nudge.start) return none('no session that takes a nudge is on the thread, so none has work to stop');
+	const waits = nudge.take && waitsElsewhere(env);
+	if (waits) return none(waits);
 	const agent = agentNamed(agents, name, nudge.home);
 	if (!agent) return none(`no Agent ${name} in the registry`);
 	if (!agent.store) return none(`Agent ${name} has no store to start a request session in; ${LISTED}`);
@@ -142,7 +163,7 @@ export function deliverAll(nudges: readonly Nudge[], deps: DeliveryDeps): Delive
 	});
 }
 
-function deliveryLine(d: Delivery): string {
+export function deliveryLine(d: Delivery): string {
 	switch (d.how) {
 		case 'session':
 			return `nudged Agent ${d.agent} in session ${d.id}, the one on the thread`;
@@ -261,6 +282,9 @@ export function closeSessions(thread: Thread, host: AgentHost | undefined, env: 
 	}
 }
 
-/** Whether a receiver that has not taken `thread` is due another nudge at `now`. */
-export const renudgeDue = (thread: Thread, now: number): boolean =>
-	thread.status === 'open' && !thread.waits && now - Date.parse(thread.nudged ?? thread.created) >= RENUDGE_MS;
+/** Whether a receiver that has not taken `thread` is due another nudge at `now`. `hasOthers`: whether another machine is known here; it is asked only where that decides. */
+export function renudgeDue(thread: Thread, now: number, hasOthers: () => boolean): boolean {
+	if (thread.status !== 'open' || thread.waits) return false;
+	const waited = now - Date.parse(thread.nudged ?? thread.created);
+	return waited >= RENUDGE_MS || (!thread.nudged && waited >= FIRST_NUDGE_MS && hasOthers());
+}

@@ -51,6 +51,16 @@ its changes on their branch, start the worker on a new branch with `--base
 <that branch>` and a goal that names the Task, then close the Task: its Done
 when is "not met", and its Next names the worker's Task.
 
+## Work that a session on another machine holds
+
+On machines that share their memory, an open Task can be in work on another one;
+the session start says "Held on …". `kalfa worker` and `kalfa orchestrator` then
+start nothing and say what is known of the other side: when that machine synced
+last, whether a session was in work on it, and whether its code is here. Tell the
+Operator these lines and ask. Only after their yes run the command again with
+`--here`; the goal and the Done when line can be left out, since the Task has
+them. Code that is not here has to come first, or the work goes on without it.
+
 ## Work with several parts: an orchestrator
 
 One change in one repository is one worker, and several that do not depend on
