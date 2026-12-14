@@ -74,7 +74,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		main.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'personal', '--id', 'birds-fly', '--summary', 'Birds fly'], 'Most of them.');
 		main.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'project', '--id', 'herons-wade', '--summary', 'Herons wade'], 'In still water.');
 
-		camp = one.session('camp-1', { dir: join(one.home, `work/${LOCAL}-camp`), agent: `${LOCAL}-camp` });
+		camp = one.session('camp-1', { dir: join(one.home, `work/${LOCAL}-camp`), agent: `${LOCAL}-camp`, role: 'worker' });
 		camp.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'project', '--id', `${LOCAL}-naps`, '--summary', `The ${LOCAL} naps`], `A ${LOCAL} sleeps at noon.`);
 		camp.kalfa(['task', 'start', `Feed the ${LOCAL}`, '--done-when', `the ${LOCAL} is fed`, '--task', `feed-the-${LOCAL}`]);
 		camp.kalfa(['request', 'new', '--to', `${LOCAL}-den`, '--summary', `A den for the ${LOCAL}`], `The ${LOCAL} is cold.`);

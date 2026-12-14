@@ -239,10 +239,10 @@ export class Machine {
 		return this.session(id);
 	}
 
-	/** The session that booster has under `id`, or one that the Operator opens in `dir` as the Agent's main one. */
-	session(id: string, opens?: { dir: string; agent: string }): Session {
+	/** The session that booster has under `id`, or one that opens in `dir` now, as the Agent's main one when no role is given. */
+	session(id: string, opens?: { dir: string; agent: string; role?: string }): Session {
 		const file = join(this.home, 'booster/sessions', id);
-		if (opens) writeFileSync(file, JSON.stringify({ id, dir: opens.dir, kalfaAgent: opens.agent, kalfaRole: 'main' }));
+		if (opens) writeFileSync(file, JSON.stringify({ id, dir: opens.dir, kalfaAgent: opens.agent, kalfaRole: opens.role ?? 'main' }));
 		const { dir, kalfaAgent, kalfaRole } = JSON.parse(readFileSync(file, 'utf8'));
 		return new Session(this, id, dir, { KALFA_AGENT: kalfaAgent, KALFA_AGENT_ROLE: kalfaRole, BOOSTER_SESSION_ID: id, BOOSTER_SOCKET: join(this.home, 'booster/socket') });
 	}
