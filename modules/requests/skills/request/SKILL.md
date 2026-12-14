@@ -102,8 +102,12 @@ The worker works in this Agent's repository. The command makes a worktree next
 to its main checkout on the new branch (from origin's default branch; `--base
 <ref>` for another start), starts the worker's Task there with the thread in its
 record, starts the worker session through booster with the Task as its first
-prompt, and notes the worker in the thread. Do not wait in the turn. Write the Done when line so that the answer to the asker can rest on
-it; the worker's own rules still hold (the worker skill says how it works).
+prompt, and notes the worker in the thread. Work that has no file of the
+repository as its result, such as a diagnosis, a measurement or a live step,
+gets `--name <name>` in place of `--branch`: no branch and no worktree, and the
+answer stands in the worker's Task Record. Do not wait in the turn. Write the
+Done when line so that the answer to the asker can rest on it; the worker's own
+rules still hold (the worker skill says how it works).
 
 When the worker's Task closes, its result is noted in the thread and a prompt
 "kalfa request <id>: the worker's Task <task> closed …" comes to this session

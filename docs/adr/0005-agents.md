@@ -90,19 +90,46 @@ agent` is how it writes to that layer. In the Cleanup a finding about one
 repository goes to that repository's layer, and one that holds for several, such
 as a practice of every app, to the Personal layer.
 
-**An Agent's main session is the Operator's way in, and only that.** It starts in
-the Agent's repository. The Operator plans and talks there and watches the other
-sessions (Agent-first, since 2026-12-12), so it is always free for them: it does
-no implementation, also not a small one, and every repository change goes to a
-worker session. It keeps what needs no worker: questions, lookups, decisions,
-design talk, the text of a plan while it is discussed, memory and rules, the
-upkeep of Tasks and requests, and the read-only check of a worker's proof.
-Separate pieces start as separate workers that run side by side, and the main
-session ends its turn after the start instead of waiting for them. At first it
-still did a change of a few steps itself, and while it worked on an
-implementation the Operator could not start a new task in it. A small change
-costs a worktree and a new session more than before; what it buys is a session
-that answers at once.
+**An Agent's main session is the Operator's first interface.** It starts in the
+Agent's repository. The Operator talks to it first: there they get a general
+report on the work that goes on and talk about what comes next, and from there
+workers start. So it stays free for them and does little work itself: it answers
+what it knows, researches a little on the matter at hand, writes memory and
+rules and keeps the Tasks and the requests. Everything else goes to a worker
+session, whatever its kind: code, research, a diagnosis, a plan, a design, an
+install. It passes on the Operator's words and decisions and does not read the
+code first to write a better goal, since the worker reads it anyway. Separate
+pieces start as separate workers that run side by side, and the main session
+ends its turn after the start instead of waiting for them.
+
+The line moved twice. At first the main session still did a change of a few
+steps itself, and the Operator could not start a new task while it did. Since
+2026-12-12 every change of a repository went to a worker, also a small one,
+which costs a worktree and a new session and buys one that answers at once. But
+the main session kept lookups, decisions, plans and design talk, with nothing
+that said how large one may get, so it still did whole investigations in its own
+turn while the Operator waited. Since 2026-12-14 (amended, the Operator's choice)
+the kind of work no longer decides, and neither does a number. A limit in time
+or in commands, or a reminder in a turn that runs long, was rejected: the session
+would count instead of judge, and a little research on the matter at hand is part
+of the talk. A background subagent of the main session would also leave it free,
+but it was rejected because the Operator can neither see it nor talk to it, and
+it leaves no Task Record.
+
+The talk on a design or a plan is in the worker's own session. The worker reads
+first, then asks with the background, the options and a recommendation, for as
+many rounds as it takes; its Done when names the Operator's yes, and the decision
+ends in its Task Record and its page. To keep that talk in the main session was
+rejected: the reading behind each answer would take the session from the
+Operator again, and two designs could not go on side by side. The price is that
+the Operator changes sessions, so the main session says in which one the talk
+is. A worker asks with the harness's question tool where there is one, since the
+session host can mark a session that waits on it: today that is Claude Code's
+tool and booster. Elsewhere the question is the last text of the turn. An answer
+that comes after hours passes the idle guard, which otherwise stops the first
+request of a large session past the prompt cache: in every session that waits
+for the Operator's words their prompt and their answer pass, and in a request
+session they do not.
 
 The result of work that the main session started reaches it as a prompt of its
 own: a worker's, an orchestrator's, and the end of a request it sent, done or
@@ -123,12 +150,14 @@ are typed again (amended 2026-12-13), a worker's first and the other two a few
 hours later, since the reason is the same for all three. Now they come only into
 a free session, and the turn is kept short: the session tells the Operator in a
 few lines and starts the next step only where they approved it already;
-otherwise it asks. Before that it checks the proof of a closed Task with
-read-only commands. A done request was checked by the asking side already, and a
-dropped one gives its reason. The price is a turn that starts without the
-Operator. A message they send during it waits until it ends, and a main session
-past the prompt cache reads its whole context again for it. A session that ends
-the work itself gets no prompt for it, since it knows the result.
+otherwise it asks. Before that it reads the record of a closed Task and checks
+its proof once at most: that a change is merged, or that research or a design
+answers the question, with no repeat of the work. A done request was checked by
+the asking side already, and a dropped one gives its reason. The price is a turn
+that starts without the Operator. A message they send during it waits until it
+ends, and a main session past the prompt cache reads its whole context again for
+it. A session that ends the work itself gets no prompt for it, since it knows
+the result.
 
 Each result is a file of its own in the machine's cache, named by the Agent and
 by the session host's id of the session that started the work (built
@@ -237,29 +266,38 @@ The state lives in the request threads and Task Records, so a session resets at
 logical points like any session in Auto mode and loses nothing; a request
 session's start names the threads it is on.
 
-**A worker session does one Task.** It works in its own worktree next to the
-repository, on its Task's branch, so it never changes a checkout that the
-Operator or another session works in. For a request thread its Task Record names
-the thread, and its close notes the result there for the thread's own session to
-check before it answers (added 2026-12-11; the main session until the amendment
-of the same day). `kalfa worker` (added 2026-12-12) gives the Operator's own work
-to a worker with no thread: until then a worker started only for a thread, so the
-main session did the Operator's larger work itself, or the Operator opened a
-session in the right repository by hand, which is the question of where to prompt
-that the main session was meant to end. Neither command takes a repository, since
-it is always the one of the session's Agent. The Task Record names the session
-that started the worker, and the close reports the result to it. A thread from an
-Agent to itself was rejected for this, since a thread carries a request across
-owners and has a take, hops and a request session that this work does not need. A
-worker whose Done when holds closes its own session once its turn has ended, for
-a thread as well: the result is in the Task Record, and the live sessions of
-finished workers would fill the Operator's view of the Agent. With the session
-its row went too, so the Operator did not see that a worker had finished. Since
-2026-12-14 the close names the Task and gives its proof in one line (`booster
-close -idle -finished`), and booster keeps the row, with a check, until the
-Operator has seen the result; an orchestrator's close does the same, a request
-session's does not. A worker whose Done when does not hold, or whose result could
-not be reported, stays open. A worker starts no workers.
+**A worker session does one Task.** Where the result is a file of the
+repository, it works in its own worktree next to the repository, on its Task's
+branch, so it never changes a checkout that the Operator or another session
+works in. Work with no such file (research, a diagnosis, a measurement, a live
+step) gives its worker a name instead (`--name`, added 2026-12-14): no branch,
+no worktree and no build. That worker runs in the main checkout, where it
+changes no file, and its result is the answer in its Task Record. A branch for
+each worker would have kept one form, but it was rejected: nothing would be
+committed there, and each one would leave a branch and a worktree to clean up
+that look like work to merge. That the worker changes nothing in the checkout is
+text and no guard, as for an orchestrator. For a request thread its Task Record
+names the thread, and its close notes the result there for the thread's own
+session to check before it answers (added 2026-12-11; the main session until the
+amendment of the same day). `kalfa worker` (added 2026-12-12) gives the
+Operator's own work to a worker with no thread: until then a worker started only
+for a thread, so the main session did the Operator's larger work itself, or the
+Operator opened a session in the right repository by hand, which is the question
+of where to prompt that the main session was meant to end. Neither command takes
+a repository, since it is always the one of the session's Agent. The Task Record
+names the session that started the worker, and the close reports the result to
+it. A thread from an Agent to itself was rejected for this, since a thread
+carries a request across owners and has a take, hops and a request session that
+this work does not need. A worker whose Done when holds closes its own session
+once its turn has ended, for a thread as well: the result is in the Task Record,
+and the live sessions of finished workers would fill the Operator's view of the
+Agent. With the session its row went too, so the Operator did not see that a
+worker had finished. Since 2026-12-14 the close names the Task and gives its
+proof in one line (`booster close -idle -finished`), and booster keeps the row,
+with a check, until the Operator has seen the result; an orchestrator's close
+does the same, a request session's does not. A worker whose Done when does not
+hold, or whose result could not be reported, stays open. A worker starts no
+workers.
 
 The worktree is built before the session starts (added 2026-12-13;
 `src/cli/task-worktree.ts`, also for `kalfa space open --task`), since the
@@ -321,12 +359,12 @@ A Task is otherwise found by the checked-out branch, and an orchestrator runs in
 the main checkout, where the branch is not its own and another orchestrator may
 run beside it. So its Task has a name and no branch, and the session finds it by
 its line of work, which kalfa keeps by the session host's id of the session and
-which outlives a `/clear` (built 2026-12-13). The line stays on that Task also
-when the orchestrator writes to the Task of one of its workers. The Task Record
+which outlives a `/clear` (built 2026-12-13; for a worker with a name too since
+2026-12-14). The line stays on that Task also when the session writes to another
+one, as an orchestrator does to the Task of one of its workers. The Task Record
 names that session as well, also after the close, so booster, which looks for a
-Task by its branch, can show this one at its session. A worktree and a
-branch for each orchestrator would have kept the one rule, but it was rejected:
-nothing would ever be committed there, and it would look like work to merge.
+Task by its branch, can show this one at its session. A worktree and a branch for
+each orchestrator were rejected as for a worker with no file as its result.
 
 An orchestrator is a role of its own (`orchestrator`), with its own text at the
 session start and the close rule of a worker, and only for work the Operator

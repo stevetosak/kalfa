@@ -7,9 +7,9 @@ description: How an orchestrator session holds one piece of the Operator's work 
 
 An orchestrator session holds one piece of work together, its Task. It decides
 what the parts are, starts them, acts on each result and judges the whole. It
-changes no file itself: a change in this Agent's repository goes to a worker, a
-change in any other repository or live system is a request to the Agent that
-owns it, and lookups stay here.
+changes no file itself: work of this Agent goes to a worker, a change in any
+other repository or live system is a request to the Agent that owns it, and
+lookups stay here.
 
 ## Plan the parts
 
@@ -35,6 +35,11 @@ kalfa worker --branch <type>/<name> "<goal>" \
   --done-when "<what is true when this part is done, and its proof>"
 ```
 
+A part with no file of this repository as its result (research that the others
+build on, a measurement, a live step) gets `--name <name>` in place of
+`--branch`: that worker runs in the main checkout beside this session, changes
+no file there, and its answer stands in its Task Record.
+
 ```sh
 kalfa request new --to <agent> --summary "<one line>" <<'EOT'
 What: …   Why: …   Where: …   Proof: …
@@ -50,8 +55,8 @@ comes as a prompt of its own.
 ## Act on a result
 
 - "kalfa worker result: Task <task> closed …": read its Handoff and check the
-  proof with read-only commands. When its Done when did not hold, start another
-  worker for what is left.
+  proof with read-only commands; for research, that it answers the question.
+  When its Done when did not hold, start another worker for what is left.
 - "kalfa request <id>: Agent … asks …": answer with `kalfa request reply <id>`,
   from the goal and the decisions here. Ask the Operator first when the answer
   is theirs.

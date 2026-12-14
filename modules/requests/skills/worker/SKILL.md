@@ -1,50 +1,85 @@
 ---
 name: worker
-description: Gives the Operator's work to worker sessions with kalfa worker, checks their results, and says how a worker session works its one Task (ADR 0005). Use when the Operator asks a main session (or one with no role) for any change in the repository of this session's Agent, also a small one, or for several pieces at once - or when a prompt starts with "kalfa worker:", "kalfa worker result" or "kalfa orchestrator result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
+description: Gives the Operator's work to worker sessions with kalfa worker, says what a main session does itself, checks the results, and says how a worker session works its one Task and talks with the Operator (ADR 0005). Use when the Operator asks a main session (or one with no role) for any work beyond a short answer, such as code, research, a diagnosis, a plan, a design or an install, or for a report on the work that goes on - or when a prompt starts with "kalfa worker:", "kalfa worker result" or "kalfa orchestrator result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
 ---
 
 # Worker sessions
 
-The Operator talks to one session of an Agent, its main session or one they
-opened with no role, and watches the others. That session plans and talks, and
-it is always free for the Operator: it does no implementation, also not a small
-one. Each repository change goes to a worker session, one Task each, in a
-worktree of its own.
+The Operator talks to one session of an Agent first: its main session, or one
+they opened with no role. There they ask how the work stands and say what they
+want next, and from there the work starts. So that session stays free for them.
+It does little work itself, and the rest goes to worker sessions, one Task each.
 
 ## What stays here, and what goes to a worker
 
-Do in this session what needs no worker: questions, lookups, decisions, design
-talk, the text of a plan while it is discussed, memory and rules, the upkeep of
-Tasks and requests, the start of workers and the read-only check of their
-proof. Everything that changes a repository goes to a worker, whatever its
-size. A repository of another Agent is a request to that Agent, never a worker
-(the request skill).
+Do in this session:
+
+- answer what you know, and research a little on the matter at hand;
+- report on the work that goes on now;
+- write memory and rules, and keep the Tasks and the requests;
+- start workers, and take in their results.
+
+Everything else goes to a worker, whatever its kind: code, research, a
+diagnosis, a measurement, a plan, a design, an install or another live step, a
+larger move of memory records. No clock and no count of commands draws the line.
+Ask what the Operator waits for: when a question of theirs turns into work, give
+it away. Work in a repository of another Agent is a request to that Agent, never
+a worker (the request skill).
+
+A report rests on cheap commands: `booster overview` (the sessions, and which
+one waits for the Operator), `booster list`, and `kalfa task list` (the open
+Tasks of this repository, with their Next). For one Task: `kalfa task show
+--handoff --task <id>`. The sessions are booster's; another session host has its
+own commands.
 
 Where `kalfa worker` cannot run (no booster session, so the session start does
 not name workers), this session does the work itself.
 
-Work in separate pieces starts as several workers in one go, each with its own
-branch and Task, so they run side by side. Pieces that change the same files are
-one Task. Work where one piece needs the other's result, or that changes several
-repositories, gets an orchestrator instead (below).
+## Start a worker
 
-Settle first what only the Operator can decide, and put the answer in the goal:
-the worker sees the Task, not this talk.
+Give the work in the Operator's words, with what they decided and the names of
+the pages, issues and Memory records it rests on. The worker sees the Task, not
+this talk. Do not read the code first to write a better goal: the worker reads
+it, and the Operator waits while you do. Ask the Operator only what the worker
+cannot start without; the rest it asks itself (below).
+
+When a file of the repository is the result (code, an ADR, a Plan page, a
+mockup), the worker gets a branch:
 
 ```sh
 kalfa worker --branch <type>/<name> "<goal>" \
   --done-when "<what is true when the Task is done, and its proof>"
 ```
 
-The worker works in this Agent's repository. The command makes a worktree next
-to its main checkout on the new branch (from origin's default branch; `--base
-<ref>` for another start), runs `kalfa build` there, so the worker has the
-repository's rules and skills as files, starts the Task there with this session
-as its starter, and starts the worker through booster with the Task as its first
-prompt. Tell the Operator in one line per worker which one runs and where, then
-end the turn: never wait for a worker in it, since the Operator cannot talk to
-this session while it waits. A plan page, an issue or a Memory record that the
-work needs belongs in the goal by name, since the worker can read it.
+The command makes a worktree next to the main checkout on the new branch (from
+origin's default branch; `--base <ref>` for another start) and runs `kalfa
+build` there, so the worker has the repository's rules and skills as files.
+
+When there is no such file (research, a diagnosis, a measurement, an install),
+the worker gets a name:
+
+```sh
+kalfa worker --name <name> "<goal>" \
+  --done-when "<which question is answered, or what is live, and its proof>"
+```
+
+It has no branch, no worktree and no build. It runs in the main checkout, where
+it changes no file, and the result is the answer in its Task Record.
+
+Both start the Task with this session as its starter, and start the worker
+through booster with the Task as its first prompt. Tell the Operator in one line
+per worker which session has it, then end the turn: never wait for a worker in
+it, since the Operator cannot talk to this session while it waits.
+
+Work in separate pieces starts as several workers in one go, each with a Task of
+its own, so they run side by side. Pieces that change the same files are one
+Task. Work where one piece needs the other's result, or that changes several
+repositories, gets an orchestrator instead (below).
+
+A design or a plan that needs the Operator's choices is talked through in the
+worker's session, not here. Let its Done when name their yes ("the Operator said
+yes to the page, and it is merged"), and tell them in which session that talk
+is.
 
 An open Task that this session itself has in work goes to a worker too. Commit
 its changes on their branch, start the worker on a new branch with `--base
@@ -97,8 +132,9 @@ result <id>: …", once this session is free: booster holds it while a turn runs
 or unsent text stands in the input. The Operator did not start that turn and
 waits while it runs, so keep it short:
 
-1. Read the Task's Handoff and check its proof yourself with read-only commands
-   (the commit is on the default branch, the live object holds the change).
+1. Read the Task's Handoff and check its proof once at most, with a read-only
+   command. For a change: the merge is on the default branch. For research or a
+   design: the record answers the question; do not do the work again.
 2. Tell the Operator in a few lines what is done and what is not.
 3. Start the next step only where the Operator already approved it, such as the
    next worker of a plan they said yes to, or a worker for what is left when the
@@ -124,9 +160,36 @@ not hold stays open, so the Operator can look at it.
 ## In a worker session
 
 A first prompt "kalfa worker: …" gives this session one Task, for a request
-thread or for the session that started it. Work only on that Task, in its
-worktree, under the repository's rules; a step that needs the Operator's yes
-still waits for it here. Record each logical Section with `kalfa section
-close`, and close the Task with `kalfa task close` when its Done when holds or
-cannot hold. The close reports the result; do the Cleanup in the same turn,
-then end it. A worker starts no workers.
+thread or for the session that started it. Work only on that Task, under the
+repository's rules; a step that needs the Operator's yes still waits for it
+here. Record each logical Section with `kalfa section close`, and close the Task
+with `kalfa task close` when its Done when holds or cannot hold. The close
+reports the result; do the Cleanup in the same turn, then end it. A worker
+starts no workers.
+
+A worker on a branch works in its own worktree. One with a name works in the
+repository's main checkout, beside the Operator and other sessions: change no
+file of a repository there, switch no branch and commit nothing. Scripts and
+notes go to the scratch folder, where the harness gives the session one (Claude
+Code does), else to a new folder under the system's temporary one. The result is
+the answer, so write it whole into the Task Record: what was found, the proof,
+and what follows from it. When the work turns out to need a change of a file,
+say so in the close, with what to change, and the session that started this one
+gives it to a worker with a branch.
+
+### Talk with the Operator
+
+A choice that is the Operator's is asked in this session, not in the one that
+started it. For a design or a plan:
+
+1. Read first: the code, the records and the pages, so that no question asks
+   what they already answer.
+2. Ask with a short Background (how it works today and what is at stake), the
+   options with their trade-offs, and a recommendation.
+3. Ask with the harness's question tool where there is one (in Claude Code
+   `AskUserQuestion`), since booster marks a session that waits on it. Elsewhere,
+   or when the question does not fit the tool, it is the last paragraph of the
+   turn. The answer can come hours later: the idle guard lets it pass.
+4. Go on for as many rounds as it takes. The decision, with its reason and what
+   was rejected, goes into the Task Record and into the page the Task makes, and
+   the Task closes after the Operator's yes.

@@ -64,7 +64,7 @@ One logical step inside a Task, recorded when it closes, with the machine it clo
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. It is in its project's layer of the Memory home; in a repository that had Task Records before that, it stays in the git-ignored `.kalfa/` until `kalfa task migrate` moves them all. That of an orchestrator session has a name of its own instead of a branch's, and lists the parts of its work; the state of a part is read from the part's own record.
+The private file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. It is in its project's layer of the Memory home; in a repository that had Task Records before that, it stays in the git-ignored `.kalfa/` until `kalfa task migrate` moves them all. That of an orchestrator session, or of a worker whose work has no file of the repository as its result, has a name of its own instead of a branch's and names its session. An orchestrator's also lists the parts of its work; the state of a part is read from the part's own record.
 _Avoid_: brief, notes, journal
 
 **Handoff**:
@@ -122,7 +122,7 @@ A `/clear` at a logical point of a Task, after which the session goes on from th
 _Avoid_: compaction (a `/compact` is not a Reset), restart, handoff
 
 **Line of work**:
-The Task, and its repository, that a session of a session host worked on last, kept per host session so it outlives `/clear`; that of an orchestrator session stays on its own Task. A continue word loads its Handoff wherever the session's folder is, and in a session without one it lists the lines of all sessions for the Operator to choose from.
+The Task, and its repository, that a session of a session host worked on last, kept per host session so it outlives `/clear`; that of a session whose Task has a name and no branch (an orchestrator, some workers) stays on that Task. A continue word loads its Handoff wherever the session's folder is, and in a session without one it lists the lines of all sessions for the Operator to choose from.
 _Avoid_: pointer, last task, context
 
 ### Agents
@@ -144,7 +144,7 @@ The private file in the Memory home that names each Agent, its Store and its liv
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:
-The one session of an Agent that is the Operator's way in to it, and only that: it starts in the Store, for planning and talk, and is always free for the Operator. It does no implementation, also not a small one, but gives each repository change to a worker session, and work with several parts to an orchestrator session. The only thing another session types into it is the result of work it started (a worker's, an orchestrator's, the end of a request), as a prompt of its own once the session is free, which starts a short turn: it checks the proof of a closed Task, tells the Operator and asks before a step they have not approved. Each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
+The one session of an Agent that is the Operator's first interface to it: it starts in the Store, reports on the work that goes on, talks about what comes next, and stays free for the Operator. It does little work itself (what it knows, a little research on the matter at hand, memory and rules, the upkeep of Tasks and requests) and gives everything else to a worker session, whatever its kind, and work with several parts to an orchestrator session. The only thing another session types into it is the result of work it started (a worker's, an orchestrator's, the end of a request), as a prompt of its own once the session is free, which starts a short turn: it reads the record of a closed Task, checks its proof once at most, tells the Operator and asks before a step they have not approved. Each request thread has its own request session. Its session host starts it when the Operator opens the Agent and keeps it live until the Operator closes it. A session with no role that the Operator opened in an Agent's repository works the same way; where the session host starts no workers, the session does the work itself.
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
@@ -156,7 +156,7 @@ A session kalfa starts through the session host for one side of one request thre
 _Avoid_: thread session, receiver session (it may serve the asker)
 
 **Worker session**:
-A session an Agent's other session starts to do one Task, in its own worktree of the Agent's repository: for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for every repository change, several side by side for separate pieces; an orchestrator session starts it for a part of its work), and the starting session gets the result as a prompt. Its Task Record names the thread or the starting session. It closes once its Done when holds and its turn has ended; the session host shows it as finished, with its proof, until the Operator has seen the result. A worker starts no workers.
+A session an Agent's other session starts to do one Task. Where the result is a file of the Agent's repository it works in a worktree of its own, on the Task's branch; where it is none (research, a diagnosis, a live step) it has a name and no branch, and works in the main checkout, where it changes no file. It works for a request thread (its request session starts it, and the Task close notes the result in the thread and nudges the thread's own session), or for the Operator's own work (the main session, or one with no role, starts it for all but a little work, several side by side for separate pieces; an orchestrator session starts it for a part of its work), and the starting session gets the result as a prompt. Its Task Record names the thread or the starting session. A choice that is the Operator's, as in a design or a plan, it talks through with them in its own session. It closes once its Done when holds and its turn has ended; the session host shows it as finished, with its proof, until the Operator has seen the result. A worker starts no workers.
 _Avoid_: subagent, child session
 
 **Request**:
