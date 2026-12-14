@@ -78,8 +78,9 @@ what comes next, stands only in the Sections.
    of each part under **Done when**. The result goes as a prompt to the session
    that started this one, which checks that proof and tells the Operator, so
    name there what it can check with read-only commands. Do the Cleanup in the
-   same turn, then end it: the session closes by itself. When the Done when line
-   cannot hold, close with "not met", the reason and what is left; the session
-   then stays open for the Operator.
+   same turn, then end it: the session closes by itself, and its row in booster
+   stays, with the proof, until the Operator has seen the result. When the Done
+   when line cannot hold, close with "not met", the reason and what is left; the
+   session then stays open for the Operator.
 
 An orchestrator starts no other orchestrator, and takes no work beside its Task.

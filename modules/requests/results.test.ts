@@ -93,10 +93,10 @@ test('a session in a turn, and one with unsent text, get the plain prompt that b
 		Object.assign(setup.host, { ...real, folderOf: setup.host.folderOf });
 		assert.match((await closeIn(own))?.context ?? '', /^the result of Task feat-own waits for session i1: booster types it there/m);
 		const acts = runs.filter(([command]) => command !== 'list');
-		assert.deepEqual(acts.map((args) => args.slice(0, 2)), [['prompt', 'i1'], ['close', '-idle']]);
+		assert.deepEqual(acts.map((args) => args.slice(0, 2)), [['prompt', 'i1'], ['close', '-idle']], 'the result goes out before the close');
 		assert.equal(acts[0]!.length, 3, 'no flag: -now would type into the turn or beside the text');
 		assert.match(acts[0]![2]!, /^kalfa worker result [0-9a-f]{8}: Task feat-own closed, /);
-		assert.equal(acts[1]![2], id);
+		assert.deepEqual(acts[1], ['close', '-idle', '-finished', 'feat-own', id, 'merged']);
 	}
 });
 
@@ -177,7 +177,7 @@ test('a host that takes neither the prompt nor the notice fails no close and los
 			(await closeIn(own))?.context,
 			`the result of Task feat-own waits for session i1: its next prompt brings it (${why('prompt')}); the Operator gets no notice of it (${why('result')})\nThis worker session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work.`,
 		);
-		assert.deepEqual(setup.calls, [['close', id]], 'the worker is done all the same');
+		assert.deepEqual(setup.calls, [['finish', id, 'feat-own', 'merged']], 'the worker is done all the same');
 		assert.match((await promptIn(setup.infra, setup.main, setup.host)).context, /^- Task feat-own closed/m);
 	}
 });
@@ -188,6 +188,59 @@ test('booster is told with its command result, the session only when there is on
 	host.resultWaits('infra', 'i1', 'Task x closed');
 	host.resultWaits('infra', undefined, 'Task y closed');
 	assert.deepEqual(runs, [['result', '-agent', 'infra', '-session', 'i1', 'Task x closed'], ['result', '-agent', 'infra', 'Task y closed']]);
+});
+
+test('a request session is closed with no word of a finished Task, so it keeps no row', () => {
+	const { host, runs } = refusesFinished(1, 'no request session has one');
+	host.closeWhenIdle('r1');
+	assert.deepEqual(runs, [['close', '-idle', 'r1']]);
+});
+
+/** booster as a command line that fails each close with `-finished`; `runs` has every command it got. */
+function refusesFinished(status: number, stderr: string) {
+	const runs: string[][] = [];
+	const host = boosterAgentHost((args) => {
+		runs.push(args);
+		if (args.includes('-finished')) throw Object.assign(new Error(`Command failed: booster …\n${stderr}`), { status, stderr });
+		return '';
+	});
+	return { host, runs };
+}
+
+test('a booster older than -finished ends the session with the close it knows', async () => {
+	const setup = ownMachine();
+	const { closeIn, worker: own, id } = await ownClose(setup, setup.main, 'holds — merged');
+	const { host, runs } = refusesFinished(2, 'flag provided but not defined: -finished\nUsage of close:\n  -idle\n');
+	setup.host.closeFinished = host.closeFinished;
+	assert.match((await closeIn(own))?.context ?? '', /^This worker session closes once your turn has ended/m);
+	assert.deepEqual(runs, [['close', '-idle', '-finished', 'feat-own', id, 'merged'], ['close', '-idle', id]]);
+});
+
+test('a close that booster refuses leaves the session open, and the line says why', async () => {
+	const setup = ownMachine();
+	const { closeIn, worker: own } = await ownClose(setup, setup.main, 'holds — merged');
+	const { host, runs } = refusesFinished(1, '2026/12/14 11:49:39 no booster core is running\n');
+	setup.host.closeFinished = host.closeFinished;
+	assert.match((await closeIn(own))?.context ?? '', /^this worker session stays open: booster close: no booster core is running$/m);
+	assert.equal(runs.length, 1, 'the old close is only for a booster that does not know the new one');
+});
+
+test("a finished session's line is the proof on one line, or the Task's goal where the close gave none", async () => {
+	const cases: [string, string][] = [
+		['holds — PR #12 merged as abc123,\n  seen in the\tinstalled build', 'PR #12 merged as abc123, seen in the installed build'],
+		['Holds: --finished is sent', '--finished is sent'],
+		['holds - доказ', 'доказ'],
+		['holds', 'Make my change'],
+		['holds — ', 'Make my change'],
+		['holds — -', 'Make my change'],
+		[`holds — ${'a'.repeat(400)}`, `${'a'.repeat(299)}…`],
+	];
+	for (const [doneWhen, line] of cases) {
+		const setup = ownMachine();
+		const { closeIn, worker: own, id } = await ownClose(setup, setup.main, doneWhen);
+		await closeIn(own);
+		assert.deepEqual(setup.calls.at(-1), ['finish', id, 'feat-own', line], doneWhen);
+	}
 });
 
 test('two workers that close at the same moment leave two results, and the first prompt brings both', async () => {

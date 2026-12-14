@@ -114,8 +114,10 @@ An orchestrator session gets a worker's result as the prompt "kalfa worker
 result: Task <task> closed (Done when …)"; the orchestrator skill says how it
 goes on.
 
-A worker whose Done when holds closes its session once its turn has ended. One
-whose Done when does not hold stays open, so the Operator can look at it.
+A worker whose Done when holds closes its session once its turn has ended, and
+its row in booster's Agents tree stays, with a check and the first 300 characters
+of its proof, until the Operator has seen the result. One whose Done when does
+not hold stays open, so the Operator can look at it.
 
 ## In a worker session
 

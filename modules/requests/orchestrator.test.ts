@@ -259,7 +259,7 @@ test("a worker's result and a request's question and answer reach it as prompts 
 	const closed = await cli(host, tree, agentEnv(base, workerId, 'worker'), ['task', 'close'], '**Done when:** holds — merged as abc123\n');
 	assert.equal(closed.error, undefined);
 	assert.match(closed.out, new RegExp(`^told session ${own.id}, which started this work, of the result\nThis worker session closes once your turn has ended`, 'm'));
-	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', own.id], ['close', workerId]]);
+	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', own.id], ['finish', workerId]]);
 	assert.match(calls[0]![2]!, /^kalfa worker result: Task feat-own closed \(Done when holds\): Make my change\. .*check its proof, then go on with the parts that waited for it, or give what is left to another worker\.$/);
 
 	const receiver = agentEnv(base, 't1', 'request', 'tools');
@@ -369,7 +369,8 @@ test('its close brings the result to the session that started it and ends its se
 	const closed = await cli(host, root, own.env, ['task', 'close'], '**Done when:** holds — both merged, tested together\n');
 	assert.equal(closed.error, undefined);
 	assert.match(closed.out, /^the result of Task both-tools waits for session i1: booster types it there as a prompt of its own once that session is free\nThis orchestrator session closes once your turn has ended: do the Cleanup of the Task in this turn, and start no new work\.$/m);
-	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', 'i1'], ['close', own.id]]);
+	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', 'i1'], ['finish', own.id]]);
+	assert.deepEqual(calls[1]!.slice(2), [own.task, 'both merged, tested together']);
 	const [result] = waitingResults(base);
 	assert.equal(result?.session?.id, 'i1');
 	assert.match(result!.text, /^Task both-tools closed by its orchestrator: Change both tools\n {2}Done when: holds — both merged, tested together\n/);
