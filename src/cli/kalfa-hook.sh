@@ -21,6 +21,10 @@
 # there: without the hook's input and output, and in a process group of its own,
 # which goes on when the harness or its terminal ends. `set -m` gives it that
 # group, since macOS has no setsid.
+# On a machine that syncs, a prompt that the Operator typed makes this the
+# machine in use (ADR 0004; modules/sync/machines.ts): its time is the time of one small file,
+# which is written here, without Node and without a process. kalfa makes the
+# file where it syncs, so elsewhere a prompt costs one look for it.
 set -u
 harness=${1:-}
 event=${2:-}
@@ -63,6 +67,11 @@ result_waits() {
 	for file in "$results/$KALFA_AGENT".*; do [[ -e $file ]] && return; done
 	return 1
 }
+
+typed=${XDG_DATA_HOME:-$HOME/.local/share}/kalfa/memory-shared.sync/typed
+# Which prompts nobody typed: core/typed-prompt.ts. Its text in quotes would be no pattern.
+untyped='@UNTYPED_PROMPT@'
+[[ $event == prompt.submit && -e $typed && ! $input =~ $untyped ]] && echo 2> /dev/null > "$typed"
 
 case " @CORE_EVENTS@ " in *" $event "*) run "$@" ;; esac
 config=${XDG_CONFIG_HOME:-$HOME/.config}/kalfa/config.yaml

@@ -7,9 +7,8 @@ import { join, relative } from 'node:path';
 import { adapters } from '../src/adapters/index.ts';
 import { build } from 'esbuild';
 import { type BuiltFile, CHUNKS, ENTRY, putBuild } from '../src/core/built-files.ts';
-import { handledEvents } from '../src/core/fast-path.ts';
+import { shimText } from '../src/cli/shim-text.ts';
 import { guardBuild } from '../src/core/live-build.ts';
-import { coreModule } from '../src/modules/core.ts';
 
 // dist/ of the folder the machine runs kalfa from is live: only the default branch builds there.
 const verdict = guardBuild(process.cwd(), process.env, adapters.values());
@@ -45,8 +44,7 @@ const bundle = outputFiles.map(({ path, contents }): BuiltFile => {
 
 const program = (path: string, content: string): BuiltFile => ({ path, content, program: true });
 
-// The shim knows the Core's events without starting Node.
-const shim = program('kalfa-hook', readFileSync('src/cli/kalfa-hook.sh', 'utf8').replace('@CORE_EVENTS@', handledEvents([coreModule]).join(' ')));
+const shim = program('kalfa-hook', shimText(readFileSync('src/cli/kalfa-hook.sh', 'utf8')));
 const nodeStarter = program('kalfa-node', readFileSync('src/cli/kalfa-node.sh', 'utf8'));
 
 // Each Adapter's shell scripts, as dist/adapters/<harness>/<name>: the shim

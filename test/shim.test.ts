@@ -2,19 +2,20 @@
 // records the call, so the test sees whether Node would have started.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { requestsModule } from '../modules/requests/handlers.ts';
+import { isAgentPrompt } from '../src/core/agent-host.ts';
+import { continuePrompt } from '../src/core/continue-word.ts';
 import { writeMachineEventTable } from '../src/core/fast-path.ts';
+import { UNTYPED_PROMPT } from '../src/core/typed-prompt.ts';
 import { leaveResult, promptOfResult } from '../src/core/waiting-results.ts';
 import { pathOf, tempDir, tempRepo } from './helpers.ts';
+import { shimIn } from './shim-fixtures.ts';
 
 const bin = tempDir();
-const shim = join(bin, 'kalfa-hook');
-writeFileSync(shim, readFileSync('src/cli/kalfa-hook.sh', 'utf8').replace('@CORE_EVENTS@', 'session.start'));
-copyFileSync('src/cli/kalfa-node.sh', join(bin, 'kalfa-node'));
-chmodSync(join(bin, 'kalfa-node'), 0o755);
+const shim = shimIn(bin, ['session.start']);
 const stub = join(bin, 'node-stub');
 writeFileSync(stub, '#!/usr/bin/env bash\necho "ran $*"; cat\n');
 chmodSync(stub, 0o755);
@@ -27,7 +28,7 @@ writeFileSync(
 chmodSync(join(bin, 'adapters', 'fake', 'context-probe'), 0o755);
 
 // No machine settings unless a test makes them: the Operator's own must not leak in, nor the session the tests run in.
-const machine = { XDG_CONFIG_HOME: join(tempDir(), 'config'), XDG_CACHE_HOME: join(tempDir(), 'cache') };
+const machine = { XDG_CONFIG_HOME: join(tempDir(), 'config'), XDG_CACHE_HOME: join(tempDir(), 'cache'), XDG_DATA_HOME: join(tempDir(), 'data') };
 const noSession = { BOOSTER_SESSION_ID: undefined, KALFA_AGENT: undefined, KALFA_AGENT_ROLE: undefined };
 const env = { ...process.env, ...noSession, ...machine, KALFA_NODE: stub };
 
@@ -227,4 +228,49 @@ test("a turn's end starts no Node where no Module waits for it; where one does, 
 	assert.equal(args, `${join(bin, 'kalfa.mjs')} hook fake turn.end`);
 	assert.equal(input!.length, 200_000 + '{"text":""}'.length);
 	assert.equal(leads, '1');
+});
+
+/** What a session host types for kalfa, and what the harness gives a session as a prompt. */
+const UNTYPED = [
+	'kalfa request one-request: Agent app asks this Agent for work',
+	'kalfa worker: Agent app gives this session work',
+	'kalfa worker result: Task feat-x closed',
+	'kalfa orchestrator: Agent app gives this session work',
+	'kalfa worker result 0a1b2c3d: Task feat-x closed',
+	'kalfa request result 0a1b2c3d: the request ended',
+	continuePrompt('feat-x', '/repo/app'),
+	'<task-notification>\n<task-id>a1</task-id>',
+	'\n  <cross-session-message from="uds:/run/x.sock">hello</cross-session-message>',
+	'<agent-message from="a1">done</agent-message>',
+];
+const TYPED = ['continue', 'c', '/where-was-i', 'say "kalfa worker: x" to it', '"prompt":"kalfa worker: x"', 'kalfa worker feat-x is done?', 'kalfa request list', '<div> is too wide', 'continue: the other one', 'a\nkalfa worker: b', ''];
+
+test('the prompts that nobody typed are the ones that kalfa or the harness makes', () => {
+	const isUntyped = (prompt: string) => new RegExp(UNTYPED_PROMPT.replace('[[:space:]]', '\\s')).test(JSON.stringify({ session_id: 's', cwd: '/repo', prompt }));
+	assert.deepEqual(UNTYPED.filter((prompt) => !isUntyped(prompt)), []);
+	assert.deepEqual(TYPED.filter(isUntyped), []);
+	assert.deepEqual(UNTYPED.slice(0, 6).filter((prompt) => !isAgentPrompt(prompt)), [], 'and each that the host types is one of these');
+});
+
+test('where a machine syncs, a prompt that the Operator typed leaves its time in one file, without Node; no other one does, and no file is made elsewhere', () => {
+	const note = join(tempDir(), 'kalfa', 'memory-shared.sync', 'typed');
+	const dirs = { XDG_DATA_HOME: join(note, '..', '..', '..') };
+	const submit = (prompt: string, event = 'prompt.submit') => execFileSync('bash', [shim, 'fake', event], { cwd: tempDir(), input: JSON.stringify({ session_id: 's', prompt }), env: { ...env, ...dirs } }).toString();
+	assert.equal(submit('hello'), '');
+	assert.ok(!existsSync(note) && !existsSync(join(note, '..')), 'a machine that does not sync gets no file');
+
+	mkdirSync(join(note, '..'), { recursive: true });
+	writeFileSync(note, '');
+	const isNoted = (prompt: string, event?: string) => {
+		utimesSync(note, 0, 0);
+		assert.equal(submit(prompt, event), '');
+		return Date.now() - statSync(note).mtimeMs < 60_000;
+	};
+	assert.deepEqual(TYPED.filter((prompt) => !isNoted(prompt)), []);
+	assert.deepEqual(UNTYPED.filter((prompt) => isNoted(prompt)), []);
+	assert.ok(!isNoted('hello', 'tool.after'), 'nor does another event');
+
+	chmodSync(note, 0o444);
+	const run = spawnSync('bash', [shim, 'fake', 'prompt.submit'], { cwd: tempDir(), input: '{"prompt":"hello"}', env: { ...env, ...dirs }, encoding: 'utf8' });
+	assert.deepEqual([run.stdout, run.stderr, run.status], ['', '', 0], 'a note that cannot be written is no fault of the prompt');
 });

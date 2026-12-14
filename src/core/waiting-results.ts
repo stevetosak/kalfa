@@ -97,7 +97,7 @@ export function removeResults(results: readonly WaitingResult[]): void {
 }
 
 /** The start of a prompt that brings a result, after `kalfa `; a POSIX extended regex too, since the shim matches it. */
-const NAMES_RESULT = '[a-z]+ result ([0-9a-f]{8}): ';
+export const NAMES_RESULT = '[a-z]+ result ([0-9a-f]{8}): ';
 
 /** What the raw hook payload of such a prompt holds (`ModuleDefinition.filters`): a JSON text that starts with it. */
 export const RESULT_PROMPT_FILTER = `"kalfa ${NAMES_RESULT}`;
