@@ -91,14 +91,14 @@ test("nothing starts here for the Task or the thread that another machine's sess
 	setup.sessions.splice(3);
 	const two = fromTwo(setup.main);
 	const again = await orchestrator(setup.infra, two, ['--name', 'both', 'Both', '--done-when', 'it works'], setup.host);
-	assert.match(again.error ?? '', /^Task 'both' is held by booster session new3 on one, another machine, so nothing starts for it here$/);
-	assert.match((await worker(setup.infra, two, ownArgs(), setup.host)).error ?? '', /^the worker of Task 'feat-own' is held by booster session i1 on one, another machine/);
+	assert.match(again.error ?? '', /^Task 'both' is held by booster session new3 on one, another machine, so nothing starts for it here\.\nNothing is known here of machine one: it has said nothing of itself\.\nTell the Operator\. To go on with it on this machine, after their yes: kalfa orchestrator --name both --here$/);
+	assert.match((await worker(setup.infra, two, ownArgs(), setup.host)).error ?? '', /^Task 'feat-own' is held by booster session i1 on one, another machine[^]*kalfa worker --branch feat\/own --here$/);
 
 	const { base, two: there, infra } = await takenThere();
 	const repo = cloned();
 	const { host, calls } = fakeHost([], { 'github.com/o/infra': repo.main });
 	const refused = await request(infra, inSession(there, 'x'), ['worker', 'a-database', '--branch', 'feat/db', 'Make it', '--done-when', 'it runs'], '', host);
-	assert.match(refused.error ?? '', /^thread 'a-database' is held by booster session new0 on one, another machine/);
+	assert.match(refused.error ?? '', /^Thread 'a-database' is held by booster session new0 on one, another machine[^]*kalfa request worker a-database --branch feat\/db --here/);
 	assert.deepEqual([...setup.calls, ...calls], []);
 	assert.equal((await request(infra, inSession(base, 'new0'), ['worker', 'a-database', '--branch', 'feat/db', 'Make it', '--done-when', 'it runs'], '', host)).error, undefined, 'on its own machine it starts');
 });

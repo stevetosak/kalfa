@@ -221,7 +221,7 @@ function oneMachineLines(env: NodeJS.ProcessEnv, project: Project | undefined): 
 }
 
 /** This machine's name and, with a sync list, the known projects by the home their memory is in. A Shared project's doctor names no Local one. */
-function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined, state: string | undefined): string[] {
+function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined, state: readonly string[]): string[] {
 	const machine = [machineLine(env), ...oneMachineLines(env, project)];
 	const homes = twoHomes(env);
 	if (!homes) return ['', ...machine, 'no sync list, so one Memory home and nothing is shared'];
@@ -235,7 +235,7 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 		'',
 		...machine,
 		line('sync list', homes.list),
-		state ?? 'the sync Module is off or has no settings, so nothing is sent and nothing comes in: kalfa sync init shows how it starts',
+		...(state.length ? state : ['the sync Module is off or has no settings, so nothing is sent and nothing comes in: kalfa sync init shows how it starts']),
 		line('Shared projects', shared),
 		...(place.kind === 'local' ? [line('Local projects', keys.filter((k) => !shared.includes(k)))] : []),
 		...(isPersonalLeftBehind(env) ? [`problem: ${PERSONAL_LEFT_BEHIND}`] : []),
@@ -243,13 +243,14 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 	];
 }
 
-/** How the sync of this machine stands; none on one that does not sync, and with settings that cannot be read, which their own part says. */
-async function syncState(env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<string | undefined> {
+/** How the sync of this machine stands, and what the others last said of themselves; none on one that does not sync, and with settings that cannot be read, which their own part says. */
+async function syncState(env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<string[]> {
 	try {
-		return (await homeSyncOf?.(env, loadSettings(env)))?.view().line;
+		const view = (await homeSyncOf?.(env, loadSettings(env)))?.view();
+		return view ? [view.line, ...(view.machines ?? [])] : [];
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		return undefined;
+		return [];
 	}
 }
 

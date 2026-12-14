@@ -14,7 +14,7 @@ import { startTask } from '../../src/cli/commands/task.ts';
 import { UnknownRole } from '../../src/core/agent-host.ts';
 import type { Agent } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type HostSession, sameSession, sessionHere, sessionWords } from '../../src/core/host-session.ts';
+import { type HostSession, sessionHere } from '../../src/core/host-session.ts';
 import { readLine, writeLine } from '../../src/core/line-of-work.ts';
 import { projectKey } from '../../src/core/memory/home.ts';
 import { isOrchestrator, nameSession, orchestratorTask, type OrchestratorTask } from '../../src/core/own-task.ts';
@@ -24,9 +24,10 @@ import { samePath } from '../../src/core/same-path.ts';
 import { type TaskRecord, taskIdOf, type WorkPart } from '../../src/core/task-record.ts';
 import { changeRecord, readRecord } from '../../src/core/task-store.ts';
 import { gitRun } from '../../src/core/worktree.ts';
-import { refuseElsewhere, reportingCheckout, type StartDeps } from './worker.ts';
+import { goOnHere, heldTask, taskHeldBy } from './elsewhere.ts';
+import { reportingCheckout, setStarter, type StartDeps } from './worker.ts';
 
-/** The work given to an orchestrator. */
+/** The work given to an orchestrator. The goal and the finish line are empty where it goes on with the Task of a session on another machine, which has them. */
 export interface OrchestratorOrder {
 	/** The name of its Task. */
 	name: string;
@@ -61,12 +62,12 @@ const branchOfTask = (main: string, task: string, git = gitRun): string | undefi
 		.split('\n')
 		.find((branch) => branch && taskIdOf(branch) === task);
 
-/** The open Task an earlier start of this orchestrator made, if any; a name that another Task has is refused. */
-function earlierTask(main: string, task: string, { git, env }: StartDeps): TaskRecord | undefined {
+/** The open Task an earlier start of this orchestrator made, if any, with what is known of it when a session on another machine holds it; a name that another Task has is refused. */
+function earlierTask(main: string, task: string, { git, env, here }: StartDeps): { record: TaskRecord; notes: string[] } | undefined {
 	const record = readRecord(main, task, env);
 	if (record?.header.parts && record.header.status === 'open') {
-		refuseElsewhere(record.header.session, `Task '${task}'`, env);
-		return record;
+		const held = taskHeldBy(task, main, record.header.session, env);
+		return { record, notes: held ? goOnHere(heldTask(record, main, held, `kalfa orchestrator --name ${task} --here`, env), here, env) : [] };
 	}
 	if (record) throw new KalfaError(`Task '${task}' exists (${record.header.status}${record.header.parts ? '' : ', and is no orchestrator\'s'}); give another --name`);
 	const branch = branchOfTask(main, task, git);
@@ -81,12 +82,13 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 	const task = taskIdOf(order.name);
 	if (!task) throw new KalfaError(`--name '${order.name}' names no Task: give letters, digits or dashes`);
 	const earlier = earlierTask(main, task, deps);
+	if (!earlier && !(order.goal && order.doneWhen)) throw new KalfaError(`there is no open Task '${task}' of an orchestrator to go on with: give the goal and --done-when "<finish line>" of a new one`);
 	const running = host.sessions().find((s) => {
 		const line = s.role === 'orchestrator' ? readLine(env, sessionHere(host.name, s.id, env)) : undefined;
 		return line?.task === task && samePath(mainCheckout(line.repo), main);
 	});
 	if (running) throw new KalfaError(`orchestrator session ${running.id} already works on Task ${task}; give another --name for other work`);
-	const note = earlier ? reuse(main, earlier, starter, env) : `Task ${task} started: ${startTask(loadProject(main)!, task, { goal: order.goal, doneWhen: order.doneWhen, plan: order.plan, starter, parts: [] }, env)}`;
+	const note = earlier ? [...earlier.notes, reuse(main, earlier.record, starter, env)].join('\n') : `Task ${task} started: ${startTask(loadProject(main)!, task, { goal: order.goal, doneWhen: order.doneWhen, plan: order.plan, starter, parts: [] }, env)}`;
 	let session: string;
 	try {
 		session = host.start(main, agent.name, 'orchestrator', orchestratorPrompt(agent.name, starter, task));
@@ -102,9 +104,9 @@ export function startOrchestrator(starter: HostSession, agent: Agent, order: Orc
 }
 
 /** Uses the Task of an earlier start as it is, but its close reports to the session that starts it now. */
-function reuse(main: string, { id, header }: TaskRecord, starter: HostSession, env: NodeJS.ProcessEnv): string {
-	if (!sameSession(header.starter, starter)) changeRecord(main, id, env, `started by ${sessionWords(starter)}`, (record) => record && { ...record, header: { ...record.header, starter } });
-	return `Task ${id} exists from an earlier start: using it, with the goal and the Done when line it has`;
+function reuse(main: string, record: TaskRecord, starter: HostSession, env: NodeJS.ProcessEnv): string {
+	setStarter(main, record, starter, env);
+	return `Task ${record.id} exists from an earlier start: using it, with the goal and the Done when line it has`;
 }
 
 /** The open Task of the orchestrator session this runs in, to list a new part in; none in any other session. An orchestrator without one starts no part. */

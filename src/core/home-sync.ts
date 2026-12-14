@@ -10,11 +10,23 @@ export interface SyncView {
 	line: string;
 	/** The same in a few words, for the Operator's summary; none while something stands in the way, which the line says. */
 	short?: string;
+	/** What each of the Operator's other machines last said of itself, one line each; none while there is no other. */
+	machines?: string[];
+	/** The Tasks of workers and orchestrators that closed on another machine since the last session here. */
+	closed?: string[];
+}
+
+/** The session that starts. */
+export interface ArrivingSession {
+	/** The project it is in, when that is a Shared one. */
+	project?: string;
+	/** Whether the Operator talks to it, so it hears what closed elsewhere. */
+	withOperator: boolean;
 }
 
 export interface HomeSync {
 	/** Takes in what the other machines sent, in the time that a session start has. It gives a fault as words and never throws one. */
-	arrive(): Promise<SyncView>;
+	arrive(session: ArrivingSession): Promise<SyncView>;
 	/** What is known on this machine, without a sync. */
 	view(): SyncView;
 }

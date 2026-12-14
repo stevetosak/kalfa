@@ -47,6 +47,14 @@ talks to; when no other lives, kalfa starts a request session in the Agent's
 store with the nudge as its first prompt. So a request never lands in a session
 that works on other work.
 
+- On machines that share their memory a new request session starts on the
+  machine in use only, the one where the Operator typed last. `kalfa request new`
+  says so when the thread waits for that; nothing is wrong then.
+- A thread that a session on another machine has ("taken on …" in the list) goes
+  on there. To go on with it here, after the Operator's yes: `kalfa request nudge
+  <id> --here` starts a request session for that side, and `kalfa request worker
+  <id> … --here` a worker on the Task it has. Without `--here` both change
+  nothing and say what is known of the other side.
 - A request session works its side of its one thread and nothing else. When
   the thread is done or dropped, kalfa closes it once its turn has ended.
 - A main session, or a session with no role, takes or works a thread only when

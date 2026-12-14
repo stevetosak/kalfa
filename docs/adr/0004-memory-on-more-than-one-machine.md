@@ -240,7 +240,12 @@ other machine would count as ended, so the name of a session gets its machine.
 What a session on another machine holds, an open Task as much as a taken thread,
 stays with it until the Operator goes on with it here. Then a worker starts on
 the same Task, the command that started an orchestrator starts one again with the
-record it has, and a thread gets a request session here.
+record it has, and a thread gets a request session here. The word for it is
+`--here` on each of these commands. Without it they change nothing and say what is
+known of the other side: when that machine synced last, whether a session there
+was in work on it, and whether its code is here. With it the record or the thread
+names the session here, the session start on the other machine says who has the
+work now, and a session that still writes to it there does not take it back.
 
 An orchestrator's Task needs this most. It has no branch, and its session finds
 it by the line of work, which is kept on the machine. On another machine it is
@@ -250,8 +255,9 @@ travel as well.
 The machine's name is part of these names from 2026-12-13 on, so it has to stay:
 after a change, the sessions and Sections written under the old name count as
 those of another machine, and their threads and Tasks wait for a machine that is
-no longer there until the old name is back. Without a setting the name is the
-hostname's first label, which is why `machine:` in the machine settings exists.
+no longer there until the old name is back or `--here` takes them. Without a
+setting the name is the hostname's first label, which is why `machine:` in the
+machine settings exists.
 
 **The machine in use is a mark, not a lock.** It is the machine where the
 Operator typed last. A prompt that kalfa had the session host type, such as a
@@ -263,7 +269,27 @@ prompt the Operator types on a machine moves it there at once, without the
 remote. The price is that a request sent by work on the machine the Operator left
 waits until the one in use has synced. Two machines that are both offline can
 both hold the mark and take one thread twice, which the conflict in the thread
-shows.
+shows. So can two clocks that differ: the newest time wins, and a clock that runs
+ahead by some minutes keeps the mark for as long after a prompt elsewhere. Nothing
+is built against that.
+
+The prompt hook notes the time without Node, in a file that is there only on a
+machine that syncs. It knows what nobody typed by how the prompt starts, which it
+reads in the payload of Claude Code; a harness with another payload needs its own
+pattern. A plain "continue" counts as typed.
+
+**Each machine says of itself what the others need.** It has a ref on the remote,
+`refs/kalfa/machines/<name>`, beside the branch: one commit without a parent, which
+it replaces and no other machine does, so nothing there is merged and no history
+grows. It holds the format number and one file with the last sync, the time of the
+last typed prompt, and the worker, request and orchestrator sessions in work with
+their Tasks or threads. Of a Local project it holds nothing, also no count. It goes
+out at the end of a turn when one of these changed or the branch went out, also
+while a conflict holds the branch, and it comes in with the fetch of the branch. A
+state in a newer format is named and left alone. Two machines with one name would
+replace each other's ref, so each has a random word of its own in it, and the
+second one sends nothing and says why. `kalfa sync forget <name>` takes away the
+ref of a machine that is gone.
 
 **A sync failure is visible and harmless.** The session start syncs with a short
 limit and goes on without the remote when it fails, with one line that says when
@@ -309,14 +335,15 @@ raise it fails there and not on another machine.
 
 **A record can name its machine.** A fact about one machine's hardware, shell or
 network is true on that machine only, but worth finding from another. Such a
-record, Hub or rule carries a `machine:` field. The session start loads the rules
-and recalls the records of this machine and the ones without the field, and names
-the machine when it syncs or when something names another one. Search shows the
-others last, with their machine's name, and the links to them stay. The lint does
-not call them stale, because only their own machine can confirm them, and the
-budget of a layer does not count them. The name is a machine setting, because a hostname can change with the
-network. A third layer per machine was rejected: it would hide these facts from
-the other machines, and the Local home already holds what must not travel.
+record, Hub or rule carries a `machine:` field. The session start loads the
+rules and recalls the records of this machine and the ones without the field,
+and names the machine when it syncs or when something names another one. Search
+shows the others last, with their machine's name, and the links to them stay.
+The lint does not call them stale, because only their own machine can confirm
+them, and the budget of a layer does not count them. The name is a machine
+setting, because a hostname can change with the network. A third layer per
+machine was rejected: it would hide these facts from the other machines, and the
+Local home already holds what must not travel.
 
 The files of the Personal layer are made on each machine, so they hold its rules.
 The rule files of a project can be tracked in its repository, where two machines
@@ -390,7 +417,9 @@ above, and a copy of the whole checkout because it carries untracked files and
 secrets.
 
 **Arriving is visible.** The session start says when each other machine synced
-last and whether a worker was still in work there, with its Task. It lists the
+last and whether a worker, an orchestrator or a request session was still in work
+there, with its Task or thread. `kalfa sync machines` says the same at any time,
+with the machine in use, and as JSON for booster. The session start lists the
 open Tasks as today, with the branches this machine does not have yet, the Code
 bundles of the other machines, and the threads that a session there holds. The
 time alone is not enough: an old one can mean a machine that was closed with
@@ -400,12 +429,12 @@ nothing left to send, and a worker in work there means that more may come.
 harness, the live sessions, the lines of work and the results that wait do not
 travel, so a Task goes on elsewhere only from what its Sections, Checkpoints and
 Code bundles hold. A result that waits is a file in the cache, and that file is
-what makes it come once; in the Shared home each machine would give it again. The
-closed Task Record travels in its place: the session start names the Tasks of
-workers and orchestrators that closed on another machine since the last session
-of the repository here. A Task that was taken over closes on this machine, where
-its starter does not live, so its result goes to the Agent's main session here,
-as it does today when a starter has ended.
+what makes it come once; in the Shared home each machine would give it again.
+The closed Task Record travels in its place: the session start names the Tasks
+of workers and orchestrators that closed on another machine since the last
+session of the repository here that the Operator talks to. A Task that was taken
+over closes on this machine, where its starter does not live, so its result goes
+to the Agent's main session here, as it does today when a starter has ended.
 
 **The sync is a Module that a machine turns on.** The Core must place every read
 and write in one of two homes, so the homes, the sync list, the lock, the format
@@ -500,8 +529,10 @@ would read old ones and find nothing changed.
 
 Of ADR 0005, the registry and the threads are in the home of their projects, the
 name of a session holds its machine, request sessions start only on the machine
-in use, and the Task Record of an orchestrator no longer stays on one machine.
-The way nudges and results reach a session does not change on either machine.
+in use, a thread that a session on another machine has goes on here with `kalfa
+request nudge <id> --here`, and the Task Record of an orchestrator no longer
+stays on one machine. The way nudges and results reach a session does not change
+on either machine.
 
 Everything else stays: the file per record, the layers keyed by `origin`, the
 Cleanup, the Root Hubs, recall and search, the Agents and what each one owns.

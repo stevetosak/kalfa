@@ -10,8 +10,9 @@
 // record and looks for its session, as booster's view does.
 import { ROLE_ENV, type Role } from './agents.ts';
 import { currentBranch } from './git.ts';
-import { type HostSession, hostSessionOf, sameSession, sessionWords } from './host-session.ts';
+import { type HostSession, hostSessionOf, isElsewhere, sameSession, sessionWords } from './host-session.ts';
 import { markLine, readLine } from './line-of-work.ts';
+import { twoHomes } from './memory/homes.ts';
 import { mainCheckout } from './private-dir.ts';
 import { type TaskRecord, taskIdOf } from './task-record.ts';
 import { changeRecord, readRecord } from './task-store.ts';
@@ -52,20 +53,27 @@ export function ownOpenTask(root: string, env: NodeJS.ProcessEnv): TaskRecord | 
 	return record?.header.status === 'open' ? record : undefined;
 }
 
+/** The session on another machine that the record names for its Task: the orchestrator that has it, or the session that started its worker and gets the result. None on a machine that does not sync, which no such Task reaches. */
+export function heldElsewhere({ header }: TaskRecord, env: NodeJS.ProcessEnv): (HostSession & { machine: string }) | undefined {
+	const session = header.session ?? header.starter;
+	return isElsewhere(session, env) && twoHomes(env) ? session : undefined;
+}
+
 /** Names `session` in the record of the orchestrator's Task `task` as the one that has it. */
 export function nameSession(root: string, task: string, session: HostSession, env: NodeJS.ProcessEnv): void {
 	if (sameSession(readRecord(root, task, env)?.header.session, session)) return;
 	changeRecord(root, task, env, `held by ${sessionWords(session)}`, (record) => record && { ...record, header: { ...record.header, session } });
 }
 
-/** Moves this session's line of work to the Task it wrote to; an orchestrator's stays on its own Task, and one that lost its line gets it back from a Task of its kind, whose record names this session then. */
+/** Moves this session's line of work to the Task it wrote to; an orchestrator's stays on its own Task, and one that lost its line gets it back from a Task of its kind, whose record names this session then. A Task that the Operator took to another machine stays there, also when the session it had here still writes to it. */
 export function markWork(env: NodeJS.ProcessEnv, root: string, task: string): void {
 	if (isOrchestrator(env)) {
 		const own = orchestratorTask(env);
-		const isOwn = own ? own.record.id === task && own.repo === mainCheckout(root) : !!readRecord(root, task, env)?.header.parts;
+		const record = readRecord(root, task, env);
+		const isOwn = own ? own.record.id === task && own.repo === mainCheckout(root) : !!record?.header.parts;
 		if (!isOwn) return;
 		const session = hostSessionOf(env);
-		if (session) nameSession(root, task, session, env);
+		if (session && !(record && heldElsewhere(record, env))) nameSession(root, task, session, env);
 	}
 	markLine(env, { task, repo: root });
 }

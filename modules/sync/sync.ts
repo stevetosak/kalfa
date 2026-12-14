@@ -15,7 +15,7 @@ import { changesBetween, commitOf, commitsBeyond, contains, homeGit, moveLiveFil
 import { type Deadline, timeLeft } from './limited-git.ts';
 import type { Fault } from './home-files.ts';
 import { clearMerge, faultsIn, finishMerge, mergeCommits, newerAt } from './merge.ts';
-import { askWithoutLogin, type AskWithoutLogin } from './private-remote.ts';
+import { type AskWithoutLogin, provePrivate } from './private-remote.ts';
 import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { scanCommits } from './scan-commits.ts';
 import { scanForSecrets, type SecretFinding } from './secret-scan.ts';
@@ -83,9 +83,6 @@ export class Halt extends Error {
 const ROUNDS = 4;
 /** How long a command that a person typed waits for a sync in the background. */
 export const OTHER_SYNC_MS = 15_000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** The most a read without a login may take. */
-const ASK_MS = 10_000;
 
 /** How many commits of the home the remote has not yet. */
 export function waitingCommits(home: string): number {
@@ -354,31 +351,13 @@ class SyncRun {
 		if (known === head) return 'sent';
 		const faults = faultsIn(this.git, head, changesBetween(this.git, known, head));
 		if (faults.length) throw this.ownFault(faults);
-		await this.provePrivate(target, first);
+		const open = await provePrivate(this.home, target.remote, { first, ask: this.options.ask, deadline: this.deadline });
+		if (open) throw new Halt(open.outcome, open.reason);
 		if (first) await this.scan(head);
 		const commits = commitsBeyond(this.git, head, known);
 		const pushed = await remote.push(head);
 		if (pushed === 'sent') this.sent += commits;
 		return pushed;
-	}
-
-	/**
-	 * Nothing goes to a remote that did not refuse a read without a login: asked
-	 * once a day, and again before the push that makes the branch. A host that
-	 * does not answer proves nothing, but takes no earlier proof away.
-	 */
-	private async provePrivate({ remote: { web, url } }: SyncTarget, first: boolean): Promise<void> {
-		if (!web) return;
-		const proof = readState(this.home).private;
-		const known = !first && proof?.remote === url;
-		if (known && Date.now() - Date.parse(proof.at) < DAY_MS) return;
-		const answer = await (this.options.ask ?? askWithoutLogin)(web, Math.min(ASK_MS, Math.max(1, timeLeft(this.deadline))));
-		if (answer === 'refused') return noteState(this.home, { private: { remote: url, at: new Date().toISOString() } });
-		if (answer === 'open') {
-			noteState(this.home, { private: undefined });
-			throw new Halt('refused', `${web} answers a read without a login, so it is not private, and nothing is sent: make it private`);
-		}
-		if (!known) throw new Halt('failed', `kalfa could not show that the remote is private, since ${web} gave no clear answer to a read without a login; nothing is sent before it does`);
 	}
 
 	/** The whole history, once, before the first commit of it leaves the machine. */

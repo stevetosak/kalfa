@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
+import { machineFormat, type MachineState, machineText, STATE_FILE, type WorkSession } from '../modules/sync/machines.ts';
 import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
 import { daysIn, daysText, layerDaysDir } from '../src/core/active-days.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
@@ -85,6 +86,8 @@ const thread: Required<Thread> = {
 	nudged: time,
 	messages: [{ verb: 'request', by: 'work', at: time, text: 'Please.' }],
 };
+const work: Required<WorkSession> = { role: 'request', host: 'booster', id: 's1', project: 'example.org/team/app', task: 'feat-x', threads: ['a-request'] };
+const machine: Required<MachineState> = { schema: 1, machine: 'one', id: 'a1b2c3d4', synced: time, prompt: time, sessions: [work] };
 const rules: PackRule[] = [
 	{ id: 'always', form: 'always', text: 'A rule.\nIts reason.' },
 	{ id: 'by-path', form: 'path', text: 'A rule for some files.', paths: ['src/**'] },
@@ -115,12 +118,14 @@ function formatsNow() {
 	];
 	const now = {
 		fields: {
-			...Object.fromEntries([recordFormat, taskRecordFormat, registryFormat, threadFormat, deferredFormat].map(({ name, schema }) => [name, fields(schema)])),
+			...Object.fromEntries([recordFormat, taskRecordFormat, registryFormat, threadFormat, deferredFormat, machineFormat].map(({ name, schema }) => [name, fields(schema)])),
 			'Task Record parts': [...CORE_PARTS, DONE_WHEN_PART],
 			rule: fields(packRuleHeader),
 			'skill rule': fields(skillHeader),
 		},
 		files: Object.fromEntries(files.map(({ path, text }) => [path.slice(home.length + 1), text])),
+		// Beside a format file, in the ref that the sync has for each machine; it is no file of a home.
+		'ref of a machine': { [STATE_FILE]: machineText(machine) },
 	};
 	return JSON.parse(JSON.stringify(now)) as typeof now;
 }

@@ -18,7 +18,7 @@ import { taskWorktree, type TaskWorktreeDeps } from '../../src/cli/task-worktree
 import type { Agent, Role } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { type HostSession, hostSessionOf, isElsewhere, sessionHere, sessionWords } from '../../src/core/host-session.ts';
+import { type HostSession, hostSessionOf, isElsewhere, sameSession, sessionHere, sessionWords } from '../../src/core/host-session.ts';
 import { writeLine } from '../../src/core/line-of-work.ts';
 import type { Place } from '../../src/core/memory/homes.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
@@ -28,15 +28,16 @@ import { mainCheckout } from '../../src/core/private-dir.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import { DONE_WHEN_PART, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
-import { checkTaskHome, readRecord } from '../../src/core/task-store.ts';
+import { changeRecord, checkTaskHome, readRecord } from '../../src/core/task-store.ts';
 import { type GitRun, type Worktree, worktreePath } from '../../src/core/worktree.ts';
+import { goOnHere, heldTask, heldThread, sideHeldBy, taskHeldBy } from './elsewhere.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
 import { isActor, leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 const MODULE = 'requests';
 
-/** The work given to a worker. */
+/** The work given to a worker. The goal and the finish line are empty where it goes on with the Task of a session on another machine, which has them. */
 export interface WorkerOrder {
 	branch: string;
 	goal: string;
@@ -57,6 +58,8 @@ export interface StartDeps {
 	place: Place;
 	git?: GitRun;
 	now: string;
+	/** Go on here with a Task that a session on another machine holds; the Operator said so. */
+	here?: boolean;
 }
 
 /** A worker's start also makes its worktree. */
@@ -90,21 +93,23 @@ export function workerPrompt(agent: string, source: WorkSource, task: string, br
 /** Whether the Task Record is one an earlier start for the same source made; an orchestrator's Task has a starter too and is no worker's. */
 const isFrom = ({ header }: TaskRecord, source: WorkSource): boolean => ('thread' in source ? header.thread === source.thread : !!header.starter && !header.parts);
 
-/** Refuses to start here what the session `held`, of another machine, holds: it has not ended, and two sessions would do the same work. */
-export function refuseElsewhere(held: HostSession | undefined, what: string, env: NodeJS.ProcessEnv): void {
-	if (isElsewhere(held, env)) throw new KalfaError(`${what} is held by ${sessionWords(held)}, another machine, so nothing starts for it here`);
-}
-
-/** The Task of an earlier start for this source, so a start that failed after the Task is made can run again. */
-function earlierTask(root: string, task: string, source: WorkSource, env: NodeJS.ProcessEnv): TaskRecord | undefined {
+/** The Task of an earlier start for this source, so a start that failed after the Task is made can run again, and one that a session on another machine holds (`moves`) goes on here; `notes` say what is known of that one. */
+function earlierTask(root: string, task: string, source: WorkSource, branch: string, { env, here }: StartDeps): { record: TaskRecord; notes: string[]; moves: boolean } | undefined {
 	const record = readRecord(root, task, env);
 	if (!record) return undefined;
 	if (!isFrom(record, source) || record.header.status !== 'open') {
 		throw new KalfaError(`Task '${task}' exists (${record.header.status}${record.header.thread ? `, for thread ${record.header.thread}` : ''}); name another branch`);
 	}
 	// The worker runs on the machine of the session that started it.
-	refuseElsewhere(record.header.starter, `the worker of Task '${task}'`, env);
-	return record;
+	const held = taskHeldBy(task, root, record.header.starter, env);
+	if (!held) return { record, notes: [], moves: false };
+	const command = 'thread' in source ? `kalfa request worker ${source.thread} --branch ${branch} --here` : `kalfa worker --branch ${branch} --here`;
+	return { record, notes: goOnHere(heldTask(record, root, held, command, env), here, env), moves: true };
+}
+
+/** Writes that the close of the Task reports to `starter` from now on. */
+export function setStarter(root: string, { id, header }: TaskRecord, starter: HostSession, env: NodeJS.ProcessEnv): void {
+	if (!sameSession(header.starter, starter)) changeRecord(root, id, env, `started by ${sessionWords(starter)}`, (record) => record && { ...record, header: { ...record.header, starter } });
 }
 
 /** The main checkout of the repository of `agent`, from the host's Project list; refused where the session does not write to the home of its Task Records, and where the Module is off, since the Task close of `who` could not report there. */
@@ -124,12 +129,14 @@ export function reportingCheckout(agent: Agent, who: Role, { host, settings, pla
 export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): WorkerStart {
 	const main = reportingCheckout(agent, 'worker', deps);
 	const task = taskIdOf(order.branch);
-	const earlier = earlierTask(main, task, source, deps.env);
+	const earlier = earlierTask(main, task, source, order.branch, deps);
 	const path = worktreePath(main, task);
 	const running = deps.host.sessions().find((s) => s.role === 'worker' && samePath(s.dir, path));
 	if (running) throw new KalfaError(`worker session ${running.id} already works in ${path}; name another branch for other work`);
+	if (!earlier && !(order.goal && order.doneWhen)) throw new KalfaError(`there is no open Task '${task}' to go on with: give the goal and --done-when "<finish line>" of a new one`);
+	if (earlier?.moves && 'starter' in source) setStarter(main, earlier.record, source.starter, deps.env);
 	const worktree = taskWorktree(main, order.branch, deps, order.base);
-	const notes = [worktree.note];
+	const notes = [...(earlier?.notes ?? []), worktree.note];
 	if (earlier) {
 		notes.push(`Task ${task} exists for this ${'thread' in source ? 'thread' : 'work'}: using it`);
 	} else {
@@ -148,14 +155,18 @@ export function startWorker(source: WorkSource, agent: Agent, order: WorkerOrder
 	return { task, worktree, session, notes };
 }
 
-/** Starts a worker for a taken thread; returns the note of the start too, for the thread. */
-export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, deps: WorkerDeps): { started: WorkerStart; note: string } {
+/** Starts a worker for a taken thread; returns the note of the start too, for the thread, and whether `taker`, the session that gives the work, has the receiver's side from now on, since the thread goes on here. */
+export function startThreadWorker(thread: Thread, agent: Agent, order: WorkerOrder, taker: HostSession | undefined, deps: WorkerDeps): { started: WorkerStart; note: string; moves: boolean } {
 	if (thread.status !== 'taken') throw new KalfaError(`'${thread.id}' is ${thread.status}; a worker takes over a taken thread (kalfa request take ${thread.id} first)`);
-	refuseElsewhere(thread.taker, `thread '${thread.id}'`, deps.env);
+	const held = sideHeldBy(thread, 'receiver', deps.env);
+	if (held && !taker) throw new KalfaError(`run it in a session of ${deps.host.name}: the result of the worker's Task is for the session that has the thread`);
+	const notes = held ? goOnHere(heldThread(thread, held, `kalfa request worker ${thread.id} --branch ${order.branch} --here, with the goal and --done-when of the work`), deps.here, deps.env) : [];
 	const started = startWorker({ thread: thread.id }, agent, order, deps);
+	started.notes.unshift(...notes);
 	const { session, task, worktree } = started;
-	const note = [`Worker session ${session} on Task ${task}: ${order.goal}`, `Done when: ${order.doneWhen}`, `Repository ${agent.store}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
-	return { started, note };
+	const { goal, 'done-when': doneWhen } = readRecord(worktree.path, task, deps.env)!.header;
+	const note = [`Worker session ${session} on Task ${task}: ${goal}`, `Done when: ${doneWhen}`, `Repository ${agent.store}, worktree ${worktree.path}, branch ${order.branch}.`].join('\n');
+	return { started, note, moves: !!held };
 }
 
 /** Whether the Task's work is done: its finish line holds. */

@@ -3,7 +3,7 @@ import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
 import { packageRoot } from '../core/package-root.ts';
 import { type Command, UsageError } from './command.ts';
 import { adapters } from '../adapters/index.ts';
-import { followWrite, loadAway, loadHomeSync, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
+import { followWrite, loadAway, loadHomeSync, loadMachines, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
 import { agentCommand } from './commands/agent.ts';
 import { buildCommand } from './commands/build.ts';
 import { doctorCommand } from './commands/doctor.ts';
@@ -40,7 +40,7 @@ export const commands: Readonly<Record<string, Command>> = {
 	recap: recapCommand,
 	agent: agentCommand,
 	rule: ruleCommand(adapters, moduleDirs),
-	sync: syncCommand(adapters, threadsToShare, loadSyncCommands),
+	sync: syncCommand(adapters, threadsToShare, { loadCommands: loadSyncCommands, loadMachines }),
 	away: awayCommand(adapters, threadsToShare, loadAway),
 	notes: notesCommand,
 	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),

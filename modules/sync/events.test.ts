@@ -19,8 +19,10 @@ import { moduleDirs } from '../../src/core/module-dirs.ts';
 import { commitPack, type PackRule } from '../../src/core/rules/pack.ts';
 import { settingsPath } from '../../src/core/settings.ts';
 import { captureIo, gitRepo, tempDir, tempRepo } from '../../test/helpers.ts';
+import { gets } from '../../test/shim-fixtures.ts';
 import { noteWork } from './apart.ts';
 import { runApart } from './background.ts';
+import { MACHINES, machinesOf } from './machines.ts';
 import { syncLock, waitingCommits } from './sync.ts';
 import { filesOf, git, inProject, KEY, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
 import { mergeDir, noteState, readState, waiterPath } from './sync-folder.ts';
@@ -328,6 +330,30 @@ test("turns that end at the same moment send everything; a turn's end says nothi
 	assert.deepEqual([readState(one.home).tried, readState(one.home).fault], [tried, undefined]);
 });
 
+test('the end of a turn takes a typed prompt to the other machine, also when the turn wrote nothing; its next session start has the mark', async () => {
+	const { one, two, bare, tip } = await twoMachines();
+	const [repo, other] = [checkout(), checkout()];
+	await start(one, repo);
+	await start(two, other);
+	const ref = () => git(bare, 'for-each-ref', '--format=%(objectname)', `${MACHINES}one`);
+	gets(one.env, 'go on');
+	const branch = tip();
+	await apart(one, repo, 'turn.end');
+	await until(() => ref() !== '', 'the machine said of itself that it is in use');
+	assert.equal(tip(), branch);
+	later(two);
+	assert.match((await start(two, other)).context, /^Machine one: last synced this minute; /m);
+	assert.equal(machinesOf(two.env)!.inUse, 'one');
+
+	gets(two.env, 'now here');
+	assert.equal(machinesOf(two.env)!.inUse, 'two');
+	await apart(two, other, 'turn.end');
+	await until(() => git(bare, 'for-each-ref', `${MACHINES}two`) !== '', 'and the other one too');
+	later(one);
+	await start(one, repo);
+	assert.equal(machinesOf(one.env)!.inUse, 'two');
+});
+
 test('a turn that ends while a session start has the sync waits for it, so its commit is not left behind', async () => {
 	const { one, tip } = await twoMachines();
 	const held = (await syncLock(one.home))!;
@@ -390,12 +416,13 @@ test('the wait for the idle minutes starts again with each sign of work, also on
 	noteWork(one.home);
 	const at = Date.now();
 	const sent: number[] = [];
-	const first = runApart(one.env, 'idle', () => {
+	const after = () => {
 		sent.push(Date.now() - at);
 		if (sent.length > 1) return;
 		one.write({ [one.path('meanwhile')]: recordText('Written during the send') });
 		noteWork(one.home);
-	});
+	};
+	const first = runApart(one.env, 'idle', { after });
 	await kalfa(one, tempDir(), ['sync', 'background', '--idle']);
 	assert.ok(Date.now() - at < idleMs, 'one that finds another ends at once');
 	await new Promise((resolve) => setTimeout(resolve, idleMs / 2));
@@ -411,7 +438,7 @@ test('a process that waited while kalfa was built again leaves the send to one o
 	one.write({ [one.path('first')]: recordText('First') });
 	noteWork(one.home);
 	let builds = 0;
-	await runApart(one.env, 'idle', () => assert.fail('the old build sent'), () => builds++);
+	await runApart(one.env, 'idle', { after: () => assert.fail('the old build sent') }, () => builds++);
 	await until(() => tip() === one.state().head, 'the new one sent it');
 	await until(() => isFree(waiterPath(one.home)), 'and ends too');
 });

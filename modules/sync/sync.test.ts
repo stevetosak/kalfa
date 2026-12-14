@@ -18,7 +18,7 @@ import { githubToken } from './made-up-secrets.ts';
 import { REMOTE_REF } from './remote-home.ts';
 import { dropRepair, syncHome, type SyncResult, syncLock, waitingCommits } from './sync.ts';
 import { filesOf, git, inProject, KEY, type Machine, overSsh, personal, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
-import { mergeDir, noteState, readState, readStop } from './sync-folder.ts';
+import { mergeDir, noteProof, noteState, readProof, readState, readStop } from './sync-folder.ts';
 
 const A = 'personal/a.md';
 
@@ -591,7 +591,7 @@ test('nothing is sent to a remote that did not refuse a read without a login; on
 	};
 	assert.equal((await again('open')).outcome, 'synced', 'it is not asked again the same day');
 	assert.equal(asked, 3);
-	const old = () => noteState(one.home, { private: { ...readState(one.home).private!, at: new Date(Date.now() - 25 * 3_600_000).toISOString() } });
+	const old = () => noteProof(one.home, { ...readProof(one.home)!, at: new Date(Date.now() - 25 * 3_600_000).toISOString() });
 	old();
 	assert.equal((await again('none')).outcome, 'synced');
 	assert.equal(asked, 4);
@@ -616,7 +616,7 @@ test('a remote that moves between the fetch and the push is merged and pushed ag
 test('the push that makes the branch asks for a new proof and scans the whole history; a finding stops it without the secret', async () => {
 	const { one, bare } = await overSsh();
 	git(bare, 'update-ref', '-d', 'refs/heads/memory');
-	noteState(one.home, { private: { remote: 'git@git.test:remote.git', at: new Date().toISOString() } });
+	noteProof(one.home, { remote: 'git@git.test:remote.git', at: new Date().toISOString() });
 	assert.match((await one.sync({ ask: async () => 'none' })).reason!, /could not show that the remote is private/, 'a proof from before is not enough');
 	assert.equal(git(bare, 'for-each-ref'), '');
 	const token = githubToken();
