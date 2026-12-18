@@ -1,9 +1,11 @@
 // Tells how the tests on macOS (macos.yml) last ended on main, where they run
 // after the merge. The CI asks this in each pull request, so a red main reaches
-// the next agent also when the one that merged is gone. A run that GitHub gave
-// no runner, or that was cancelled, says nothing: the run before it counts.
+// the next agent also when the one that merged is gone. A run can end with no
+// answer: GitHub gave it no runner, somebody cancelled it, or a job reached its
+// time limit, which GitHub calls cancelled too. Then the check is red as well,
+// unless a newer run covers it, as one does that took its place in the queue.
 //
-//   node scripts/macos-result.ts [branch]     exit 1: red
+//   node scripts/macos-result.ts [branch]     exit 1: red, or no result
 import { execFileSync } from 'node:child_process';
 
 export interface Run {
@@ -22,16 +24,31 @@ export interface Job {
 
 const isRed = ({ conclusion, runner_id }: Job): boolean => Boolean(runner_id) && (conclusion === 'failure' || conclusion === 'timed_out');
 
-/** The newest of these runs (newest first) that says something, and its jobs that failed: none when it is green. */
-export function lastResult(runs: readonly Run[], jobsOf: (run: Run) => readonly Job[]): { run: Run; failed: string[] } | undefined {
-	for (const run of runs) {
-		if (run.status !== 'completed') continue;
-		if (run.conclusion === 'success') return { run, failed: [] };
-		const failed = jobsOf(run).filter(isRed).map(({ name }) => name);
-		if (failed.length > 0) return { run, failed };
-	}
-	return undefined;
+export interface Result {
+	is: 'green' | 'red' | 'no result';
+	run: Run;
+	/** The jobs that failed, or that ended with no answer. */
+	jobs: string[];
 }
+
+/** What these runs (newest first) say of the branch: nothing while the first one waits or goes on. */
+export function lastResult(runs: readonly Run[], jobsOf: (run: Run) => readonly Job[]): Result | undefined {
+	let unanswered: Result | undefined;
+	for (const [age, run] of runs.entries()) {
+		if (run.status !== 'completed') continue;
+		if (run.conclusion === 'success') return unanswered ?? { is: 'green', run, jobs: [] };
+		const jobs = jobsOf(run);
+		const failed = jobs.filter(isRed).map(({ name }) => name);
+		if (failed.length > 0) return { is: 'red', run, jobs: failed };
+		if (age === 0) unanswered = { is: 'no result', run, jobs: jobs.filter(({ conclusion }) => conclusion !== 'success').map(({ name }) => name) };
+	}
+	return unanswered;
+}
+
+const WHAT_TO_DO = {
+	red: ({ id }: Run) => `gh run view ${id} --log-failed. Look whether an open pull request or worker repairs main; if none does, repair it now in a pull request of its own.`,
+	'no result': ({ id }: Run) => `no runner, cancelled, or stopped at the time limit. Start it again: gh run rerun ${id} --failed. A job that reaches its time limit again hangs: repair it as a red one.`,
+};
 
 if (import.meta.main) {
 	const [branch = 'main'] = process.argv.slice(2);
@@ -40,10 +57,10 @@ if (import.meta.main) {
 	const result = lastResult(workflow_runs, ({ id }) => (actions(`runs/${id}/jobs?per_page=100`) as { jobs: Job[] }).jobs);
 	if (!result) console.log(`macOS has no result on ${branch} yet`);
 	else {
-		const { run, failed } = result;
-		console.log(`macOS is ${failed.length > 0 ? 'red' : 'green'} on ${branch} at ${run.head_sha.slice(0, 8)}: ${run.html_url}`);
-		if (failed.length > 0) {
-			console.log(`::error::${branch} is red on macOS (${failed.join(', ')}): gh run view ${run.id} --log-failed. This pull request is not the cause: it merges when its other checks are green. Look whether an open pull request or worker repairs main; if none does, repair it now in a pull request of its own.`);
+		const { is, run, jobs } = result;
+		console.log(`macOS on ${branch} at ${run.head_sha.slice(0, 8)}: ${is}, ${run.html_url}`);
+		if (is !== 'green') {
+			console.log(`::error::macOS on ${branch}: ${is} (${jobs.join(', ')}): ${WHAT_TO_DO[is](run)} This pull request is not the cause: it merges when its other checks are green.`);
 			process.exitCode = 1;
 		}
 	}

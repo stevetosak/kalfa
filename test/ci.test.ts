@@ -48,14 +48,29 @@ test('the required check always runs, and reads every test group of the workflow
 	assert.deepEqual([...(jobs['test']?.needs ?? []), 'test', 'leak-scan', 'macos-on-main'].sort(), Object.keys(jobs).sort());
 });
 
-test('main is red on macOS when a job failed on a runner; a run without a runner or a cancelled one leaves the result of the run before it', () => {
-	const run = (id: number, conclusion: string | null): Run => ({ id, conclusion, status: conclusion ? 'completed' : 'in_progress', head_sha: 'a', html_url: '' });
-	const job = (conclusion: string, runner_id: number): MacosJob => ({ name: 'unit', conclusion, runner_id });
-	const [going, green, noRunner, stopped, red] = [run(5, null), run(4, 'success'), run(3, 'failure'), run(2, 'cancelled'), run(1, 'failure')];
-	const jobs: Record<number, MacosJob[]> = { 3: [job('success', 7), job('cancelled', 0)], 2: [job('cancelled', 7)], 1: [job('failure', 7)] };
+test('macOS on main is red after a failed job, and without a result when the newest run ended with no answer', () => {
+	const run = (id: number, conclusion: string | null): Run => ({ id, conclusion, status: conclusion ? 'completed' : 'queued', head_sha: 'a', html_url: '' });
+	const job = (name: string, conclusion: string, runner_id: number): MacosJob => ({ name, conclusion, runner_id });
+	const [waits, green, noRunner, timeLimit, replaced, red] = [run(6, null), run(5, 'success'), run(4, 'failure'), run(3, 'cancelled'), run(2, 'cancelled'), run(1, 'failure')];
+	const jobs: Record<number, MacosJob[]> = {
+		4: [job('unit', 'success', 7), job('sync', 'cancelled', 0)],
+		3: [job('unit', 'cancelled', 7)], // what GitHub says of a job that reached its timeout-minutes
+		2: [],
+		1: [job('unit', 'failure', 7), job('sync', 'success', 7)],
+	};
 	const last = (...runs: Run[]) => lastResult(runs, ({ id }) => jobs[id] ?? []);
 
-	assert.deepEqual(last(going, noRunner, stopped, red, green), { run: red, failed: ['unit'] });
-	assert.deepEqual(last(noRunner, green, red), { run: green, failed: [] });
-	assert.equal(last(going, noRunner, stopped), undefined);
+	assert.deepEqual(last(green, red), { is: 'green', run: green, jobs: [] });
+	assert.deepEqual(last(red, green), { is: 'red', run: red, jobs: ['unit'] });
+	assert.deepEqual(last(timeLimit, green), { is: 'no result', run: timeLimit, jobs: ['unit'] });
+	assert.deepEqual(last(noRunner, green), { is: 'no result', run: noRunner, jobs: ['sync'] });
+	assert.deepEqual(last(noRunner), { is: 'no result', run: noRunner, jobs: ['sync'] });
+
+	for (const unanswered of [noRunner, timeLimit, replaced]) {
+		assert.deepEqual(last(unanswered, red, green), { is: 'red', run: red, jobs: ['unit'] }, 'an older red one goes first');
+		assert.deepEqual(last(waits, unanswered, green), { is: 'green', run: green, jobs: [] }, 'a newer run covers it');
+	}
+	assert.deepEqual(last(green, replaced, red), { is: 'green', run: green, jobs: [] });
+	assert.equal(last(waits, replaced), undefined);
+	assert.equal(last(), undefined);
 });
