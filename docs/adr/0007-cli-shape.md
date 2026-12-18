@@ -68,7 +68,9 @@ stuck Task by hand. A refusal outside an agent's shell was rejected because it
 depends on a variable that a harness may not set, and would stop the person who has
 to repair something. A namespace `kalfa agent …` was rejected because it splits one
 noun over two places. The guard that exists is another matter and stays: the
-release of a request is the Operator's yes, so an agent's shell is refused it.
+release of a request is the Operator's yes, so an agent's shell is refused it. ADR
+0006 adds rights of the same kind for Notes. Both are about who may decide, and the
+audience is not a right.
 
 ## The output
 
