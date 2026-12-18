@@ -42,7 +42,7 @@ const GOAL = 'smoke goal';
 
 /** The Operator's own settings: an approval and a hook that kalfa must keep. */
 /** The session report's summary line (src/modules/core.ts), and the count of the planner. */
-const SUMMARY = /^kalfa: (planner: \d+ deferred items?|memory: \d+ (rules?|index lines?)|\d+ open Plans?|Task \S+ open|\d+ (other )?open Tasks?|continuing Task)/;
+const SUMMARY = /^kalfa: (planner: \d+ (deferred items?|open Notes?)|memory: \d+ (rules?|index lines?)|\d+ open Plans?|Task \S+ open|\d+ (other )?open Tasks?|continuing Task)/;
 
 const OPERATOR_SETTINGS = {
 	permissions: { allow: ['Bash(git status)'] },

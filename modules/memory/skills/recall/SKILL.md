@@ -10,7 +10,7 @@ Memory records, the Task Records, the tracked Markdown of the repository and
 the old archives. Use the words a page would use: names of tools, commands,
 files and errors. Read the hit at its reference before you rely on it; a hit
 is a pointer, not a proof. Hits come in tiers: the Memory records, the docs and
-the open deferred items; then the Task Records of the project; then the
+the open Notes (or deferred items); then the Task Records of the project; then the
 closed records, the archived Task Records and the old archives; the most recently used first in each. A weak match comes
 after every strong one, whatever its tier, and a record of another machine
 (`on <name>`) after both: it is true there, not here. kalfa searches for you

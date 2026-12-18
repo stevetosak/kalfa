@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { KalfaError } from '../errors.ts';
 import { heldBeforeNotes } from '../memory/home.ts';
+import { HOME_FORMAT } from '../memory/home-format.ts';
 import { isOldNote } from '../memory/home-raise.ts';
 import { type Note, parseObject, readNote, readTopic, type Topic, TOPIC_PREFIX, versionOf } from './note.ts';
 import type { NotePlace } from './note-places.ts';
@@ -28,8 +29,8 @@ export interface NoteScan {
 export const notePath = (place: NotePlace, id: string): string => join(place.dir, `${id}.json`);
 export const topicPath = (place: NotePlace, id: string): string => join(place.dir, `${TOPIC_PREFIX}${id}.json`);
 
-/** Reads the file of a Note, or of a topic by its name, in either form. */
-function readFile(source: string, path: string): { note: Note } | { topic: Topic } {
+/** Reads the file of a Note, or of a topic by its name, in a folder for Notes, in either form. */
+export function readNoteFile(source: string, path: string): { note: Note } | { topic: Topic } {
 	const name = basename(path, '.json');
 	const data = parseObject(source, path);
 	const old = isOldNote(source);
@@ -37,13 +38,16 @@ function readFile(source: string, path: string): { note: Note } | { topic: Topic
 	return { note: (old ? readCard : readNote)(data, path, name) };
 }
 
-/** Checks a file of a folder for notes that says it is in the form of kalfa. Any other is booster's, which a sync carries without a look until the homes are moved. */
-export function checkNoteFile(source: string, path: string): void {
-	if (!isOldNote(source)) readFile(source, path);
+/** Checks a file of a folder for Notes, of a home with the number `format`. Where no Notes are written yet, one that does not say it is in the form of kalfa is booster's, which a sync carries without a look. */
+export function checkNoteFile(source: string, path: string, format: number | undefined): void {
+	if ((format ?? 0) >= HOME_FORMAT || !isOldNote(source)) readNoteFile(source, path);
 }
 
 /** The files of a folder with this ending. A name with a dot is one that its writer has not finished. */
 const namesIn = (dir: string | undefined, ending: string): string[] => (dir !== undefined && existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(ending) && !name.startsWith('.')).sort() : []);
+
+/** The files in the folder for Notes of a place: the Notes, and the topics. */
+export const notePathsIn = ({ dir }: NotePlace): string[] => namesIn(dir, '.json').map((name) => join(dir, name));
 
 /** The Notes and topics of these places. */
 export function scanNotes(places: readonly NotePlace[]): NoteScan {
@@ -59,10 +63,9 @@ export function scanNotes(places: readonly NotePlace[]): NoteScan {
 		}
 	};
 	for (const place of places) {
-		for (const name of namesIn(place.dir, '.json')) {
-			const path = join(place.dir, name);
-			read(place, path, basename(name, '.json'), (source) => {
-				const file = readFile(source, path);
+		for (const path of notePathsIn(place)) {
+			read(place, path, basename(path, '.json'), (source) => {
+				const file = readNoteFile(source, path);
 				const kept = { version: versionOf(source), place, path };
 				if ('note' in file) scan.notes.push({ ...kept, value: file.note });
 				else scan.topics.push({ ...kept, value: file.topic });

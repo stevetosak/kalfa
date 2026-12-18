@@ -45,17 +45,22 @@ const isHidden = (path: string): boolean => basename(path).startsWith('.');
 
 const isOldIn = ({ holds }: WorkFolder, path: string, read: () => string): boolean => !isHidden(path) && (holds === 'notes' ? isOldNote(read()) : path.endsWith('.md'));
 
-/** Reads a file that booster can take away at any time, since it holds no lock: one that is gone is no work. */
-function holdsOld(folder: WorkFolder): boolean {
-	return filesBelow(folder.dir).some((name) => {
+/** The files of a folder in the old form, by their paths. booster can take one away at any time, since it holds no lock: one that is gone is no work. */
+function* oldIn(folder: WorkFolder): Generator<string> {
+	for (const name of filesBelow(folder.dir)) {
+		const path = join(folder.dir, name);
 		try {
-			return isOldIn(folder, name, () => readFileSync(join(folder.dir, name), 'utf8'));
+			if (isOldIn(folder, name, () => readFileSync(path, 'utf8'))) yield path;
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-			throw error;
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 		}
-	});
+	}
 }
+
+const holdsOld = (folder: WorkFolder): boolean => !oldIn(folder).next().done;
+
+/** The files in the old form in a home where Notes are written: an older booster can add a card, and a sync can bring one. None where the old form is the one in use. */
+export const strayOldFiles = (home: string, folders: readonly WorkFolder[]): string[] => ((homeFormat(home) ?? 0) < HOME_FORMAT ? [] : folders.flatMap((folder) => [...oldIn(folder)]));
 
 const bringsOld = ({ path, read }: Brought): boolean => isOldIn({ dir: dirname(path), holds: basename(dirname(path)) === 'deferred' ? 'deferred' : 'notes' }, path, read);
 

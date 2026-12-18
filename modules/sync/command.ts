@@ -16,7 +16,8 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { checkoutsOf } from '../../src/core/git.ts';
 import { personalLayer, scanLayer } from '../../src/core/memory/home.ts';
 import { homesWith, twoHomes, type TwoHomes } from '../../src/core/memory/homes.ts';
-import { leavingNotes, type Share, type SharedLayer } from '../../src/core/memory/share.ts';
+import type { Share, SharedLayer } from '../../src/core/memory/share.ts';
+import { leavingNotes } from '../../src/core/planner/leaving-notes.ts';
 import { scanPack } from '../../src/core/rules/pack.ts';
 import { loadSettings, MACHINE_NAME, MACHINE_NAME_FORM, settingsPath } from '../../src/core/settings.ts';
 import { listShares, syncListProblems } from '../../src/core/sync-list.ts';
@@ -261,7 +262,7 @@ function importLines(homes: TwoHomes, share: Share, project: string | undefined)
 		...(registry ? [`  Agents: ${registry.names.join(', ')}`] : []),
 		...(threads.length ? [`  ${plural(threads.length, 'request thread')}`] : []),
 		`${stays.length === 1 ? '1 project stays' : `${stays.length} projects stay`} on this machine${named && stays.length ? `: ${stays.join(', ')}` : ''}`,
-		...leavingNotes(homes.local, share),
+		...leavingNotes(homes, share),
 	];
 }
 

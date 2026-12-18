@@ -1,16 +1,24 @@
 // `kalfa defer`: the planner Module's deferred list (see deferred.ts). The
 // `defer` skill adds an item at the Operator's word; the Operator takes an
 // item on (it becomes a Plan or a Task) or drops it. Each change is one
-// commit in the Memory home, so the history says when and why.
+// commit in the Memory home, so the history says when and why. In a home with
+// Notes (ADR 0006) it writes them, through the one way that there is.
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import type { Layer } from '../../src/core/memory/home.ts';
+import { homeToWrite, type Layer } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
+import { placeOfProject } from '../../src/core/memory/homes.ts';
 import { slugOf } from '../../src/core/memory/record.ts';
-import { checkItemId, type DeferredItem, type DeferredStatus, itemLine, renderItem, scanDeferred, writeItem } from './deferred.ts';
+import { newNoteId } from '../../src/core/planner/note.ts';
+import type { NoteChange } from '../../src/core/planner/note-changes.ts';
+import { formOf } from '../../src/core/planner/note-files.ts';
+import { placeInLayer } from '../../src/core/planner/note-places.ts';
+import { applyChanges } from '../../src/core/planner/note-store.ts';
+import { loadProject } from '../../src/core/project.ts';
+import { checkItemId, deferredWork, type DeferredItem, type DeferredStatus, itemLine, renderItem, writeItem } from './deferred.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 const layerOption = { layer: { type: 'string' } } as const;
@@ -21,9 +29,18 @@ function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
 }
 
 function findItem(io: Io, id: string, layer: string | undefined): { layer: Layer; item: DeferredItem } {
-	const found = layersFor(io, layerName(layer)).flatMap((l) => scanDeferred(l).items.flatMap((item) => (item.id === id ? [{ layer: l, item }] : [])));
+	const found = layersFor(io, layerName(layer)).flatMap((l) => deferredWork(io.env, l).items.flatMap((item) => (item.id === id ? [{ layer: l, item }] : [])));
 	if (!found.length) throw new KalfaError(`no deferred item '${id}'${layer ? ` in the ${layer} layer` : ''} (kalfa defer list --all)`);
 	return onlyOne(found, id, layerName(layer));
+}
+
+/** Makes a change of a Note in the layer, with the rights of an agent; returns the file. */
+function writeNote(io: Io, layer: Layer, change: NoteChange): string {
+	homeToWrite([layer]);
+	const outcome = applyChanges({ env: io.env, here: placeOfProject(io.env, loadProject(io.cwd)), operator: false, first: [placeInLayer(io.env, layer)] }, [change]);
+	// Only a change that names the version it was made on can meet another one.
+	if ('conflicts' in outcome) throw new Error('a change without a base has no conflict');
+	return outcome.notes[0]!.path;
 }
 
 const itemJson = (layer: Layer, { id, header }: DeferredItem): DeferredJson => ({
@@ -50,7 +67,8 @@ async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'op
 	const layer = withHomeLock(homeFor(io), () => {
 		const { layer, item } = findItem(io, id, values.layer);
 		if (item.header.status !== 'open') throw new KalfaError(`'${id}' is already ${item.header.status}`);
-		writeItem(layer, { ...item, header: { ...item.header, status, closed: today() } }, `defer ${verb} ${id} (${layer.label})${reason ? `: ${reason}` : ''}`);
+		if (formOf(layer.home) === 2) writeNote(io, layer, { change: id, set: { state: status === 'taken' ? 'done' : 'dropped', ...(reason && { result: reason }) } });
+		else writeItem(layer, { ...item, header: { ...item.header, status, closed: today() } }, `defer ${verb} ${id} (${layer.label})${reason ? `: ${reason}` : ''}`);
 		return layer;
 	});
 	io.out(`${id} is ${status} (${layer.label}); it leaves the deferred list`);
@@ -68,10 +86,16 @@ const subcommands = {
 		const layer = layerFor(io, name);
 		const body = (await io.stdin()).trim();
 		const { id, path } = withHomeLock(layer.home, () => {
-			const taken = new Set(idLayers(io, layer).flatMap((l) => scanDeferred(l).items.map((i) => i.id)));
+			const taken = new Set(idLayers(io, layer).flatMap((l) => deferredWork(io.env, l).items.map((i) => i.id)));
 			if (values.id !== undefined && taken.has(values.id)) throw new KalfaError(`'${values.id}' already exists in the ${layer.label} layer`);
+			const condition = values.when?.trim();
+			if (formOf(layer.home) === 2) {
+				const id = values.id ?? newNoteId();
+				const place = layer.name === 'personal' ? { layer: layer.name } : { key: layer.label };
+				return { id, path: writeNote(io, layer, { add: { id, ...place, state: 'deferred', title: summary, ...(body && { body }), ...(condition && { condition }) } }) };
+			}
 			const id = values.id ?? uniqueId(taken, slugOf(summary));
-			const header: DeferredItem['header'] = { schema: 1, status: 'open', summary, created: today(), ...(values.when?.trim() ? { condition: values.when.trim() } : {}) };
+			const header: DeferredItem['header'] = { schema: 1, status: 'open', summary, created: today(), ...(condition && { condition }) };
 			return { id, path: writeItem(layer, { id, header, body }, `defer add ${id} (${layer.label})`) };
 		});
 		io.out(`Deferred ${id} in the ${layer.label} layer: ${path}`);
@@ -82,7 +106,7 @@ const subcommands = {
 		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, all: { type: 'boolean' } });
 		const wanted = (item: DeferredItem) => values.all === true || item.header.status === 'open';
 		if (values.json) {
-			const scans = layersFor(io, layerName(values.layer)).map((layer) => ({ layer, ...scanDeferred(layer) }));
+			const scans = layersFor(io, layerName(values.layer)).map((layer) => ({ layer, ...deferredWork(io.env, layer) }));
 			printJson(io, {
 				items: scans.flatMap(({ layer, items }) => items.filter(wanted).map((item) => itemJson(layer, item))),
 				problems: scans.flatMap(({ problems }) => problems),
@@ -91,7 +115,7 @@ const subcommands = {
 		}
 		let shown = 0;
 		for (const layer of layersFor(io, layerName(values.layer))) {
-			const { items, problems } = scanDeferred(layer);
+			const { items, problems } = deferredWork(io.env, layer);
 			for (const problem of problems) io.err(`kalfa defer: left out: ${problem}`);
 			const listed = items.filter(wanted);
 			if (!listed.length) continue;

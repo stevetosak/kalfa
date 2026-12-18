@@ -11,6 +11,7 @@ import { loadSettings } from '../../src/core/settings.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { fakeAdapter } from '../../test/fakes.ts';
 import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
+import { inProject, putFiles, rawCard } from '../../test/note-fixtures.ts';
 import { openIndex } from '../memory/search.ts';
 import { memorySettings } from '../memory/settings.ts';
 import { deferCommand } from './command.ts';
@@ -26,7 +27,10 @@ function machine(modules = '[]') {
 	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: ${modules}\n` });
 	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
 	execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:Someone/Project.git']);
-	return { repo, env: { HOME: home } as NodeJS.ProcessEnv };
+	const env = { HOME: home } as NodeJS.ProcessEnv;
+	// A card of another project, so the home is one from before the Notes; test/note-readers.test.ts has those with Notes.
+	putFiles(memoryHome(env), { [inProject('github.com/someone/other', 'notes/aa01.json')]: rawCard('aa01') });
+	return { repo, env };
 }
 
 async function defer(cwd: string, env: NodeJS.ProcessEnv, args: string[], stdin = '') {
@@ -54,7 +58,7 @@ test('defer add writes one item file in the layer\'s deferred folder, not a Memo
 	const text = readFileSync(itemPath(layer, 'dns-writes-through-kluster'), 'utf8');
 	assert.match(text, /^---\nschema: 1\nstatus: open\nsummary: DNS writes through kluster\ncreated: \d{4}-\d\d-\d\d\ncondition: a second domain is needed\n---\n\nWhy: one domain today\.\nSource: PR #12\.\n$/);
 	assert.deepEqual(readLayer(layer), [], 'an item is not a Memory record');
-	assert.deepEqual(homeLog(env), [`defer add dns-writes-through-kluster (${KEY})`]);
+	assert.deepEqual(homeLog(env), [`defer add dns-writes-through-kluster (${KEY})`, 'hand edits']);
 	assert.match((await defer(repo, env, ['add', '--summary', 'x'])).error ?? '', /--layer/);
 	assert.match((await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'x', '--id', 'Bad Id'])).error ?? '', /lower-case/);
 });

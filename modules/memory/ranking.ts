@@ -15,6 +15,7 @@ export type Tier = (typeof TIERS)[number];
 const KIND_TIER: Readonly<Record<SourceKind, Tier>> = {
 	memory: 'long-term',
 	deferred: 'long-term',
+	note: 'long-term',
 	doc: 'long-term',
 	task: 'short-term',
 	archive: 'archive',
@@ -29,7 +30,7 @@ export const RELEVANT_SHARE = 0.25;
 
 export interface Rankable {
 	kind: SourceKind;
-	/** A Memory record or a deferred item that is closed (it no longer holds), or an archived Task Record. */
+	/** A Memory record, a deferred item or a Note that is closed (it no longer holds), or an archived Task Record. */
 	closed?: boolean;
 	score: number;
 }

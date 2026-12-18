@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # kalfa-hook <harness> <event>: the fast path in front of `kalfa setup hook`. A hook
 # fires on every tool call, so Node starts only when a handler can run here:
-# the Core handles the event, or the event table lists it and the payload
+# the Core or a core Module handles the event (some only for a payload that
+# matches its filter, which is built in too), or the event table lists it and the payload
 # matches the table's filter for it, if it has one, or the session's context is
 # at least the table's size for it (read by the Adapter's probe).
 # The table: in a repository with kalfa.yaml, its own (the machine's Modules
@@ -74,6 +75,14 @@ untyped='@UNTYPED_PROMPT@'
 [[ $event == prompt.submit && -e $typed && ! $input =~ $untyped ]] && echo 2> /dev/null > "$typed"
 
 case " @CORE_EVENTS@ " in *" $event "*) run "$@" ;; esac
+# The events that the core Modules handle only for some payloads: lines of an event table, in quotes as above.
+tab=$'\t'
+core_filters=$'\n''@CORE_FILTERS@'
+if [[ $core_filters == *$'\n'"$event$tab"* ]]; then
+	filter=${core_filters#*$'\n'"$event$tab"}
+	filter=${filter%%$'\n'*}
+	[[ $input =~ $filter ]] && run "$@"
+fi
 config=${XDG_CONFIG_HOME:-$HOME/.config}/kalfa/config.yaml
 root=$PWD
 until [[ -e $root/.git || $root == / ]]; do
@@ -97,7 +106,6 @@ context_from() {
 	size=$(probe size)
 	[[ -z $size ]] || ((size >= $1))
 }
-tab=$'\t'
 while IFS= read -r line; do
 	[[ $line == "$event" ]] && run "$@"
 	[[ $line == "$event$tab"* ]] || continue

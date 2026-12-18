@@ -10,7 +10,8 @@ import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
-import { isEmptyShare, leavingNotes, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { isEmptyShare, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { leavingNotes } from '../../core/planner/leaving-notes.ts';
 import { mainCheckout } from '../../core/private-dir.ts';
 import { loadProject } from '../../core/project.ts';
 import { refreshEachHarness } from '../../core/rules/session.ts';
@@ -98,7 +99,7 @@ function add(threadsToShare: ThreadsToShare) {
 				io.out(`${key} is a Shared project already, and nothing of it is in the Local home`);
 				return 0;
 			}
-			io.out([`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share)), ...leavingNotes(homes.local, share)].join('\n'));
+			io.out([`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share)), ...leavingNotes(homes, share)].join('\n'));
 			io.out('What is in the Shared home goes to every machine that syncs, and stays in its history. To share it: kalfa sync add --yes');
 			return 0;
 		}
