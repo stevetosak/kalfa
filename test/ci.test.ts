@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { faults, type Job } from '../scripts/ci-verdict.ts';
+import { type Job as MacosJob, lastResult, type Run } from '../scripts/macos-result.ts';
 import { onlyPages } from '../scripts/pages-only.ts';
 
 test('a change of pages alone is told from any other', () => {
@@ -44,5 +45,17 @@ test('the required check passes only when each group passed or was left out by "
 test('the required check always runs, and reads every test group of the workflow', () => {
 	const { jobs } = parse(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')) as { jobs: Record<string, { if?: string; needs?: string[] }> };
 	assert.equal(jobs['test']?.if, 'always()');
-	assert.deepEqual([...(jobs['test']?.needs ?? []), 'test', 'leak-scan'].sort(), Object.keys(jobs).sort());
+	assert.deepEqual([...(jobs['test']?.needs ?? []), 'test', 'leak-scan', 'macos-on-main'].sort(), Object.keys(jobs).sort());
+});
+
+test('main is red on macOS when a job failed on a runner; a run without a runner or a cancelled one leaves the result of the run before it', () => {
+	const run = (id: number, conclusion: string | null): Run => ({ id, conclusion, status: conclusion ? 'completed' : 'in_progress', head_sha: 'a', html_url: '' });
+	const job = (conclusion: string, runner_id: number): MacosJob => ({ name: 'unit', conclusion, runner_id });
+	const [going, green, noRunner, stopped, red] = [run(5, null), run(4, 'success'), run(3, 'failure'), run(2, 'cancelled'), run(1, 'failure')];
+	const jobs: Record<number, MacosJob[]> = { 3: [job('success', 7), job('cancelled', 0)], 2: [job('cancelled', 7)], 1: [job('failure', 7)] };
+	const last = (...runs: Run[]) => lastResult(runs, ({ id }) => jobs[id] ?? []);
+
+	assert.deepEqual(last(going, noRunner, stopped, red, green), { run: red, failed: ['unit'] });
+	assert.deepEqual(last(noRunner, green, red), { run: green, failed: [] });
+	assert.equal(last(going, noRunner, stopped), undefined);
 });
