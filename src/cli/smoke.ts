@@ -309,7 +309,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		name: 'memory: the memory Module turns on; kalfa memory writes records in the Memory home and refuses a rule; session.start holds the Personal and the project layer, and no instruction file is written',
 		run(world) {
 			const off = exec(world, 'kalfa', ['memory', 'list']);
-			expect(off.status === 1 && off.stderr.includes('the memory Module is not on here'), `kalfa memory ran with the memory Module off (exit ${off.status}): ${off.stderr.trim()}`);
+			expect(off.status === 1 && off.stderr.includes('the Module memory is off here'), `kalfa memory ran with the memory Module off (exit ${off.status}): ${off.stderr.trim()}`);
 			cpSync(join(world.packageRoot, 'modules', 'memory'), join(world.root, 'modules', 'memory'), { recursive: true });
 			changeProject(world, { modules: [...parse(read(world, 'kalfa.yaml')).modules, 'memory'] });
 			kalfa(world, ['setup', 'build']);
