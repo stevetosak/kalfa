@@ -6,9 +6,12 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFil
 import { dirname, join } from 'node:path';
 import { tempDir } from '../../test/helpers.ts';
 
+/** No git of a test leaves work in the background, which changes `.git` while stateOf reads it. */
+const NO_BACKGROUND = ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
+
 /** git with an identity, for what a person does in a checkout; its output, trimmed. A machine can have git-lfs, and no test has a server for it. */
 export const git = (cwd: string, ...args: string[]): string =>
-	execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } }).trim();
+	execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...NO_BACKGROUND, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } }).trim();
 
 /** Runs `run` with these variables in the environment of this process, as what starts kalfa can set them. */
 export async function withEnv<T>(env: Record<string, string>, run: () => Promise<T>): Promise<T> {

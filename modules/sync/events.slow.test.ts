@@ -313,6 +313,13 @@ const isFree = (path: string): boolean => {
 	return Boolean(lock);
 };
 
+/**
+ * Whether a process holds the lock, seen from SQLite's journal beside it, which
+ * is there as long as the lock is held. isFree takes the lock for a moment, and
+ * a waiter that starts in that moment finds it taken and ends.
+ */
+const isHeld = (path: string): boolean => existsSync(`${path}-journal`);
+
 test("turns that end at the same moment send everything; a turn's end says nothing, and one that changed nothing sends nothing", async () => {
 	const { one, two, bare, tip } = await twoMachines();
 	const repo = checkout();
@@ -406,11 +413,11 @@ test('after the idle minutes one process of the machine sends what was changed b
 	const { status, stderr } = add('first');
 	assert.equal(status, 0, stderr);
 	assert.equal(tip(), before, 'a write itself sends nothing');
-	await until(() => !isFree(waiterPath(one.home)), 'one process waits');
+	await until(() => isHeld(waiterPath(one.home)), 'one process waits');
 	assert.equal(add('second').status, 0);
 	writeFileSync(join(one.home, one.path('by-hand')), recordText('By hand'));
-	await until(() => isFree(waiterPath(one.home)), 'the process ends by itself');
-	assert.equal(tip(), one.state().head);
+	// On a slow machine the first process can end before the second rule is written, which then starts another one.
+	await until(() => !isHeld(waiterPath(one.home)) && tip() === one.state().head, 'the process ends by itself, with all sent');
 	await two.synced();
 	assert.ok(two.read(two.path('by-hand')));
 });
