@@ -43,11 +43,11 @@ Each point has a recommendation, which is what the ADR describes.
 **Done when:** the Operator has answered each point below, the ADR and this page say
 so, the ADR is `accepted` and this Plan `active`, and both are merged.
 
-- [ ] **The five states**: `inbox`, `deferred`, `ready`, `done`, `dropped`. Recommended as they are. The alternative is no `dropped`, with the reason in a `done`; then a list of finished work also holds what was never made.
-- [ ] **Who may defer.** booster's sort sets Later by itself today: it did so for 6 of the 7 cards that have the mark. Later becomes `deferred`, and an agent defers only on the Operator's word. Recommended: the sort stops doing it and leaves such a Note in the inbox; the 7 cards move as `deferred`, as they stand on the board now. The alternative is to let the sort defer what nobody gave a place, with less to look through in the inbox and the risk that an idea leaves it unseen.
-- [ ] **A deferred item that is taken on.** Recommended: it becomes `done` and its result names the Plan or the Task, which is the record from then on. The alternative is that it stays open until that work is finished, which shows one piece of work twice.
-- [ ] **A Note of no project stays on its machine.** Recommended, as today. The alternative is the Personal layer, which travels; an idea from a folder that nobody shared would travel with it. A Note that is true everywhere can be put into the Personal layer by name.
-- [ ] **`ready` needs `--operator`, which an agent's shell refuses.** Recommended. It guards against a mistake and not against an agent that hides the command. A real wall would be a secret that only booster's window has, which is more to build and to lose.
+- [x] **The five states**: `inbox`, `deferred`, `ready`, `done`, `dropped`. Decided by the Operator on 2026-12-18: the five as they are, with `dropped` apart from `done`.
+- [x] **Who may defer.** Decided by the Operator on 2026-12-18: booster's sort no longer sets `deferred` by itself and leaves such a Note in the inbox, an agent defers only on the Operator's word, and the 7 cards with the mark Later move as `deferred`.
+- [x] **A deferred item that is taken on.** Decided by the Operator on 2026-12-18: it becomes `done`, and its result names the Plan or the Task, which is the record from then on.
+- [x] **A Note of no project.** Decided by the Operator on 2026-12-18: it stays on its machine, and one that is put into the Personal layer by name travels.
+- [x] **The guard of `ready`.** Decided by the Operator on 2026-12-18: `ready` needs `--operator`, which an agent's shell refuses; it guards against a mistake and not against an agent that hides the command.
 - [ ] **What ends.** Recommended: `kalfa notes`, `kalfa defer` and `migrate --back` end with part 8, and the skill `/defer` stays. Commands have no short names by the Operator's decision on the CLI, and `defer` would be a second name for Notes in one state. The alternative is to keep it as `kalfa planner defer`, with the familiar `take` and `drop`.
 - [x] **The names and the order with the new shape of the CLI** (ADR 0007, Task `docs-cli-shape`). Decided by the Operator on 2026-12-18: every command is `kalfa <module> <command>`, with no short form, so it is `kalfa planner note`; the step with the names is built first, then this Plan with the output form beside it, and the commands of `planner` get the new output last.
 
@@ -93,7 +93,7 @@ start once the JSON shapes of part 3 are merged.
 - [ ] **booster: read through `kalfa planner note list`.** The folders are watched only as a sign to ask again. A Note without words, one with an id that is a slug, one of the Personal layer and the state `dropped` all have a way to be drawn.
 - [ ] **booster: write through `kalfa planner note apply`** where the form is 2. A change shows at once, a stale base is made again on the current Note, and a text waits in the state folder until kalfa has answered.
 - [ ] **booster: its own block** with its schema number, and the asides and starts where they are now.
-- [ ] **booster: `booster card`** shapes and links through kalfa, with the rights of an agent. What only the board knows (`wait`, the marks, the pull request) stays there. The sort follows the Operator's answer in part 1.
+- [ ] **booster: `booster card`** shapes and links through kalfa, with the rights of an agent. What only the board knows (`wait`, the marks, the pull request) stays there. The sort no longer sets a Note to `deferred` by itself; one that it finds no place for stays in the inbox.
 
 ## 6. The releases, and the move
 

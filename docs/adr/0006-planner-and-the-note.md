@@ -59,7 +59,7 @@ forms in the Module's folder that rule would turn around. What stays in the Modu
 no Task yet** (decided). It replaces the card and the deferred item as things. A
 card is how booster draws a Note, and the Operator's own text in it is its words.
 
-**It has one of five states** (proposed):
+**It has one of five states** (decided):
 
 | State | Meaning | Who sets it |
 |---|---|---|
@@ -82,7 +82,7 @@ Operator gave a Note themselves is listed in its `yours`, and an agent's change 
 that is refused, as booster does today. An agent never writes `words`: its own text
 goes into `body`, so that words are always the Operator's.
 
-**`ready` is refused to an agent in two places** (proposed). kalfa takes the rights
+**`ready` is refused to an agent in two places** (decided). kalfa takes the rights
 of the Operator only with the flag `--operator`: for `ready`, for a change of
 `words` or of what is in `yours`, for a removal, and for a move into the Shared
 home. Without it the command refuses, on every harness. The Module then refuses
@@ -183,7 +183,7 @@ The first and the last exist today; the second is new and takes the deferred ite
 of the Personal layer (2 on 2026-12-18). The command calls them `--layer project`,
 `personal` and `machine`. In a Local project `--layer personal` names the local
 Personal layer, as for every record. A Note with no project is not put into the
-Personal layer by itself (proposed): its words come from a folder of which nobody
+Personal layer by itself (decided): its words come from a folder of which nobody
 said that it may be shared, and one that stayed by mistake is moved with one step,
 while one that was sent cannot be called back.
 
