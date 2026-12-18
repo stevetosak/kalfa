@@ -2,13 +2,13 @@
 title: "The planner: the work data in one core Module, and booster's cards and the deferred items as one Note"
 description: "The steps of ADR 0006: core and optional Modules, the Module planner in place of plans, the Note with its JSON contract, booster as a consumer that writes through kalfa, and the move of the cards, topics and deferred items with none lost."
 type: plan
-status: proposed
+status: active
 topics: [tooling, memory]
 ---
 
 [ADR 0006](adr/0006-planner-and-the-note.md) has the design and its reasons. This
 Plan has the steps, their order over two repositories and two machines, and the
-points that the Operator still decides.
+Operator's answers on the points that were open.
 
 **Done when:** the core Module `planner` and the Note are live on kalfa's main;
 booster reads and writes Notes through kalfa only; the cards, topics and deferred
@@ -38,7 +38,8 @@ file by converting it back, and can be taken back until the very end.
 
 ## 1. The Operator's yes
 
-Each point has a recommendation, which is what the ADR describes.
+The Operator said yes to the design on 2026-12-18. The answers are what the ADR
+describes.
 
 **Done when:** the Operator has answered each point below, the ADR and this page say
 so, the ADR is `accepted` and this Plan `active`, and both are merged.
@@ -48,7 +49,7 @@ so, the ADR is `accepted` and this Plan `active`, and both are merged.
 - [x] **A deferred item that is taken on.** Decided by the Operator on 2026-12-18: it becomes `done`, and its result names the Plan or the Task, which is the record from then on.
 - [x] **A Note of no project.** Decided by the Operator on 2026-12-18: it stays on its machine, and one that is put into the Personal layer by name travels.
 - [x] **The guard of `ready`.** Decided by the Operator on 2026-12-18: `ready` needs `--operator`, which an agent's shell refuses; it guards against a mistake and not against an agent that hides the command.
-- [ ] **What ends.** Recommended: `kalfa notes`, `kalfa defer` and `migrate --back` end with part 8, and the skill `/defer` stays. Commands have no short names by the Operator's decision on the CLI, and `defer` would be a second name for Notes in one state. The alternative is to keep it as `kalfa planner defer`, with the familiar `take` and `drop`.
+- [x] **What ends.** Decided by the Operator on 2026-12-18: `kalfa notes`, `kalfa defer` and `migrate --back` end with part 8, and the skill `/defer` stays.
 - [x] **The names and the order with the new shape of the CLI** (ADR 0007, Task `docs-cli-shape`). Decided by the Operator on 2026-12-18: every command is `kalfa <module> <command>`, with no short form, so it is `kalfa planner note`; the step with the names is built first, then this Plan with the output form beside it, and the commands of `planner` get the new output last.
 
 ## 2. Core Modules, and planner in place of plans
