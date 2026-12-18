@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-18
 ---
 
@@ -17,7 +17,7 @@ That day the Operator asked for readable output, the shape
 and those of an agent. This ADR says what form that takes, and the
 [Plan](../plan-cli-shape.md) has the steps. The names, the boundary, the end of the
 old names, the one form of output and the order of the builds are the Operator's
-decisions; the details below them are proposed here.
+decisions, and the Operator accepted the details below them the same day.
 
 ## The shape
 

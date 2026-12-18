@@ -2,7 +2,7 @@
 title: "The shape of the CLI: kalfa <module> <command>, an audience per command, and one form of output"
 description: "The steps of ADR 0007: the command tree with its old names, the new output Module by Module, the callers, and the end of the old names; with the map of every command and samples of the output."
 type: plan
-status: proposed
+status: active
 topics: [tooling, agents]
 ---
 
@@ -210,7 +210,7 @@ kalfa board is now kalfa herdr board
 
 **Done when:** the Operator said yes to the ADR and this page; the ADR is `accepted`, this Plan `active`, and both are merged.
 
-- [ ] The map, the samples and the order.
+- [x] The map, the samples and the order (2026-12-18).
 
 ## 2. The names
 
