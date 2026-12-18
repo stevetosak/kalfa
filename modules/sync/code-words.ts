@@ -57,9 +57,9 @@ function leftThere({ untracked, 'left-out': leftOut }: CodeBundle): string {
 
 /** What another machine has of a checkout, in one line, with the command. */
 export function codeLine({ machine, bundle, held, problem }: CodeThere, now: Date): string {
-	if (held) return `Unfinished code on ${machine} that did not go out: ${placeWords(held)}. kalfa away on ${machine} says why.`;
+	if (held) return `Unfinished code on ${machine} that did not go out: ${placeWords(held)}. kalfa sync away on ${machine} says why.`;
 	if (!bundle) return `Unfinished code on ${machine} cannot be read here: ${problem}`;
-	const command = `kalfa pickup ${bundle.branch}`;
+	const command = `kalfa sync pickup ${bundle.branch}`;
 	if (!hasCode(bundle)) return `The work here on ${placeWords(bundle)} went on on ${machine}, and origin has all of it. To bring the checkout here up to it: ${command}`;
 	return `Unfinished code on ${machine}: ${placeWords(bundle)}: ${codeWords(bundle)}, as of ${ago(new Date(bundle.made), now)}${leftThere(bundle)}. To go on with it here: ${command}`;
 }

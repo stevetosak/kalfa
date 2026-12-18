@@ -96,7 +96,7 @@ test('space new with the defaults: the plugin Workspace repository, a new Task o
 	assert.equal(run.asked[5]!.default, 'docs/plan-side.md', 'the only active Plan is the default');
 
 	assert.equal(readRecord(main, 'feat-side', env)?.header.plan, 'docs/plan-side.md');
-	assert.equal(run.io.stdout[0], `The same with flags:\n  kalfa space open ${main} --task feat/side 'Side work' --done-when 'it works' --plan docs/plan-side.md --preset pair`);
+	assert.equal(run.io.stdout[0], `The same with flags:\n  kalfa herdr space open ${main} --task feat/side 'Side work' --done-when 'it works' --plan docs/plan-side.md --preset pair`);
 	assert.match(run.starts[0]!.at(-1)!, /Continue the kalfa Task feat-side/);
 	assert.deepEqual(run.starts[1]!.slice(run.starts[1]!.indexOf('--') + 1), ['-n', 'feat-side review', '--model', 'haiku']);
 	assert.ok(run.herdr.calls.filter((c) => c[1] === 'create').every((c) => c.includes(join(dir, 'proj.worktrees', 'feat-side'))));
@@ -107,7 +107,7 @@ test('space new with changed values: no Plan, another base, a model per tab and 
 	git(origin, 'branch', 'release', 'HEAD');
 	const answers: Answer[] = ['proj', 'New Task', 'feat/rel', 'Fix the release', 'release builds', 'No Plan', 'origin/release', 'pair', 'opus', 'sonnet', 'My own text', "Read the release's notes", true];
 	const run = await form(answers, env);
-	const command = `kalfa space open ${main} --task feat/rel 'Fix the release' --done-when 'release builds' --base origin/release --preset pair --model claude=opus --model review=sonnet --prompt 'Read the release'\\''s notes'`;
+	const command = `kalfa herdr space open ${main} --task feat/rel 'Fix the release' --done-when 'release builds' --base origin/release --preset pair --model claude=opus --model review=sonnet --prompt 'Read the release'\\''s notes'`;
 	assert.equal(run.io.stdout[0], `The same with flags:\n  ${command}`);
 	assert.equal(readRecord(main, 'feat-rel', env)?.header.plan, undefined);
 	assert.deepEqual(
@@ -128,12 +128,12 @@ test('space new on an open Task: the Task is chosen from the open ones, the Work
 
 	const reopened = await form([DEFAULT, 'Open Task', 'feat-side', 'solo', DEFAULT, 'No prompt', true], env);
 	assert.deepEqual(reopened.asked[1]!.choices, ['New Task', 'Open Task', 'Workspace only']);
-	assert.equal(reopened.io.stdout[0], `The same with flags:\n  kalfa space open ${main} --task feat/side --preset solo --no-prompt`);
+	assert.equal(reopened.io.stdout[0], `The same with flags:\n  kalfa herdr space open ${main} --task feat/side --preset solo --no-prompt`);
 	assert.equal(reopened.starts[0]!.at(-1), 'feat-side', 'no prompt');
 
 	const workspace = await form([DEFAULT, 'Workspace only', 'solo', DEFAULT, DEFAULT, true], env, [{ workspace_id: 'w3', label: 'proj' }]);
 	assert.deepEqual(workspace.asked.at(-2)!.choices, ['No prompt', 'My own text'], 'no Task: no successor prompt');
-	assert.equal(workspace.io.stdout[0], `The same with flags:\n  kalfa space open ${main} --preset solo`);
+	assert.equal(workspace.io.stdout[0], `The same with flags:\n  kalfa herdr space open ${main} --preset solo`);
 	assert.ok(workspace.herdr.calls.some((c) => c[0] === 'tab' && c[1] === 'create' && c.includes(main)), 'the Preset tab opens in the main checkout');
 });
 
@@ -142,8 +142,8 @@ test('space new refuses a bad branch name and takes no arguments; the command li
 	await assert.rejects(form([DEFAULT, DEFAULT, 'bad..branch'], env), /not a valid branch name/);
 	const script = scripted([]);
 	await assert.rejects(spaceCommand(new Map(), { prompter: script.prompter }).run(['new', 'proj'], captureIo('/', env)), /does not take positional arguments/);
-	assert.equal(spaceOpenCommand({ main: '/home/x/my repo' }, { HOME: '/home/x' }), "kalfa space open '~/my repo'");
-	assert.equal(spaceOpenCommand({ main: '/home/x/repo' }, { HOME: '/home/x' }), 'kalfa space open ~/repo');
+	assert.equal(spaceOpenCommand({ main: '/home/x/my repo' }, { HOME: '/home/x' }), "kalfa herdr space open '~/my repo'");
+	assert.equal(spaceOpenCommand({ main: '/home/x/repo' }, { HOME: '/home/x' }), 'kalfa herdr space open ~/repo');
 });
 
 test('space new --mode: new asks no mode; open offers an open Task or the Workspace; --hold-on-error keeps an error until Enter', async () => {
@@ -158,7 +158,7 @@ test('space new --mode: new asks no mode; open offers an open Task or the Worksp
 
 	const held = await form([DEFAULT, 'bad..branch', DEFAULT], env, [], ['--mode', 'new', '--hold-on-error']);
 	assert.equal(held.code, 1);
-	assert.match(held.io.stderr.join('\n'), /kalfa space: .*not a valid branch name/);
+	assert.match(held.io.stderr.join('\n'), /kalfa herdr space: .*not a valid branch name/);
 	assert.equal(held.asked.at(-1)!.message, 'Press Enter to close');
 	await assert.rejects(form([], env, [], ['--mode', 'later']), /--mode later: give new or open/);
 });

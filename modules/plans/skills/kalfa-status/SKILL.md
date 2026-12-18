@@ -1,6 +1,6 @@
 ---
 name: kalfa-status
-description: Shows a summary of the open work of the current kalfa repository - active and proposed Plans with their next step, open Tasks, deferred items from the deferred list, and the Plan faults that `kalfa plan check` finds. Use when the Operator types /kalfa-status, or asks what is open, what is deferred, what Plans or Tasks are active, or where the work stands.
+description: Shows a summary of the open work of the current kalfa repository - active and proposed Plans with their next step, open Tasks, deferred items from the deferred list, and the Plan faults that `kalfa planner plan check` finds. Use when the Operator types /kalfa-status, or asks what is open, what is deferred, what Plans or Tasks are active, or where the work stands.
 ---
 
 # kalfa status
@@ -13,13 +13,13 @@ A read-only summary. It changes nothing: no `task start`, `task close`,
 1. If the repository has no `kalfa.yaml`, say that it is not a kalfa project
    and stop.
 2. Run these together:
-   - `kalfa plan list` — the open Plans: status (`active` or `proposed`),
+   - `kalfa planner plan list` — the open Plans: status (`active` or `proposed`),
      steps done and the next step.
-   - `kalfa task list` — every Task Record. Keep only the rows with `open`.
+   - `kalfa planner task list` — every Task Record. Keep only the rows with `open`.
    - `kalfa defer list` — the open deferred items of this repository and of
      the Personal layer, with the condition that brings each back.
-   - `kalfa plan check` — Plan parts without a **Done when:** line, and other faults.
-3. For each open Task, run `kalfa task show --task <id>`. Take:
+   - `kalfa planner plan check` — Plan parts without a **Done when:** line, and other faults.
+3. For each open Task, run `kalfa planner task show --task <id>`. Take:
    - `done-when` and `plan` from the front matter,
    - the **Next:** of the LAST Section only. If there is no Section, say
      "no Section yet".
@@ -54,7 +54,7 @@ A read-only summary. It changes nothing: no `task start`, `task close`,
 ```
 
 - A section with nothing in it is one line: "Proposed Plans: none."
-- If `kalfa plan check` finds nothing, write "Plan check: no faults."
+- If `kalfa planner plan check` finds nothing, write "Plan check: no faults."
 - A Task whose Next step waits for the Operator comes first, and its first
   line starts with **Waits for you:**. Other Tasks show "Next:" in that place.
 - A Task's Next step can be out of date (for example, a PR it waits for is

@@ -1,4 +1,4 @@
-// `kalfa space open`: a repository's Workspace in Herdr, set up from a Preset.
+// `kalfa herdr space open`: a repository's Workspace in Herdr, set up from a Preset.
 // The Workspace is the one labelled with the main checkout's folder name, as
 // the successor and the board find it. A Preset is the Operator's own: an
 // ordered list of tabs in the machine settings (`settings.herdr.presets`),
@@ -165,7 +165,7 @@ export interface TaskRequest {
 	base?: string;
 }
 
-/** What `kalfa space open` and the `kalfa space new` form both ask for. */
+/** What `kalfa herdr space open` and the `kalfa herdr space new` form both ask for. */
 export interface SpaceRequest {
 	/** The repository's main checkout (see resolveRepo). */
 	main: string;
@@ -265,6 +265,6 @@ function herdrStep<T>(step: () => T): T {
 		return step();
 	} catch (error) {
 		if (error instanceof KalfaError || error instanceof UsageError) throw error;
-		throw new KalfaError(`kalfa space opens Herdr tabs, and herdr failed: ${errorText(error)}`);
+		throw new KalfaError(`kalfa herdr space opens Herdr tabs, and herdr failed: ${errorText(error)}`);
 	}
 }

@@ -1,6 +1,6 @@
 // The size of the last session start's context, per repository and harness,
 // against the harness's cap on one hook's context. The hook records it;
-// `kalfa doctor` reports it. It lives in the cache folder: losing it only
+// `kalfa setup doctor` reports it. It lives in the cache folder: losing it only
 // means doctor waits for the next session start.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

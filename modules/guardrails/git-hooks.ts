@@ -1,4 +1,4 @@
-// The guardrails Module's part of `kalfa install`: a git hooks folder for the
+// The guardrails Module's part of `kalfa setup install`: a git hooks folder for the
 // agent's git only. The step writes the folder in the machine data folder and
 // asks for three entries in the environment of the agent's commands, which set
 // `core.hooksPath` to it (git 2.31 and later read config from the environment).

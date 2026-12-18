@@ -238,7 +238,7 @@ function changedFiles(home: string): ChangedFile[] {
 		.map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
 }
 
-/** What stands in the way of this kalfa in the home: a conflict that stops every write, or a format that is newer. For the session start and `kalfa doctor`. */
+/** What stands in the way of this kalfa in the home: a conflict that stops every write, or a format that is newer. For the session start and `kalfa setup doctor`. */
 export function homeProblems(home: string): string[] {
 	const problemOf = (check: () => string | undefined): string | undefined => {
 		try {

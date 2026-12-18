@@ -44,9 +44,9 @@ test('a build writes skills, rules and approvals, keeps the Operator entries, an
 	assert.equal(read(root, '.claude/skills/push-gate/SKILL.md'), '---\nname: push-gate\n---\nGate.\n');
 	assert.equal(
 		read(root, '.claude/rules/kalfa-guardrails-infra.md'),
-		"---\npaths:\n  - core/**/*.yaml\n---\n<!-- Written by kalfa build from the Module 'guardrails'. Change the Module, not this file. -->\n\nPin every image.\n",
+		"---\npaths:\n  - core/**/*.yaml\n---\n<!-- Written by kalfa setup build from the Module 'guardrails'. Change the Module, not this file. -->\n\nPin every image.\n",
 	);
-	assert.match(read(root, '.claude/rules/kalfa-docs-always.md'), /^<!-- Written by kalfa build[\s\S]*Write a Log\.\n$/);
+	assert.match(read(root, '.claude/rules/kalfa-docs-always.md'), /^<!-- Written by kalfa setup build[\s\S]*Write a Log\.\n$/);
 	assert.deepEqual(JSON.parse(read(root, SETTINGS)), { permissions: { allow: ['Bash(ls)'], ask: ['Bash(terraform *)', 'Bash(kubectl apply *)'] }, model: 'x' });
 
 	assert.deepEqual(await run(root), { code: 0, out: 'claude:\n  4 file(s) unchanged' });
@@ -78,7 +78,7 @@ test('a file changed by hand is refused, nothing is written, and --force overwri
 	await run(root);
 	writeFileSync(join(root, '.claude/rules/kalfa-guardrails-infra.md'), 'my edit\n');
 	setModules(root, '[guardrails, docs]');
-	await assert.rejects(run(root), /kalfa build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-infra\.md: changed by hand since the last build/);
+	await assert.rejects(run(root), /kalfa setup build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-infra\.md: changed by hand since the last build/);
 	assert.equal(existsSync(join(root, '.claude/rules/kalfa-docs-always.md')), false);
 	assert.equal((await run(root, '--force')).code, 0);
 	assert.match(read(root, '.claude/rules/kalfa-guardrails-infra.md'), /Pin every image/);
@@ -120,7 +120,7 @@ test('two Modules that write the same file, or an unknown Module, are refused', 
 	await assert.rejects(run(repo('[nope]')), /unknown Module 'nope'/);
 	const bare = gitRepo({ '.gitignore': '.kalfa/\n' });
 	mkdirSync(join(bare, 'sub'));
-	await assert.rejects(build.run([], captureIo(join(bare, 'sub'))), /no kalfa\.yaml .*; run kalfa init/);
+	await assert.rejects(build.run([], captureIo(join(bare, 'sub'))), /no kalfa\.yaml .*; run kalfa setup init/);
 });
 
 // A local upstream with two commits; the Module pins the older one.

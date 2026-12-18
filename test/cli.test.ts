@@ -12,13 +12,13 @@ test('--version prints the package version', async () => {
 test('no command prints the usage and exits 2', async () => {
 	const io = captureIo(tempDir());
 	assert.equal(await main([], io), 2);
-	assert.match(io.stderr.join('\n'), /Usage: kalfa <command>/);
+	assert.match(io.stderr.join('\n'), /Usage: kalfa <module> <command>/);
 });
 
 test('an unknown command exits 2', async () => {
 	const io = captureIo(tempDir());
 	assert.equal(await main(['frobnicate'], io), 2);
-	assert.match(io.stderr.join('\n'), /unknown command 'frobnicate'/);
+	assert.match(io.stderr.join('\n'), /^kalfa: there is no Module 'frobnicate'\nSee: kalfa --help$/);
 });
 
 test('an inherited object key is not a command', async () => {
@@ -27,24 +27,24 @@ test('an inherited object key is not a command', async () => {
 
 test('an unknown option exits 2 with the command usage', async () => {
 	const io = captureIo(tempDir());
-	assert.equal(await main(['doctor', '--bogus'], io), 2);
-	assert.match(io.stderr.join('\n'), /Usage: kalfa doctor/);
+	assert.equal(await main(['setup', 'doctor', '--bogus'], io), 2);
+	assert.match(io.stderr.join('\n'), /Usage: kalfa setup doctor/);
 });
 
 test('doctor outside a repository', async () => {
 	const io = captureIo(tempDir());
-	assert.equal(await main(['doctor'], io), 0);
+	assert.equal(await main(['setup', 'doctor'], io), 0);
 	assert.match(io.stdout.join('\n'), /not found, defaults[\s\S]*project: none/);
 });
 
 test('doctor names the enabled Modules', async () => {
 	const io = captureIo(tempRepo({ 'kalfa.yaml': 'schema: 1\nmodules: [docs, guardrails]\n' }));
-	assert.equal(await main(['doctor'], io), 0);
+	assert.equal(await main(['setup', 'doctor'], io), 0);
 	assert.match(io.stdout.join('\n'), /Modules: docs, guardrails/);
 });
 
 test('doctor reports a broken project file and exits 1', async () => {
 	const io = captureIo(tempRepo({ 'kalfa.yaml': 'schema: 9\n' }));
-	assert.equal(await main(['doctor'], io), 1);
-	assert.match(io.stderr.join('\n'), /^kalfa doctor: .*schema 9 is newer/);
+	assert.equal(await main(['setup', 'doctor'], io), 1);
+	assert.match(io.stderr.join('\n'), /^kalfa setup doctor: .*schema 9 is newer/);
 });

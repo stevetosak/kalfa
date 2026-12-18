@@ -452,3 +452,10 @@ several is gone: the layer of the store apart from the repository's own, an
 Agent's Rule pack in other repositories, and the `--repo` of `kalfa worker`. So
 these amendments are built; what the Plan still has open is their proof in use
 and the move of a few records.
+
+Since 2026-12-18 the Module that holds all this is called `agents` and no longer
+`requests`, since the requests are one part of it beside the registry and the
+sessions. Its commands are `kalfa agents list`, `kalfa agents request`, `kalfa agents
+worker` and `kalfa agents orchestrator`; the names in this ADR go on as their old
+names ([ADR 0007](0007-cli-shape.md)). A `modules:` list that still has `requests`
+turns the Module on as before.

@@ -1,13 +1,14 @@
 // The boundary between the two homes (ADR 0004), over every command of kalfa:
 // nothing from a Local project changes the Shared home, and a session in a
-// Shared project gets nothing from the Local one. The commands come from the
-// usage texts, so a new one fails here until it is in one of the tables.
+// Shared project gets nothing from the Local one. The commands come from
+// the tree, so a new one fails here until it is in one of the tables.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands } from '../src/cli/main.ts';
+import { entriesOf } from '../src/cli/tree.ts';
 import { as, COMMON, filled, git, LOCAL, NOTE_WORD, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
 
 type World = Awaited<ReturnType<typeof filled>>;
@@ -25,15 +26,15 @@ const add = (layer: string, id: string): Step => ({ args: ['memory', 'add', '--t
 
 function hook(event: 'session.start' | 'prompt.submit', payload: Record<string, unknown>): Step {
 	const name = { 'session.start': 'SessionStart', 'prompt.submit': 'UserPromptSubmit' }[event];
-	return { args: ['hook', 'claude', event], stdin: JSON.stringify({ session_id: 's1', hook_event_name: name, ...payload }), session: as(LOCAL, 'main') };
+	return { args: ['setup', 'hook', 'claude', event], stdin: JSON.stringify({ session_id: 's1', hook_event_name: name, ...payload }), session: as(LOCAL, 'main') };
 }
 
 const thread = threadOf(LOCAL);
 const receiver = { in: 'local2', session: as(`${LOCAL}-two`, 'request') } as const;
 const asker = { session: as(LOCAL, 'request') } as const;
-const taken: Step = { args: ['request', 'take', thread], ...receiver };
-const answered: Step[] = [taken, { args: ['request', 'answer', thread], stdin: 'Done, with its proof.', ...receiver }];
-const asked: Step[] = [taken, { args: ['request', 'ask', thread], stdin: 'Which one?', ...receiver }];
+const taken: Step = { args: ['agents', 'request', 'take', thread], ...receiver };
+const answered: Step[] = [taken, { args: ['agents', 'request', 'answer', thread], stdin: 'Done, with its proof.', ...receiver }];
+const asked: Step[] = [taken, { args: ['agents', 'request', 'ask', thread], stdin: 'Which one?', ...receiver }];
 const PARTS = '**Done:** The work.\n**Remember:** - A finding.\n**Next:** Nothing.\n';
 
 const PER_LAYER = ['personal', 'project'];
@@ -45,43 +46,42 @@ const WRITES: Record<string, Step[][]> = {
 	'memory confirm': PER_LAYER.map((layer) => [{ args: ['memory', 'confirm', own(layer, 'fact'), 'checked'] }]),
 	'memory label': PER_LAYER.map((layer) => [{ args: ['memory', 'label', own(layer, 'fact'), '--machine', 'box'] }]),
 	'memory close': PER_LAYER.map((layer) => [{ args: ['memory', 'close', own(layer, 'fact'), 'done'] }]),
-	'rule add': [['personal'], ['project'], ['agent'], ['personal', '--path', 'src/**'], ['personal', '--skill', 'Use when moving']].map(([layer, ...form]) => [
-		{ args: ['rule', 'add', '--layer', layer!, '--summary', 'A new rule', ...form], stdin: 'Its reasons.' },
+	'rules add': [['personal'], ['project'], ['agent'], ['personal', '--path', 'src/**'], ['personal', '--skill', 'Use when moving']].map(([layer, ...form]) => [
+		{ args: ['rules', 'add', '--layer', layer!, '--summary', 'A new rule', ...form], stdin: 'Its reasons.' },
 	]),
-	'rule change': PER_LAYER.map((layer) => [{ args: ['rule', 'change', own(layer, 'rule'), '--summary', 'It changed'] }]),
-	'rule remove': PER_LAYER.map((layer) => [{ args: ['rule', 'remove', own(layer, 'rule'), 'it no longer holds'] }]),
+	'rules change': PER_LAYER.map((layer) => [{ args: ['rules', 'change', own(layer, 'rule'), '--summary', 'It changed'] }]),
+	'rules remove': PER_LAYER.map((layer) => [{ args: ['rules', 'remove', own(layer, 'rule'), 'it no longer holds'] }]),
 	'defer add': [...PER_LAYER, 'agent'].map((layer) => [{ args: ['defer', 'add', '--layer', layer, '--summary', 'Later'], stdin: 'Why.' }]),
 	'defer take': PER_LAYER.map((layer) => [{ args: ['defer', 'take', own(layer, 'item')] }]),
 	'defer drop': PER_LAYER.map((layer) => [{ args: ['defer', 'drop', own(layer, 'item'), 'not needed'] }]),
-	'task start': [[{ args: ['task', 'start', 'A goal', '--done-when', 'it is done', '--task', 'new-task'] }]],
-	'section close': [[{ args: ['section', 'close', 'One', '--task', `${LOCAL}-task`], stdin: PARTS }]],
-	'task close': [[{ args: ['task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }]],
-	'task reconciled': [[{ args: ['task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }, { args: ['task', 'reconciled', '--task', `${LOCAL}-task`] }]],
-	'space open': [[{ args: ['space', 'open', '.', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } }]],
-	worker: [[{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
-	orchestrator: [[{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
-	'request new': [[{ args: ['request', 'new', '--to', `${LOCAL}-two`, '--summary', 'One more'], stdin: 'Please.', ...asker }]],
-	'request take': [[taken]],
-	'request ask': [asked],
-	'request note': [[taken, { args: ['request', 'note', thread], stdin: 'A step.', ...receiver }]],
-	'request answer': [answered],
-	'request reply': [[...asked, { args: ['request', 'reply', thread], stdin: 'That one.', ...asker }]],
-	'request done': [[...answered, { args: ['request', 'done', thread], ...asker }]],
-	'request drop': [[{ args: ['request', 'drop', thread, 'not needed'], ...asker }], [{ args: ['request', 'drop', thread, 'not needed'], in: 'outside' }]],
-	'request worker': [[taken, { args: ['request', 'worker', thread, '--branch', 'feat/x', '--base', 'main', 'The work', '--done-when', 'it is done'], ...receiver }]],
+	'planner task start': [[{ args: ['planner', 'task', 'start', 'A goal', '--done-when', 'it is done', '--task', 'new-task'] }]],
+	'planner section close': [[{ args: ['planner', 'section', 'close', 'One', '--task', `${LOCAL}-task`], stdin: PARTS }]],
+	'planner task close': [[{ args: ['planner', 'task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }]],
+	'planner task reconciled': [[{ args: ['planner', 'task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }, { args: ['planner', 'task', 'reconciled', '--task', `${LOCAL}-task`] }]],
+	'herdr space open': [[{ args: ['herdr', 'space', 'open', '.', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } }]],
+	'agents worker': [[{ args: ['agents', 'worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }], [taken, { args: ['agents', 'worker', '--for', thread, '--branch', 'feat/x', '--base', 'main', 'The work', '--done-when', 'it is done'], ...receiver }]],
+	'agents orchestrator': [[{ args: ['agents', 'orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
+	'agents request new': [[{ args: ['agents', 'request', 'new', '--to', `${LOCAL}-two`, '--summary', 'One more'], stdin: 'Please.', ...asker }]],
+	'agents request take': [[taken]],
+	'agents request ask': [asked],
+	'agents request note': [[taken, { args: ['agents', 'request', 'note', thread], stdin: 'A step.', ...receiver }]],
+	'agents request answer': [answered],
+	'agents request reply': [[...asked, { args: ['agents', 'request', 'reply', thread], stdin: 'That one.', ...asker }]],
+	'agents request done': [[...answered, { args: ['agents', 'request', 'done', thread], ...asker }]],
+	'agents request drop': [[{ args: ['agents', 'request', 'drop', thread, 'not needed'], ...asker }], [{ args: ['agents', 'request', 'drop', thread, 'not needed'], in: 'outside' }]],
 };
 
 /** Commands that write a home only in some states of the machine, or that only could: they must leave the Shared home alone. */
 const WRITES_SOMETIMES: Record<string, Step[]> = {
 	'memory activate': [{ args: ['memory', 'activate'] }],
 	'memory migrate': [{ args: ['memory', 'migrate'] }],
-	'task migrate': [{ args: ['task', 'migrate'] }, { args: ['task', 'migrate', '--dry-run'] }],
-	'rule migrate': [{ args: ['rule', 'migrate'] }],
-	'request release': [{ args: ['request', 'release', thread] }],
-	'request nudge': [{ args: ['request', 'nudge'] }],
-	hook: [...['startup', 'clear', 'compact'].map((source) => hook('session.start', { source })), hook('prompt.submit', { prompt: `what of the ${COMMON} notes` })],
-	install: [{ args: ['install'] }],
-	build: [{ args: ['build'] }],
+	'planner task migrate': [{ args: ['planner', 'task', 'migrate'] }, { args: ['planner', 'task', 'migrate', '--dry-run'] }],
+	'rules migrate': [{ args: ['rules', 'migrate'] }],
+	'agents request release': [{ args: ['agents', 'request', 'release', thread] }],
+	'agents request nudge': [{ args: ['agents', 'request', 'nudge'] }],
+	'setup hook': [...['startup', 'clear', 'compact'].map((source) => hook('session.start', { source })), hook('prompt.submit', { prompt: `what of the ${COMMON} notes` })],
+	'setup install': [{ args: ['setup', 'install'] }],
+	'setup build': [{ args: ['setup', 'build'] }],
 };
 
 /** The two commands that take something from the Local home to the Shared one. Each shows first what would go and asks for a --yes; what they move then, and what they refuse, is in modules/memory/promote.test.ts and homes.test.ts. */
@@ -95,7 +95,7 @@ type Shows = 'both' | 'own' | 'nothing';
 
 /** Every command that reads a home and prints what it finds. SIDE is the word of the side it runs on; `refused` is one that the Local project of these tests gets no answer to but a refusal. */
 const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
-	hook: [
+	'setup hook': [
 		{ step: hook('session.start', { source: 'startup' }), shows: 'both' },
 		{ step: hook('session.start', { source: 'compact' }), shows: 'both' },
 		{ step: hook('prompt.submit', { prompt: `what of the ${COMMON} notes` }), shows: 'both' },
@@ -107,32 +107,32 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 	'memory show': [{ step: { args: ['memory', 'show', 'SIDE-personal-fact', '--depth', '2'] }, shows: 'own' }],
 	'memory search': [{ step: { args: ['memory', 'search', COMMON, '--limit', '50'] }, shows: 'both' }],
 	'memory lint': [{ step: { args: ['memory', 'lint'] }, shows: 'nothing' }],
-	'rule list': [
-		{ step: { args: ['rule', 'list'] }, shows: 'both' },
-		{ step: { args: ['rule', 'list', '--layer', 'personal'] }, shows: 'both' },
+	'rules list': [
+		{ step: { args: ['rules', 'list'] }, shows: 'both' },
+		{ step: { args: ['rules', 'list', '--layer', 'personal'] }, shows: 'both' },
 	],
 	'defer list': [
 		{ step: { args: ['defer', 'list', '--all'] }, shows: 'both' },
 		{ step: { args: ['defer', 'list', '--layer', 'personal', '--json'] }, shows: 'both' },
 	],
 	'defer show': [{ step: { args: ['defer', 'show', 'SIDE-personal-item'] }, shows: 'own' }],
-	'agent list': [
-		{ step: { args: ['agent', 'list'] }, shows: 'both' },
-		{ step: { args: ['agent', 'list', '--json'] }, shows: 'both' },
+	'agents list': [
+		{ step: { args: ['agents', 'list'] }, shows: 'both' },
+		{ step: { args: ['agents', 'list', '--json'] }, shows: 'both' },
 	],
-	'request list': [
-		{ step: { args: ['request', 'list', '--all'] }, shows: 'both' },
-		{ step: { args: ['request', 'list', '--json'] }, shows: 'both' },
+	'agents request list': [
+		{ step: { args: ['agents', 'request', 'list', '--all'] }, shows: 'both' },
+		{ step: { args: ['agents', 'request', 'list', '--json'] }, shows: 'both' },
 	],
-	'request show': [{ step: { args: ['request', 'show', threadOf('SIDE')] }, shows: 'own' }],
-	'task show': [{ step: { args: ['task', 'show', '--handoff', '--task', 'SIDE-task'] }, shows: 'own' }],
-	'task list': [
-		{ step: { args: ['task', 'list'] }, shows: 'own' },
-		{ step: { args: ['task', 'list', '--json'] }, shows: 'own' },
+	'agents request show': [{ step: { args: ['agents', 'request', 'show', threadOf('SIDE')] }, shows: 'own' }],
+	'planner task show': [{ step: { args: ['planner', 'task', 'show', '--handoff', '--task', 'SIDE-task'] }, shows: 'own' }],
+	'planner task list': [
+		{ step: { args: ['planner', 'task', 'list'] }, shows: 'own' },
+		{ step: { args: ['planner', 'task', 'list', '--json'] }, shows: 'own' },
 	],
-	recap: [{ step: { args: ['recap'] }, shows: 'own' }],
-	board: [{ step: { args: ['board'] }, shows: 'nothing' }],
-	doctor: [{ step: { args: ['doctor'] }, shows: 'both' }],
+	'planner recap': [{ step: { args: ['planner', 'recap'] }, shows: 'own' }],
+	'herdr board': [{ step: { args: ['herdr', 'board'] }, shows: 'nothing' }],
+	'setup doctor': [{ step: { args: ['setup', 'doctor'] }, shows: 'both' }],
 	// Its live thread with another Local project keeps it there.
 	'sync add': [{ step: { args: ['sync', 'add'] }, shows: 'own', refused: true }],
 	notes: [
@@ -140,26 +140,28 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 		{ step: { args: ['notes', '--all'] }, shows: 'both' },
 		{ step: { args: ['notes', '--all', '--json'] }, shows: 'both' },
 	],
-	build: [{ step: { args: ['build', '--dry-run'] }, shows: 'nothing' }],
-	install: [{ step: { args: ['install', '--dry-run'] }, shows: 'nothing' }],
+	'setup build': [{ step: { args: ['setup', 'build', '--dry-run'] }, shows: 'nothing' }],
+	'setup install': [{ step: { args: ['setup', 'install', '--dry-run'] }, shows: 'nothing' }],
 };
 
 /** Commands that neither read nor write a home, or read there only the Task Records of their own repository, with what they work on. */
 const NO_HOME: Record<string, string> = {
-	init: 'writes kalfa.yaml',
-	'module list': 'the Module folders',
-	uninstall: 'removes what install wrote in the user folder',
-	link: 'links kalfa into the PATH',
-	unlink: 'takes the links away',
-	'plan list': "the repository's Plans",
-	'plan show': "the repository's Plans",
-	'plan check': "the repository's Plans",
+	'setup init': 'writes kalfa.yaml',
+	'setup modules': 'the Module folders',
+	'setup uninstall': 'removes what install wrote in the user folder',
+	'setup link': 'links kalfa into the PATH',
+	'setup unlink': 'takes the links away',
+	'sync background': 'sends what waits: modules/sync/events.slow.test.ts',
+	'meter reset-wait': "the session's own state",
+	'planner plan list': "the repository's Plans",
+	'planner plan show': "the repository's Plans",
+	'planner plan check': "the repository's Plans",
 	'docs draft': "the repository's Task Records",
 	'docs check': "the repository's branch",
 	'guardrails pre-push': 'the refs of a push',
 	'herdr continue': 'the Task and the Herdr panes',
-	'space new': 'a form for space open',
-	'space popup': "Herdr's popup",
+	'herdr space new': 'a form for space open',
+	'herdr space popup': "Herdr's popup",
 	'meter usage': "the harness's transcripts",
 	'meter auto': "the session's own state",
 	'meter reset': "the session's own state",
@@ -167,35 +169,24 @@ const NO_HOME: Record<string, string> = {
 
 /** The commands that carry the Shared home between machines, in an order that gives each its work. They write it from anywhere, but only with what the Shared homes hold. REMOTE is a bare repository, BUNDLE a file. */
 const CARRIES: Record<string, string[][]> = {
-	sync: [['sync']],
+	'sync now': [['sync', 'now']],
 	'sync export': [['sync', 'export', 'BUNDLE']],
 	'sync import': [['sync', 'import', 'BUNDLE']],
 	'sync drop': [['sync', 'drop']],
-	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync']],
-	away: [['away']],
+	'sync init': [['sync', 'init'], ['sync', 'init', '--remote', 'REMOTE', '--yes'], ['sync', 'now']],
+	'sync away': [['sync', 'away']],
 	// With the code of another machine: modules/sync/pickup.slow.test.ts.
-	pickup: [['pickup']],
+	'sync pickup': [['sync', 'pickup']],
 	// What a machine says of itself with the sessions of both sides is in modules/sync/machines.slow.test.ts.
 	'sync machines': [['sync', 'machines'], ['sync', 'machines', '--json']],
 	'sync forget': [['sync', 'forget', 'gone']],
 };
 
-/** Every `<command>` or `<command> <subcommand>` of the usage texts. */
-function everyCommand(): string[] {
-	const names = Object.entries(commands).flatMap(([name, { usage }]) =>
-		usage.split('\n').flatMap((line) => {
-			const match = /^\s*kalfa ([a-z][a-z-]*)(?: ([a-z][a-z-]*(?:\|[a-z][a-z-]*)*))?(?=\s|$)/.exec(line);
-			if (!match || match[1] !== name) return [];
-			return match[2] ? match[2].split('|').map((sub) => `${name} ${sub}`) : [name];
-		}),
-	);
-	return [...new Set(names)].sort();
-}
+const everyCommand = (): string[] => entriesOf(commands).map(({ name }) => name).sort();
 
 test('every command of kalfa is in a table of this file, so none is without a check of the boundary', () => {
 	const known = new Set([WRITES, WRITES_SOMETIMES, CROSSES, READS, CARRIES, NO_HOME].flatMap(Object.keys));
 	const all = everyCommand();
-	for (const name of Object.keys(commands)) assert.ok(all.some((c) => c === name || c.startsWith(`${name} `)), `the usage of kalfa ${name} names it`);
 	assert.deepEqual(all.filter((name) => !known.has(name)), [], 'a new command: put it in WRITES, WRITES_SOMETIMES, READS, CARRIES or NO_HOME; only the Operator adds a way across to CROSSES');
 	assert.deepEqual([...known].filter((name) => !all.includes(name)), [], 'a command that is gone');
 });
@@ -243,7 +234,7 @@ test('every other command that can write a home leaves the Shared one as it is f
 	for (const step of Object.values(WRITES_SOMETIMES).flat()) {
 		const { all, code } = await run(world, step);
 		// No thread of these waits for the release, which is refused for that and not for its home.
-		assert.equal(code, step.args[1] === 'release' ? 1 : 0, `${shown(step)}: ${all}`);
+		assert.equal(code, step.args[2] === 'release' ? 1 : 0, `${shown(step)}: ${all}`);
 		assert.equal(stateOf(world.sharedHome), shared, `${shown(step)}: ${all}`);
 	}
 });
@@ -266,8 +257,8 @@ const REFUSED: Step[] = [
 	{ args: ['memory', 'label', `${SHARED}-personal-fact`, '--machine', 'box'] },
 	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done'] },
 	{ args: ['memory', 'close', `${SHARED}-personal-fact`, 'done', '--layer', 'personal'] },
-	{ args: ['rule', 'change', `${SHARED}-personal-rule`, '--summary', 'It changed'] },
-	{ args: ['rule', 'remove', `${SHARED}-personal-rule`, 'it no longer holds'] },
+	{ args: ['rules', 'change', `${SHARED}-personal-rule`, '--summary', 'It changed'] },
+	{ args: ['rules', 'remove', `${SHARED}-personal-rule`, 'it no longer holds'] },
 	{ args: ['defer', 'take', `${SHARED}-personal-item`] },
 	{ args: ['defer', 'drop', `${SHARED}-personal-item`, 'not needed'] },
 ];
@@ -275,11 +266,11 @@ const REFUSED: Step[] = [
 /** The writes of the Agent of a Shared project that the session host names in a folder outside every repository. */
 const HOSTED: Step[] = [
 	add('agent', 'hosted-fact'),
-	{ args: ['rule', 'add', '--layer', 'agent', '--summary', 'A hosted rule'] },
+	{ args: ['rules', 'add', '--layer', 'agent', '--summary', 'A hosted rule'] },
 	{ args: ['defer', 'add', '--layer', 'agent', '--summary', 'A hosted item'] },
 	{ args: ['memory', 'close', `${SHARED}-project-fact`, 'done'] },
-	{ args: ['request', 'new', '--to', `${SHARED}-two`, '--summary', 'A hosted request'], stdin: 'Please.' },
-	{ args: ['request', 'drop', threadOf(SHARED), 'not needed'] },
+	{ args: ['agents', 'request', 'new', '--to', `${SHARED}-two`, '--summary', 'A hosted request'], stdin: 'Please.' },
+	{ args: ['agents', 'request', 'drop', threadOf(SHARED), 'not needed'] },
 ].map((step) => ({ ...step, in: 'outside', session: as(SHARED, 'main') }));
 
 test('a write to what the Shared home holds is refused from a Local project and from outside every repository, with the way out', async () => {
@@ -322,24 +313,24 @@ test('the board in a Shared project says nothing of the Task of a Local one, and
 	const { root, shared, local, ok } = world;
 	git(shared, 'checkout', '-q', '-b', `${SHARED}-task`);
 	git(local, 'checkout', '-q', '-b', `${LOCAL}-task`);
-	assert.match((await ok(local, ['board'])).out, new RegExp(`Task ${SHARED}-task[^]*Task ${LOCAL}-task`), 'a Local project reads both homes');
-	const seen = (await ok(shared, ['board'])).out;
+	assert.match((await ok(local, ['herdr', 'board'])).out, new RegExp(`Task ${SHARED}-task[^]*Task ${LOCAL}-task`), 'a Local project reads both homes');
+	const seen = (await ok(shared, ['herdr', 'board'])).out;
 	assert.match(seen, new RegExp(`Task ${SHARED}-task`));
 	assert.doesNotMatch(seen, new RegExp(LOCAL));
 
-	await ok(shared, ['task', 'close', '--task', `${SHARED}-task`], { stdin: '**Done when:** holds — shown\n' });
+	await ok(shared, ['planner', 'task', 'close', '--task', `${SHARED}-task`], { stdin: '**Done when:** holds — shown\n' });
 	const both = [shared, local].map((cwd, n) => ({ workspace_id: 'w0', tab_id: `t${n}`, pane_id: `p${n}`, cwd }));
 	writeFileSync(join(root, 'herdr-pane.json'), JSON.stringify({ result: { panes: both } }));
-	assert.match((await ok(shared, ['board', '--clean'])).out, /No finished workspace/, 'the Task of the Local repository can be open');
-	await ok(local, ['task', 'close', '--task', `${LOCAL}-task`], { stdin: '**Done when:** holds — shown\n' });
-	assert.match((await ok(local, ['board', '--clean'])).out, /^- space 0 \(w0/m);
+	assert.match((await ok(shared, ['herdr', 'board', '--clean'])).out, /No finished workspace/, 'the Task of the Local repository can be open');
+	await ok(local, ['planner', 'task', 'close', '--task', `${LOCAL}-task`], { stdin: '**Done when:** holds — shown\n' });
+	assert.match((await ok(local, ['herdr', 'board', '--clean'])).out, /^- space 0 \(w0/m);
 });
 
 /** The writes to the Task Records of a Shared project that a session outside it can name. */
 const OTHER_RECORDS: Step[] = [
-	{ args: ['worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
-	{ args: ['orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
-	{ args: ['space', 'open', 'SHARED', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } },
+	{ args: ['agents', 'worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
+	{ args: ['agents', 'orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], in: 'outside', session: as(SHARED, 'main') },
+	{ args: ['herdr', 'space', 'open', 'SHARED', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } },
 ];
 
 test('a Task Record of a Shared project is written from that project alone, and nothing is made before the refusal', async () => {
@@ -376,10 +367,10 @@ test('a session in a Shared project cannot name what the Local home holds: each 
 	for (const args of [
 		['memory', 'show', own('personal', 'fact')],
 		['memory', 'close', own('personal', 'fact'), 'done'],
-		['rule', 'remove', own('personal', 'rule'), 'done'],
+		['rules', 'remove', own('personal', 'rule'), 'done'],
 		['defer', 'show', own('project', 'item')],
-		['request', 'show', thread],
-		['request', 'new', '--to', LOCAL, '--summary', 'Across'],
+		['agents', 'request', 'show', thread],
+		['agents', 'request', 'new', '--to', LOCAL, '--summary', 'Across'],
 	]) {
 		const { code, err } = await world.kalfa(world.shared, args, { stdin: 'x', session: as(SHARED, 'main') });
 		assert.equal(code, 1, args.join(' '));
@@ -397,13 +388,13 @@ const textsBelow = (dir: string): string =>
 test("the user's Instruction files hold the shared Personal rules alone, whoever writes them; the local ones come with the session report of a Local project", async () => {
 	const world = await filled();
 	const { ok, home, local, shared } = world;
-	await ok(local, ['rule', 'add', '--layer', 'personal', '--id', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule by path`, '--path', 'src/**']);
-	await ok(local, ['rule', 'add', '--layer', 'personal', '--id', `${LOCAL}-skill`, '--summary', `The ${LOCAL} procedure`, '--skill', `Use for the ${LOCAL} work.`], { stdin: 'Steps.' });
+	await ok(local, ['rules', 'add', '--layer', 'personal', '--id', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule by path`, '--path', 'src/**']);
+	await ok(local, ['rules', 'add', '--layer', 'personal', '--id', `${LOCAL}-skill`, '--summary', `The ${LOCAL} procedure`, '--skill', `Use for the ${LOCAL} work.`], { stdin: 'Steps.' });
 	const start = async (repo: string, word: string): Promise<string> => {
-		const { out } = await ok(repo, ['hook', 'claude', 'session.start'], { stdin: withCwd(hook('session.start', { source: 'startup' }).stdin, repo), session: as(word, 'main') });
+		const { out } = await ok(repo, ['setup', 'hook', 'claude', 'session.start'], { stdin: withCwd(hook('session.start', { source: 'startup' }).stdin, repo), session: as(word, 'main') });
 		return JSON.parse(out).hookSpecificOutput.additionalContext;
 	};
-	const writes = [() => ok(local, ['install']), () => start(local, LOCAL), () => ok(local, ['rule', 'change', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule changed`])];
+	const writes = [() => ok(local, ['setup', 'install']), () => start(local, LOCAL), () => ok(local, ['rules', 'change', `${LOCAL}-by-path`, '--summary', `The ${LOCAL} rule changed`])];
 	for (const write of writes) {
 		await write();
 		const files = textsBelow(join(home, '.claude'));
@@ -439,9 +430,9 @@ test('booster, which runs outside every repository, sees the Agents, the threads
 	);
 	const nudged = (home: string) => /^nudged: "?([^"\n]*)"?$/m.exec(textsBelow(join(home, 'requests')))?.[1];
 	const [sharedAge, localAge] = [world.sharedHome, world.localHome].map(ageThread);
-	await world.ok(world.local, ['request', 'nudge']);
+	await world.ok(world.local, ['agents', 'request', 'nudge']);
 	assert.equal(nudged(world.sharedHome), sharedAge, 'a Local project nudges its own threads alone');
 	assert.notEqual(nudged(world.localHome), localAge);
-	await world.ok(world.outside, ['request', 'nudge']);
+	await world.ok(world.outside, ['agents', 'request', 'nudge']);
 	assert.notEqual(nudged(world.sharedHome), sharedAge);
 });

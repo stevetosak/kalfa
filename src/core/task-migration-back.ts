@@ -1,4 +1,4 @@
-// The way back of `kalfa task migrate` (task-migration.ts), with its backup.
+// The way back of `kalfa planner task migrate` (task-migration.ts), with its backup.
 // What nobody changed since the move goes back byte for byte, in `.kalfa/` and
 // in the home; what was written since goes back as it is now, so no Section is
 // lost. The order is the other way round: the files of the checkout, then the

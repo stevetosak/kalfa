@@ -1,6 +1,6 @@
 // The line of work of a host session: the Task, and its repository, that the
-// session worked on last. `kalfa task start`, `kalfa section close` and
-// `kalfa task close` write it. It is keyed by the host's id of the session
+// session worked on last. `kalfa planner task start`, `kalfa planner section close` and
+// `kalfa planner task close` write it. It is keyed by the host's id of the session
 // (host-session.ts), which /clear does not change, so "continue" after a
 // /clear or a Reset loads the Task this session worked on, wherever the
 // session's folder is. A session with no line of its own gets the lines of

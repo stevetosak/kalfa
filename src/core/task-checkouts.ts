@@ -1,5 +1,5 @@
 // The repositories of this machine whose Task Records are not in the layer of
-// their project (task-store.ts): `kalfa doctor` names them, and no project is
+// their project (task-store.ts): `kalfa setup doctor` names them, and no project is
 // shared before its records are in the layer, since the layer is what moves.
 // kalfa keeps no list of repositories, so it looks at those the session host
 // knows and those that have their place written down.
@@ -10,7 +10,7 @@ import { mainCheckout, statePath } from './private-dir.ts';
 import { allPlaces, isInCheckout, readPlace } from './task-store.ts';
 
 /** How to move them, in the repository itself. */
-export const MOVE_RECORDS = 'kalfa task migrate --dry-run, then kalfa task migrate';
+export const MOVE_RECORDS = 'kalfa planner task migrate --dry-run, then kalfa planner task migrate';
 
 /** The main checkouts that kalfa can name: those of the folders `dirs`, and those with a place written down. */
 export function knownCheckouts(env: NodeJS.ProcessEnv, dirs: readonly string[]): string[] {

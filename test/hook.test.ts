@@ -20,7 +20,7 @@ test('own errors exit 1, never 2', async () => {
 	assert.equal((await run(['nope', 'session.start'], {})).code, 1);
 	assert.match((await run(['fake', 'session.begin'], {})).stderr, /not a Core event/);
 	assert.match((await run(['fake', 'session.start'], 'not json')).stderr, /payload is not JSON/);
-	assert.match((await run(['fake'], {})).stderr, /usage: kalfa hook/);
+	assert.match((await run(['fake'], {})).stderr, /usage: kalfa setup hook/);
 });
 
 test('a payload that is not the event exits 0 with no output', async () => {

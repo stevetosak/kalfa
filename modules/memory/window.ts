@@ -110,6 +110,6 @@ function copiesFrom(store: TaskStore, layer: Layer, records: readonly TaskRecord
 
 /** The copy in the layer of a closed record that its checkout still has; refused over a live record there, which another checkout of the project has in work. */
 export function copyOf({ id, path }: TaskRecord, layer: Layer): { path: string; text: string } {
-	if (readRecordOf(layer, id)) throw new KalfaError(`another checkout of ${layer.label} has a Task Record '${id}' in the Memory home; move the records of this one there too: kalfa task migrate --dry-run`);
+	if (readRecordOf(layer, id)) throw new KalfaError(`another checkout of ${layer.label} has a Task Record '${id}' in the Memory home; move the records of this one there too: kalfa planner task migrate --dry-run`);
 	return { path: join(layerTasksDir(layer), `${id}.md`), text: readFileSync(path, 'utf8') };
 }

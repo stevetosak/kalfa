@@ -31,7 +31,7 @@ const stateSchema = z.object({
 	why: z.string().optional(),
 	/** The code it had; none when nothing was unfinished or no bundle could be made. */
 	has: codeSchema.optional(),
-	/** What `kalfa pickup` last put on that branch. */
+	/** What `kalfa sync pickup` last put on that branch. */
 	picked: pickedSchema.optional(),
 });
 /** What came of the last look at a checkout. */

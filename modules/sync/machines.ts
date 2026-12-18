@@ -41,7 +41,7 @@ export const MACHINES = 'refs/kalfa/machines/';
 /** The same in a home, as they were at the last fetch. */
 export const KNOWN_MACHINES = 'refs/remotes/kalfa/machines/';
 
-/** Where the unfinished code is on the remote: `<machine>/<checkout>`, each with one commit without a parent that holds the git bundle. No fetch asks for it but that of `kalfa pickup`. */
+/** Where the unfinished code is on the remote: `<machine>/<checkout>`, each with one commit without a parent that holds the git bundle. No fetch asks for it but that of `kalfa sync pickup`. */
 export const CODE = 'refs/kalfa/code/';
 export const CODE_FILE = 'code.bundle';
 
@@ -271,7 +271,7 @@ export const twinLine = ({ name, problem }: OtherMachine): string => `The remote
 /** A machine that said nothing for this long has no line at a session start. */
 const SILENT_MS = 30 * 24 * 3_600_000;
 
-/** The lines on the other machines, for a session start and `kalfa doctor`. */
+/** The lines on the other machines, for a session start and `kalfa setup doctor`. */
 export function machinesLines({ others, twin }: Machines, now = new Date()): string[] {
 	return [...others.filter(({ at }) => now.getTime() - Date.parse(at) < SILENT_MS).map((machine) => machineLine(machine, { now })), ...(twin ? [`${twinLine(twin)} ${twinHelp(twin.name)}`] : [])];
 }

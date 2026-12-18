@@ -1,9 +1,9 @@
-// `kalfa install` / `uninstall`: kalfa's hooks, the status-tap and the machine
+// `kalfa setup install` / `uninstall`: kalfa's hooks, the status-tap and the machine
 // Modules' approvals in the user settings of every harness whose Adapter has
 // them, and the Personal layer's rules (its Rule pack) as files where a
 // harness loads them. The hooks and the tap run the built files of the kalfa that installs
 // them, with the Node it ran on where a hook's PATH has none (core/hook-node.ts),
-// so run `kalfa install` again after the package or Node moves. A Module can
+// so run `kalfa setup install` again after the package or Node moves. A Module can
 // have its own part on the machine (a MachineStep, such as the herdr Module's
 // Herdr plugin); it runs after the settings, and install.yaml records it so
 // uninstall, or an install with the Module off, undoes only what install did.
@@ -18,6 +18,7 @@ import { applyUser, type InstallState, NOTHING, readInstallState, type UserWants
 import type { MachineStep } from '../../core/machine-step.ts';
 import { machineCacheDir } from '../../core/machine-paths.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
+import { currentNames, listNotice, machineList } from '../../core/listed-modules.ts';
 import { loadModuleSource } from '../../core/module-source.ts';
 import { planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings } from '../../core/settings.ts';
@@ -34,10 +35,10 @@ function built(path: string): string {
 	return path;
 }
 
-/** What `kalfa install` wants in each harness's user settings; `kalfa doctor` compares the settings with it. */
+/** What `kalfa setup install` wants in each harness's user settings; `kalfa setup doctor` compares the settings with it. */
 export function installWants(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, packageRoot: string, steps: ReadonlyMap<string, MachineStep> = new Map()): (adapter: Adapter) => UserWants {
 	const settings = loadSettings(env);
-	const sources = settings.modules.map((name) => loadModuleSource(moduleDirs(env), name));
+	const sources = currentNames(settings.modules).map((name) => loadModuleSource(moduleDirs(env), name));
 	const shim = quote([built(join(packageRoot, 'dist', 'kalfa-hook'))]);
 	const agentEnv = Object.assign(
 		{},
@@ -62,7 +63,7 @@ function userRules(env: NodeJS.ProcessEnv, adapter: Adapter): Pick<UserWants, 'r
 	return { rules };
 }
 
-/** The changes `kalfa install` would make in each harness's user settings, without writing them. */
+/** The changes `kalfa setup install` would make in each harness's user settings, without writing them. */
 export function pendingInstall(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv, wants: (adapter: Adapter) => UserWants): Array<{ harness: string; changes: string[] }> {
 	const state = readInstallState(env);
 	return [...adapters.values()]
@@ -133,12 +134,18 @@ function run(adapters: ReadonlyMap<string, Adapter>, io: Io, wants: (adapter: Ad
 
 export function installCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs, packageRoot: () => string, steps: ReadonlyMap<string, MachineStep> = new Map()): Command {
 	return {
-		summary: "Write kalfa's hooks, the status-line tap, the machine Modules' approvals and the Personal layer's rules into the harnesses' user settings, set the settings kalfa owns (their own memory off, idle compaction), and run the machine Modules' own steps (the herdr Module links its Herdr plugin and binds its action to a Herdr key)",
-		usage: 'kalfa install [--dry-run]',
+		name: 'install',
+		audience: 'person',
+		summary: 'Put kalfa into the user settings of the harnesses',
+		usage: "[--dry-run]   (the hooks, the status-line tap, the approvals of the machine's Modules, the rules of the Personal layer, the settings kalfa owns, and the own steps of those Modules)",
+		old: [{ name: 'install' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
 			const dryRun = values['dry-run'] ?? false;
-			const machine = { steps, moduleDirs, want: loadSettings(io.env).modules };
+			const settings = loadSettings(io.env);
+			const machine = { steps, moduleDirs, want: currentNames(settings.modules) };
+			const notice = listNotice([machineList(settings)]);
+			if (notice) io.err(`kalfa: ${notice}`);
 			return run(adapters, io, installWants(io.env, moduleDirs, packageRoot(), steps), machine, dryRun, false);
 		},
 	};
@@ -146,8 +153,11 @@ export function installCommand(adapters: ReadonlyMap<string, Adapter>, moduleDir
 
 export function uninstallCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep> = new Map()): Command {
 	return {
-		summary: "Remove what kalfa install wrote, with what the Modules' own steps set up, and kalfa's cache; the Operator's own entries stay",
-		usage: 'kalfa uninstall [--dry-run]',
+		name: 'uninstall',
+		audience: 'person',
+		summary: 'Take out what kalfa setup install wrote',
+		usage: "[--dry-run]   (with what the Modules' own steps set up, and kalfa's cache; the Operator's own entries stay)",
+		old: [{ name: 'uninstall' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
 			const dryRun = values['dry-run'] ?? false;

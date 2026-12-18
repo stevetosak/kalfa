@@ -3,7 +3,7 @@
 // Shared one, in one commit on each side. The sync list names the project
 // before anything moves, so a move that stops half-way leaves a project that is
 // on the list with memory still in the Local home: its session start and `kalfa
-// doctor` name that, and the same command finishes it. A file that is in both
+// setup doctor` name that, and the same command finishes it. A file that is in both
 // homes with another text stops the move; nothing joins two texts. On a machine
 // that starts to sync the whole Personal layer moves with the listed projects.
 // One record can go alone, into the shared Personal layer (`kalfa memory promote`).

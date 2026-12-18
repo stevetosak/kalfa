@@ -133,8 +133,8 @@ test('Claude gets one file for the rules that load always and one per path-scope
 
 test('the session report form names each rule and the scoped ones with their paths', () => {
 	const rules = loadedRules(personalLayer('/m'), [ALWAYS, SCOPED], ALL);
-	const text = rulesReport(rules, 'kalfa install writes them as files');
-	assert.match(text, /^Rules of the Personal layer \(its Rule pack; kalfa install writes them as files\):\n- Stage files by name\./);
+	const text = rulesReport(rules, 'kalfa setup install writes them as files');
+	assert.match(text, /^Rules of the Personal layer \(its Rule pack; kalfa setup install writes them as files\):\n- Stage files by name\./);
 	assert.match(text, /- Pin every image by digest\.\n {2}\(It applies to the files that match k8s\/\*\*\/\*\.yaml\.\) \(pin-images\)$/);
 	assert.equal(rulesReport(loadedRules(personalLayer('/m'), [], ALL), 'x'), '');
 });
@@ -173,7 +173,7 @@ test('the personal files: kalfa owns the rules folder, links its skills, and nev
 	assert.ok(!existsSync(join(home, '.claude/skills/kernel-upgrade')));
 });
 
-test('kalfa rule add, change, list and remove write the pack and commit each change', async () => {
+test('kalfa rules add, change, list and remove write the pack and commit each change', async () => {
 	const { env, repo } = machine();
 	const added = await rule(env, repo, ['add', '--layer', 'personal', '--summary', 'Stage files by name.'], 'An untracked file can be untracked on purpose.');
 	assert.equal(added.code, 0, added.error);
@@ -205,7 +205,7 @@ test('kalfa rule add, change, list and remove write the pack and commit each cha
 	assert.ok(!existsSync(join(layer.dir, 'skills/kernel-upgrade')));
 });
 
-test('kalfa rule refuses a missing layer, two forms at once, and a project layer outside a repository', async () => {
+test('kalfa rules refuses a missing layer, two forms at once, and a project layer outside a repository', async () => {
 	const { env, repo } = machine();
 	assert.equal((await rule(env, repo, ['add', '--summary', 'X.'])).code, 1);
 	assert.match((await rule(env, repo, ['add', '--layer', 'personal', '--summary', 'X.', '--path', 'a/**', '--skill', 'y'])).error ?? '', /one form/);
@@ -223,7 +223,7 @@ const ruleRecord = (id: string, summary: string, body = ''): MemoryRecord => ({
 	body,
 });
 
-test('kalfa rule migrate moves every active rule record into its pack, unchanged and loading always, and closes it', async () => {
+test('kalfa rules migrate moves every active rule record into its pack, unchanged and loading always, and closes it', async () => {
 	const { env, repo } = machine();
 	const home = memoryHome(env);
 	const personal = personalLayer(home);
@@ -260,7 +260,7 @@ test('kalfa rule migrate moves every active rule record into its pack, unchanged
 	assert.match(again.out, /no active rule records/);
 });
 
-test('kalfa install writes the personal rules and records them; uninstall removes them', async () => {
+test('kalfa setup install writes the personal rules and records them; uninstall removes them', async () => {
 	const { env, home, repo } = machine();
 	await rule(env, repo, ['add', '--layer', 'personal', '--summary', 'Stage files by name.']);
 	const installed = await command(install.run, env, home);
@@ -278,7 +278,7 @@ test('kalfa install writes the personal rules and records them; uninstall remove
 	assert.ok(!existsSync(join(home, '.claude/rules/kalfa-personal')));
 });
 
-test('kalfa build writes the project rules into the git-ignored folder, and removes a rule that went', async () => {
+test('kalfa setup build writes the project rules into the git-ignored folder, and removes a rule that went', async () => {
 	const { env, repo } = machine();
 	await rule(env, repo, ['add', '--layer', 'project', '--summary', 'Pin every image.', '--path', 'k8s/**', '--id', 'pin']);
 	await rule(env, repo, ['add', '--layer', 'project', '--summary', 'Write a Log.', '--id', 'log']);
@@ -309,9 +309,9 @@ test('the session start loads a layer from its files, or puts its rules in the r
 	commitPack([{ layer, write: [ALWAYS] }, { layer: projectLayerOfKey(memoryHome(env), projectKey(project.root)), write: [SCOPED] }], 'rules');
 	const before = sessionRules(project, env, 'claude', layouts, ALL);
 	assert.equal(before.inReport, 2);
-	assert.match(before.context!, /Rules of the Personal layer \(its Rule pack; kalfa install writes them as files\):\n- Stage files by name\./);
+	assert.match(before.context!, /Rules of the Personal layer \(its Rule pack; kalfa setup install writes them as files\):\n- Stage files by name\./);
 	assert.match(before.context!, /Rules of the Project layer \(github\.com\/someone\/project\)/);
-	assert.match(before.notice!, /kalfa build writes them as files here/);
+	assert.match(before.notice!, /kalfa setup build writes them as files here/);
 
 	await command(install.run, env, home);
 	await command(build.run, env, repo);
@@ -323,7 +323,7 @@ test('the session start loads a layer from its files, or puts its rules in the r
 	assert.match(read(home, '.claude/rules/kalfa-personal/always.md'), /Stage files by their names\./);
 });
 
-test('kalfa doctor shows each layer against its files and warns over the count limit', async () => {
+test('kalfa setup doctor shows each layer against its files and warns over the count limit', async () => {
 	const { env, repo } = machine();
 	for (let n = 0; n < 16; n++) await rule(env, repo, ['add', '--layer', 'project', '--summary', `Rule number ${n}.`]);
 	const out = (await command(doctor.run, env, repo)).out;
@@ -331,5 +331,5 @@ test('kalfa doctor shows each layer against its files and warns over the count l
 	assert.match(out, /warning: 16 rules load always \(limit 15\)/);
 	assert.match(out, /claude: files current/);
 	writeFileSync(join(repo, '.claude/rules/kalfa-project/always.md'), 'edited by hand\n');
-	assert.match((await command(doctor.run, env, repo)).out, /claude: 0 missing, 1 changed; run kalfa build/);
+	assert.match((await command(doctor.run, env, repo)).out, /claude: 0 missing, 1 changed; run kalfa setup build/);
 });

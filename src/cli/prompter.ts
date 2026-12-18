@@ -1,4 +1,4 @@
-// The questions the `kalfa space new` form asks, behind one small interface:
+// The questions the `kalfa herdr space new` form asks, behind one small interface:
 // the form depends on `Prompter`, never on the prompt library, so tests drive
 // it with set answers and the library can change without touching the form.
 // `inquirerPrompter` is the real one, over @inquirer/prompts; it needs a TTY.

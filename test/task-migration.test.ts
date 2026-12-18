@@ -1,4 +1,4 @@
-// `kalfa task migrate` and its way back, over a repository with a record of
+// `kalfa planner task migrate` and its way back, over a repository with a record of
 // each kind, through the command itself.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { readThread, writeThread } from '../modules/requests/threads.ts';
+import { readThread, writeThread } from '../modules/agents/threads.ts';
 import { adapters } from '../src/adapters/index.ts';
 import { doctorCommand } from '../src/cli/commands/doctor.ts';
 import { main } from '../src/cli/main.ts';
@@ -129,7 +129,7 @@ test('the dry run shows each file with its changes and writes nothing', async ()
 		'  tasks/pictures/ keeps 2 other files, from 1.png: they are no Task Records and no Checkpoints',
 		'  in the Memory home, tasks/feat-left.md: the copy of a closed Task that left this repository, to archive/tasks/',
 		`  in the Memory home, request thread ${THREAD}: 3 sessions are on desk`,
-		'Nothing is changed yet. To move them, with a backup that stays: kalfa task migrate',
+		'Nothing is changed yet. To move them, with a backup that stays: kalfa planner task migrate',
 	]);
 	assert.deepEqual(stateOf(on), before);
 	assert.equal(readPlace(on.env, on.root), undefined);
@@ -354,7 +354,7 @@ test('a repository that got another origin has its records moved to the layer of
 	const records = Object.fromEntries(Object.entries(filesOf(layer.dir)).filter(([file]) => file !== 'a-fact.md'));
 	git(root, 'remote', 'set-url', 'origin', 'git@github.com:o/renamed.git');
 	const doctor = await ok(on, ['doctor']);
-	assert.match(doctor, /^ {2}problem: those of \S+ are under its old project key github\.com\/o\/app; there: kalfa task migrate --dry-run, then kalfa task migrate$/m);
+	assert.match(doctor, /^ {2}problem: those of \S+ are under its old project key github\.com\/o\/app; there: kalfa planner task migrate --dry-run, then kalfa planner task migrate$/m);
 	assert.match(await migrate(on, '--dry-run'), /^Nothing is changed yet: 8 files of the Task Records go from github\.com\/o\/app to github\.com\/o\/renamed/);
 	assert.match(await migrate(on), /^8 files of the Task Records went from github\.com\/o\/app to github\.com\/o\/renamed/);
 	assert.deepEqual(filesOf(projectLayerOfKey(home, 'github.com/o/renamed').dir), records);
@@ -373,12 +373,12 @@ test('doctor names the repositories that are not migrated and the stray files; a
 		return io.stdout.join('\n');
 	};
 	const lines = async () => (await report()).split('\n').filter((line, i, all) => line.startsWith('Task Records:') || (line.startsWith('  ') && all.slice(0, i).findLast((l) => !l.startsWith(' '))?.startsWith('Task Records:')));
-	const notMigrated = (dir: string, records: string) => `  not in the Memory home yet: ${dir} (${records}); there: kalfa task migrate --dry-run, then kalfa task migrate`;
+	const notMigrated = (dir: string, records: string) => `  not in the Memory home yet: ${dir} (${records}); there: kalfa planner task migrate --dry-run, then kalfa planner task migrate`;
 	assert.deepEqual((await lines()).sort(), [`Task Records: in ${oldPlace(root)}`, notMigrated(root, '4 records'), notMigrated(on.lib, '1 record')].sort());
 
 	const config = join(env.XDG_CONFIG_HOME!, 'kalfa/config.yaml');
 	writeFileSync(config, `${readFileSync(config, 'utf8')}sync-list: [github.com/o/other]\n`);
-	for (const flags of [[], ['--yes']]) await refused(on, ['sync', 'add', ...flags], /the Task Records of github\.com\/o\/app are still in .*\.kalfa, so they would not go along; move them first: kalfa task migrate --dry-run, then kalfa task migrate/);
+	for (const flags of [[], ['--yes']]) await refused(on, ['sync', 'add', ...flags], /the Task Records of github\.com\/o\/app are still in .*\.kalfa, so they would not go along; move them first: kalfa planner task migrate --dry-run, then kalfa planner task migrate/);
 
 	await migrate(on);
 	rmSync(oldPlace(root, 'tasks/notes.txt'));

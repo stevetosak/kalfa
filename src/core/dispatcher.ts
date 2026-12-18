@@ -9,6 +9,7 @@
 import { fitContext, type ModuleContext } from './context-fit.ts';
 import type { Background, CoreEvent, DispatchResult, HandlerResult } from './events.ts';
 import { BLOCKING_EVENTS, contextText, STOPPING_EVENTS } from './events.ts';
+import { currentNames, listNotice, machineList, projectList } from './listed-modules.ts';
 import { CORE_MODULE, type HandlerContext, handlesEvent, type ModuleDefinition } from './modules.ts';
 import { isPrivateDirIgnored } from './private-dir.ts';
 import { setWake, takeWake } from './wake.ts';
@@ -21,7 +22,7 @@ export function activeModules(
 	registry: ReadonlyMap<string, ModuleDefinition>,
 	context: Pick<HandlerContext, 'project' | 'settings'>,
 ): { modules: ModuleDefinition[]; unknown: string[] } {
-	const names = new Set([CORE_MODULE, ...context.settings.modules, ...(context.project?.file?.modules ?? [])]);
+	const names = new Set([CORE_MODULE, ...currentNames([...context.settings.modules, ...(context.project?.file?.modules ?? [])])]);
 	const modules: ModuleDefinition[] = [];
 	const unknown: string[] = [];
 	for (const name of names) {
@@ -37,7 +38,12 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 	const contexts: ModuleContext[] = [];
 	const backgrounds: ModuleBackground[] = [];
 	const { modules, unknown } = activeModules(registry, context);
-	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa doctor\``);
+	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa setup doctor\``);
+	// At each session start, not with every event: the list is the Operator's to change when it suits them.
+	if (event.name === 'session.start' && !event.subagent) {
+		const notice = listNotice([machineList(context.settings), projectList(context.project)]);
+		if (notice) result.notice.push(`kalfa: ${notice}`);
+	}
 	// A subagent shares the session id but not the conversation: it neither takes nor sets a wake.
 	const root = event.subagent ? undefined : context.project?.root;
 	const wakes = root ? takeWake(root, event.name, event.sessionId) : undefined;
