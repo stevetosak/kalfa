@@ -33,6 +33,9 @@ export interface HomeWork {
 	faults: string[];
 }
 
+/** Another program changed the work while a run read or moved it. */
+export class WorkChanged extends KalfaError {}
+
 const isHidden = (path: string): boolean => path.split('/').at(-1)!.startsWith('.');
 
 /** The files in the folders of a place that are no Note, card, topic or deferred item by their names: nothing reads them, so nobody can say what would be lost. */
@@ -59,7 +62,7 @@ export function workOf(env: NodeJS.ProcessEnv, home: string): HomeWork {
 /** The text of a file that has to be the one read before: booster writes its cards without the home's lock. */
 export function readUnchanged(path: string, version: string): string {
 	const text = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
-	if (text === undefined || versionOf(text) !== version) throw new KalfaError(`${path} changed in this moment, so nothing was moved: close the board and run it again`);
+	if (text === undefined || versionOf(text) !== version) throw new WorkChanged(`${path} changed in this moment: run it again`);
 	return text;
 }
 
@@ -94,7 +97,7 @@ export function checkSame(env: NodeJS.ProcessEnv, home: string, before: WorkView
 	const { files, faults } = workOf(env, home);
 	const after = viewOf(files);
 	const other = (['notes', 'words', 'topics'] as const).filter((part) => JSON.stringify(after[part]) !== JSON.stringify(before[part]));
-	if (faults.length || other.length) throw new KalfaError(`${home} does not hold the same work as before (${[...other, ...faults].join('; ')}): ${help}`);
+	if (faults.length || other.length) throw new WorkChanged(`${home} does not hold the same work as before (${[...other, ...faults].join('; ')}): ${help}`);
 }
 
 export interface Counts {

@@ -10,12 +10,12 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { KalfaError } from '../errors.ts';
 import { commitHome, homeLog } from '../memory/home.ts';
-import { formatFile, HOME_FORMAT } from '../memory/home-format.ts';
+import { formatFile, HOME_FORMAT, homeFormat } from '../memory/home-format.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { machinesBehind } from '../memory/home-raise.ts';
 import { backUp, isAsBefore, type NoteBackup, openBackup, writeBackup } from './note-backup.ts';
 import { notePath, topicPath } from './note-files.ts';
-import { blockedBy, checkSame, readUnchanged, viewOf, type WorkFile, workOf } from './note-home.ts';
+import { blockedBy, checkSame, readUnchanged, viewOf, WorkChanged, type WorkFile, workOf } from './note-home.ts';
 import { MachineNames, withMachines } from './note-machines.ts';
 import { type Note, parseObject, readNote, renderNote, renderTopic, TOPIC_PREFIX, versionOf } from './note.ts';
 import { differences, oldNoteFile, oldTopicFile } from './old-forms-back.ts';
@@ -203,14 +203,27 @@ export interface Moved {
 
 export const underLocks = <T>(homes: readonly string[], work: () => T): T => homes.reduceRight<() => T>((inner, home) => () => withHomeLock<unknown>(home, inner) as T, work)();
 
-/** Moves the work of these homes, or changes nothing and says why. */
+/** Moves the work of these homes, or changes nothing and says why. A change by another program in that moment can stop it between two homes; the next run goes on from there. */
 export function moveToNotes(env: NodeJS.ProcessEnv, homes: readonly string[], told?: ReadonlyMap<string, string>): Moved {
-	return underLocks(homes.filter((home) => existsSync(home)), () => {
-		const plan = planMove(env, homes, told);
-		const problems = [...plan.problems, ...unknownReady(plan)];
-		if (problems.length) throw new KalfaError(`nothing was moved: ${problems.join('; ')}`);
-		return { plan, backups: plan.homes.filter(isToMove).map((move) => moveHome(env, move, plan)) };
+	const there = homes.filter((home) => existsSync(home));
+	return underLocks(there, () => {
+		try {
+			const plan = planMove(env, homes, told);
+			const problems = [...plan.problems, ...unknownReady(plan)];
+			if (problems.length) throw new KalfaError(`nothing was moved: ${problems.join('; ')}`);
+			return { plan, backups: plan.homes.filter(isToMove).map((move) => moveHome(env, move, plan)) };
+		} catch (error) {
+			throw error instanceof WorkChanged ? new KalfaError(`${error.message}. ${wayOn(there)}`) : error;
+		}
 	});
+}
+
+/** How far a run came that a change stopped, and how to go on. */
+function wayOn(homes: readonly string[]): string {
+	const isMoved = (home: string) => (homeFormat(home) ?? 0) >= HOME_FORMAT;
+	const [moved, waiting] = [homes.filter(isMoved), homes.filter((home) => !isMoved(home))];
+	const far = [...(moved.length ? [`Moved: ${moved.join(', ')}`] : []), ...(waiting.length ? [`Not moved yet: ${waiting.join(', ')}`] : [])].join('. ');
+	return `${far}. Close the board and run kalfa planner note migrate --yes again: it goes on from here${moved.length ? '. The second way, only when that does not help: kalfa planner note migrate --back' : ''}`;
 }
 
 /** Moves one home; returns the folder of its backup. */
@@ -221,7 +234,7 @@ function moveHome(env: NodeJS.ProcessEnv, { home, open, converted, done, work }:
 	const gone = [...converted.flatMap(({ from, path }) => (from.path === path ? [] : [from.path])), ...done];
 	const topics = converted.filter(({ note }) => !note).length;
 	commitHome(home, { write: [...converted.map(({ path, text }) => ({ path, text })), formatFile(home, HOME_FORMAT)], remove: gone }, `note migrate: ${converted.length - topics} Notes, ${topics} topics`);
-	checkSame(env, home, viewOf(work), `take it back with kalfa planner note migrate --back; the backup is ${backup.dir}`);
+	checkSame(env, home, viewOf(work), `something changed it in this moment; the backup is ${backup.dir}`);
 	const { returning: _, ...rest } = backup;
 	writeBackup({ ...rest, state: 'moved' });
 	return backup.dir;

@@ -351,3 +351,29 @@ test('a Note that came into a home before its move, with a project that was shar
 	assert.equal(JSON.parse(filesOf(home)[at('notes/ab12.json')]!).column, 'inbox');
 	assert.deepEqual(await all(world), now);
 });
+
+test('a card that changes while the move runs stops it; the message says which home is moved and names --yes again first, which finishes it', async () => {
+	const [SHARED, LOCAL] = ['github.com/o/heron', 'github.com/o/quokka'];
+	const changes = { Shared: [SHARED, 'aa01'], Local: [LOCAL, 'bb02'] } as const;
+	for (const [where, [key, id]] of Object.entries(changes)) {
+		const world = noteMachine([SHARED, LOCAL], `[${SHARED}]`);
+		const { shared, local } = twoHomes(world.env)!;
+		board(world.env);
+		oldHome(shared, { [inProject(SHARED, 'notes/aa01.json')]: rawCard('aa01') });
+		oldHome(local, { [inProject(LOCAL, 'notes/bb02.json')]: rawCard('bb02') });
+		const changed = join(tempDir(), 'changed.json');
+		writeFileSync(changed, JSON.stringify(rawCard(id, { column: 'done', closed: { how: 'duplicate', at: NINE } })));
+		// git runs this filter when the commit of the Shared home takes in format.yaml: the last moment before the move reads that home again and goes on to the Local one.
+		const once = join(tempDir(), 'once.sh');
+		writeFileSync(once, `text=$(cat)\ncase $text in *'format: 7'*) [ -e '${changed}' ] && mv '${changed}' '${join(where === 'Shared' ? shared : local, inProject(key, `notes/${id}.json`))}';; esac\nprintf '%s\\n' "$text"\n`);
+		git(shared, 'config', 'filter.once.clean', `sh '${once}'`);
+		mkdirSync(join(shared, '.git', 'info'), { recursive: true });
+		writeFileSync(join(shared, '.git', 'info', 'attributes'), 'format.yaml filter=once\n');
+		const why = await world.refusal(world.outside, ['migrate', '--yes']);
+		assert.deepEqual([homeFormat(shared), homeFormat(local)], [7, 6], where);
+		assert.ok(why.includes(`Moved: ${shared}. Not moved yet: ${local}. Close the board and run kalfa planner note migrate --yes again: it goes on from here. The second way, only`), why);
+		await ok(world, '--yes');
+		assert.deepEqual([homeFormat(shared), homeFormat(local)], [7, 7], where);
+		assert.equal((await world.json(world.outside, ['show', id])).note.state, 'done', 'the change is in it');
+	}
+});
