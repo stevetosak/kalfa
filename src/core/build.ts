@@ -1,4 +1,4 @@
-// `kalfa build`: writes the enabled Modules' files and the rules of the project
+// `kalfa setup build`: writes the enabled Modules' files and the rules of the project
 // layer (its Rule pack, ADR 0003) into a repository in the form each harness
 // reads, and nothing else. `.kalfa/build.yaml` records every
 // file and approval entry kalfa wrote, with a hash, so a later build removes
@@ -192,7 +192,7 @@ export function applyHarness(root: string, project: ProjectFiles, planned: Plann
 
 	const targets = [...planned.files.keys(), ...(approvalsChange ? [approvalPath] : [])];
 	for (const path of notIgnored(root, targets)) problems.push(`${path}: git does not ignore it; kalfa writes only ignored files`);
-	if (problems.length) throw new KalfaError(`kalfa build changed nothing:\n${problems.map((p) => `- ${p}`).join('\n')}`);
+	if (problems.length) throw new KalfaError(`kalfa setup build changed nothing:\n${problems.map((p) => `- ${p}`).join('\n')}`);
 
 	for (const path of writes) report.push(`write ${path}`);
 	for (const path of removals) report.push(`remove ${path}`);

@@ -13,7 +13,7 @@ import { parsePackRule, parseSkill } from '../../src/core/rules/pack.ts';
 import { parseRecord } from '../../src/core/task-record.ts';
 import { parseVersioned } from '../../src/core/versioned-file.ts';
 import { parseItem } from '../plans/deferred.ts';
-import { threadFormat } from '../requests/threads.ts';
+import { threadFormat } from '../agents/threads.ts';
 
 type Parser = (text: string, path: string, id: string) => unknown;
 

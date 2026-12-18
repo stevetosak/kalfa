@@ -37,7 +37,7 @@ function labelNotice(exec: HerdrExec, event: CoreEventName, { project, env }: Ha
 		return `kalfa herdr: the Task labels failed: ${errorText(error)}`;
 	}
 	if (event !== 'task.close' || !finished.length) return undefined;
-	return `kalfa herdr: workspace ${finished.join(', ')} has no open Task left. Tell the Operator; \`kalfa board --clean\` lists it, and it closes only after their yes.`;
+	return `kalfa herdr: workspace ${finished.join(', ')} has no open Task left. Tell the Operator; \`kalfa herdr board --clean\` lists it, and it closes only after their yes.`;
 }
 
 export function herdrModuleWith(exec: HerdrExec): ModuleDefinition {

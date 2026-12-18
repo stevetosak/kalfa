@@ -1,10 +1,11 @@
 // A Module's code side: its handlers per Core event. Its declarative side
-// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa build`.
+// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa setup build`.
 import type { z } from 'zod';
 import type { Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';
 import type { CoreEvent, CoreEventName, HandlerResult } from './events.ts';
 import type { HomeSync } from './home-sync.ts';
+import { currentNames } from './listed-modules.ts';
 import type { Project } from './project.ts';
 import type { RuleLayouts } from './rules/session.ts';
 import type { Settings } from './settings.ts';
@@ -118,11 +119,11 @@ export function isWakeOnly(module: ModuleDefinition, name: CoreEventName, contex
 /** What turns a Module on: the machine settings (in every repository) or the project file. */
 export type ModuleSwitch = 'machine' | 'project';
 
-/** What turns the Module on here; empty when it is off. */
+/** The lists that turn the Module on here, also by a name of it that is gone. */
 export function moduleSwitches(name: string, project: Project | undefined, machine: Settings): ModuleSwitch[] {
 	const switches: ModuleSwitch[] = [];
-	if (machine.modules.includes(name)) switches.push('machine');
-	if (project?.file?.modules.includes(name)) switches.push('project');
+	if (currentNames(machine.modules).includes(name)) switches.push('machine');
+	if (currentNames(project?.file?.modules ?? []).includes(name)) switches.push('project');
 	return switches;
 }
 

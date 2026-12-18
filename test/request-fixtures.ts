@@ -1,11 +1,11 @@
-// Fixtures for the requests Module's tests: a machine with a registry of
+// Fixtures for the agents Module's tests: a machine with a registry of
 // Agents, booster as a fake host, and the module's commands and handlers.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { orchestratorCommand, requestCommand, workerCommand } from '../modules/requests/command.ts';
-import { sessionStartHandler, taskCloseHandler } from '../modules/requests/handlers.ts';
+import { orchestratorCommand, requestCommand, workerCommand } from '../modules/agents/command.ts';
+import { sessionStartHandler, taskCloseHandler } from '../modules/agents/handlers.ts';
 import { adapters } from '../src/adapters/index.ts';
 import type { Command } from '../src/cli/command.ts';
 import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
@@ -36,8 +36,8 @@ function repoWithOrigin(name: string): string {
 export const HERE = 'one';
 export const named = (id: string, machine = HERE): HostSession => ({ host: 'booster', id, machine });
 
-/** A machine with the requests Module on and the registry; the repositories of three Agents, and a fourth Agent with none yet. */
-export function machine(modules = '[requests]') {
+/** A machine with the agents Module on and the registry; the repositories of three Agents, and a fourth Agent with none yet. */
+export function machine(modules = '[agents]') {
 	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmachine: ${HERE}\nmodules: ${modules}\n` });
 	const base: NodeJS.ProcessEnv = { HOME: home };
 	mkdirSync(memoryHome(base), { recursive: true });
@@ -77,10 +77,12 @@ export const end = (sessions: HostAgentSession[], id: string) => sessions.splice
 /** The environment of a booster session with the id `id`. */
 export const inSession = (base: NodeJS.ProcessEnv, id: string): NodeJS.ProcessEnv => ({ ...base, BOOSTER_SESSION_ID: id, BOOSTER_SOCKET: '/run/booster.sock' });
 
+/** `kalfa agents request …`, and as `worker <id> …` the worker of a request. */
 export async function request(cwd: string, env: NodeJS.ProcessEnv, args: string[], stdin = '', host?: AgentHost) {
 	const io = captureIo(cwd, env, stdin);
 	try {
-		const code = await requestCommand(adapters, () => host).run(args, io);
+		const [word, id = '', ...rest] = args;
+		const code = word === 'worker' ? await workerCommand(adapters, () => host).run(['--for', id, ...rest], io) : await requestCommand(() => host).run(args, io);
 		return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
 	} catch (error) {
 		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: error.message };
@@ -104,7 +106,7 @@ const starts = (command: (hostOf: HostOf) => Command) => async (cwd: string, env
 	}
 };
 
-/** `kalfa worker` and `kalfa orchestrator`, run in `cwd`. */
+/** `kalfa agents worker` and `kalfa agents orchestrator`, run in `cwd`. */
 export const worker = starts((hostOf) => workerCommand(adapters, hostOf));
 export const orchestrator = starts(orchestratorCommand);
 
@@ -143,9 +145,9 @@ export async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS
 export const agentEnv = (base: NodeJS.ProcessEnv, id: string, role: string, agent = 'infra'): NodeJS.ProcessEnv => ({ ...inSession(base, id), KALFA_AGENT: agent, KALFA_AGENT_ROLE: role });
 
 /** The modules of a session on this machine, with the fake host. */
-export const modulesOf = (host: AgentHost) => registry(coreModule, { name: 'requests', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
+export const modulesOf = (host: AgentHost) => registry(coreModule, { name: 'agents', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
 
-/** `kalfa task …` or `kalfa section …` in `cwd`. */
+/** `kalfa planner task …` or `kalfa planner section …` in `cwd`. */
 export async function cli(host: AgentHost, cwd: string, env: NodeJS.ProcessEnv, argv: string[], stdin = '') {
 	const io = captureIo(cwd, env, stdin);
 	const [name, ...rest] = argv;

@@ -4,7 +4,7 @@
 // a Task Record, the one place where a Module runs ahead of the Core.
 import type { Settings } from './settings.ts';
 
-/** Unfinished code on another of the Operator's machines, which `kalfa pickup <branch>` brings here. */
+/** Unfinished code on another of the Operator's machines, which `kalfa sync pickup <branch>` brings here. */
 export interface CodeElsewhere {
 	machine: string;
 	/** The key of its project. */
@@ -12,7 +12,7 @@ export interface CodeElsewhere {
 	branch: string;
 }
 
-/** The sync of this machine in words, for a session start and `kalfa doctor`. */
+/** The sync of this machine in words, for a session start and `kalfa setup doctor`. */
 export interface SyncView {
 	/** When a sync last came to its end, what waits here, and what stands in the way, for the agent. */
 	line: string;

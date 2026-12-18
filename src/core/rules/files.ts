@@ -2,9 +2,9 @@
 // form the harness loads, at the paths its Adapter's RuleLayout gives. A
 // harness without a feature loads more, never less: without `path-rules` a
 // path-scoped rule loads always, and without `skills` a skill-form rule
-// becomes a pointer line among the rules that load always. `kalfa build`
+// becomes a pointer line among the rules that load always. `kalfa setup build`
 // writes a project's files (with the Modules' files, recorded in build.yaml);
-// `kalfa install`, each `kalfa rule` write and each session start write the
+// `kalfa setup install`, each `kalfa rules` write and each session start write the
 // Personal layer's (user-files.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -67,7 +67,7 @@ export function planRuleFiles(layer: Layer, pack: readonly PackRule[], layout: R
 }
 
 /**
- * The files `kalfa build` writes of a project's pack: the rules that hold on
+ * The files `kalfa setup build` writes of a project's pack: the rules that hold on
  * every machine. They lie in the repository, and two machines would change the
  * file in turn, so a rule that names a machine is in none: it loads from the
  * session report of its machine (session.ts).

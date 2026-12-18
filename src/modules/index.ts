@@ -2,13 +2,17 @@ import { moduleFolders } from '../core/module-source.ts';
 import { type MachineStep, machineStepOf } from '../core/machine-step.ts';
 import type { ModuleDefinition } from '../core/modules.ts';
 import type { Adapter } from '../adapters/adapter.ts';
-import type { Command } from '../cli/command.ts';
+import type { CommandGroup, ModuleCommands } from '../cli/command.ts';
+import { agentsCommands } from '../../modules/agents/command.ts';
+import { agentsModule } from '../../modules/agents/handlers.ts';
+import { nameThreadSessions } from '../../modules/agents/name-sessions.ts';
+import { threadsToShare } from '../../modules/agents/share.ts';
 import { docsCommand } from '../../modules/docs/command.ts';
 import { docsModule } from '../../modules/docs/handlers.ts';
 import { guardrailsCommand } from '../../modules/guardrails/command.ts';
 import { gitHooksStep } from '../../modules/guardrails/git-hooks.ts';
 import { guardrailsModule } from '../../modules/guardrails/handlers.ts';
-import { boardCommand, herdrCommand, spaceCommand } from '../../modules/herdr/command.ts';
+import { herdrCommand } from '../../modules/herdr/command.ts';
 import { herdrModule } from '../../modules/herdr/handlers.ts';
 import { keyBindingStep } from '../../modules/herdr/key-binding.ts';
 import { herdrPluginStep } from '../../modules/herdr/plugin.ts';
@@ -18,10 +22,6 @@ import { meterCommand } from '../../modules/meter/command.ts';
 import { meterModule } from '../../modules/meter/handlers.ts';
 import { deferCommand } from '../../modules/plans/command.ts';
 import { plansModule } from '../../modules/plans/handlers.ts';
-import { orchestratorCommand, requestCommand, workerCommand } from '../../modules/requests/command.ts';
-import { requestsModule } from '../../modules/requests/handlers.ts';
-import { nameThreadSessions } from '../../modules/requests/name-sessions.ts';
-import { threadsToShare } from '../../modules/requests/share.ts';
 import { followWrite } from '../../modules/sync/apart.ts';
 import { syncModule } from '../../modules/sync/handlers.ts';
 import { isSyncOn } from '../../modules/sync/settings.ts';
@@ -29,43 +29,36 @@ import type { HomeSyncOf } from '../core/home-sync.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
-export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, requestsModule, syncModule].map((m) => [m.name, m]));
+export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, agentsModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, syncModule].map((m) => [m.name, m]));
 
-/** The Modules' own CLI commands, `kalfa <name> …` (the Module's name, or a verb of its own); each says whether it needs its Module on in the repository. */
-export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapter>) => Command> = {
-	docs: () => docsCommand(),
-	guardrails: () => guardrailsCommand(),
-	herdr: (adapters) => herdrCommand(adapters),
-	board: (adapters) => boardCommand(adapters),
-	space: (adapters) => spaceCommand(adapters),
-	memory: () => memoryCommand(),
-	meter: (adapters) => meterCommand(adapters),
-	defer: () => deferCommand(),
-	request: (adapters) => requestCommand(adapters),
-	worker: (adapters) => workerCommand(adapters),
-	orchestrator: () => orchestratorCommand(),
-};
+/** The branch of each Module in the tree of commands, `kalfa <module> …`; the dispatcher runs its commands only where the Module is on. */
+export const moduleCommands: readonly ((adapters: ReadonlyMap<string, Adapter>) => ModuleCommands)[] = [agentsCommands, () => memoryCommand(), herdrCommand, meterCommand, () => docsCommand(), () => guardrailsCommand()];
 
-/** What the requests Module moves along when a project is shared (`kalfa sync add`, `kalfa sync init`). */
+/** Commands that stand without a Module until `kalfa planner note` takes their place (ADR 0006). */
+export const apartCommands: readonly CommandGroup[] = [deferCommand()];
+
+/** What the agents Module moves along when a project is shared (`kalfa sync add`, `kalfa sync init`). */
 export { threadsToShare };
 
-/** What the requests Module changes when the Task Records of a repository move into the Memory home (`kalfa task migrate`). */
+/** What the agents Module changes when the Task Records of a repository move into the Memory home (`kalfa planner task migrate`). */
 export { nameThreadSessions };
 
 /** The sync Module's commands, loaded when one of them runs: they need the secret scanner, which no hook does. */
-export const loadSyncCommands = async () => (await import('../../modules/sync/command.ts')).syncCommands;
-/** Of its own, since booster asks it often and it needs no scanner. */
-export const loadMachines = async () => (await import('../../modules/sync/machines-command.ts')).machines;
-export const loadAway = async () => (await import('../../modules/sync/away.ts')).away;
-export const loadPickup = async () => (await import('../../modules/sync/pickup.ts')).pickup;
+export const syncLoaders = {
+	commands: async () => (await import('../../modules/sync/command.ts')).syncCommands,
+	/** Of its own, since booster asks it often and it needs no scanner. */
+	machines: async () => (await import('../../modules/sync/machines-command.ts')).machines,
+	away: async () => (await import('../../modules/sync/away.ts')).away,
+	pickup: async () => (await import('../../modules/sync/pickup.ts')).pickup,
+};
 
-/** The sync of a machine that has one, for its session starts and `kalfa doctor`; loaded only there, for the same reason. */
+/** The sync of a machine that has one, for its session starts and `kalfa setup doctor`; loaded only there, for the same reason. */
 export const loadHomeSync: HomeSyncOf = async (env, settings) => (isSyncOn(settings) ? (await import('../../modules/sync/view.ts')).homeSync(env) : undefined);
 
 /** What has to follow a command that wrote to a home. */
 export { followWrite };
 
-/** The Modules' own parts of `kalfa install` / `uninstall`, by Module name. */
+/** The Modules' own parts of `kalfa setup install` / `uninstall`, by Module name. */
 export const machineSteps: ReadonlyMap<string, MachineStep> = new Map([
 	['guardrails', gitHooksStep()],
 	['herdr', machineStepOf(herdrPluginStep(), keyBindingStep())],

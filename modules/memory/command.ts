@@ -4,9 +4,9 @@
 // the Task Records (migrate.ts). The Core keeps the Memory home, the record
 // format and the use counts, which its own commands and the session start read
 // too.
-import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
-import { requireModule, requireProject } from '../../src/cli/project.ts';
+import { requireProject } from '../../src/cli/project.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { loadProject, type Project } from '../../src/core/project.ts';
@@ -14,8 +14,8 @@ import { loadSettings } from '../../src/core/settings.ts';
 import { findingLine } from './lint.ts';
 import { migrate, migrationLines, migrationPlan } from './migrate.ts';
 import { lintHere, settingsOf, sourceScope } from './handlers.ts';
-import { PROMOTE_USAGE, promote } from './promote.ts';
-import { type MemorySubcommand, RECORD_USAGE, recordSubcommands } from './records.ts';
+import { promoteCommand } from './promote.ts';
+import { recordCommands } from './records.ts';
 import { type Hit, openIndex } from './search.ts';
 
 const DEFAULT_LIMIT = 10;
@@ -70,33 +70,17 @@ async function migrateCommand(args: string[], io: Io): Promise<number> {
 	return result.failure ? 1 : 0;
 }
 
-const subcommands: Record<string, MemorySubcommand> = { ...recordSubcommands, promote, search, lint: lintCommand, migrate: migrateCommand };
-
-/** Subcommands that are gone, each with its reason: an older instruction or record may still name one. */
-const RETIRED: Readonly<Record<string, string>> = {
-	inbox: 'the inbox is gone (ADR 0003): the Cleanup at Task close writes the findings as records, and no Memory candidate waits',
-};
-
-const USAGE = [
-	...RECORD_USAGE,
-	PROMOTE_USAGE,
-	'kalfa memory search <words> [--limit <n>]',
-	'kalfa memory lint',
-	'kalfa memory migrate [--dry-run]   (once per repository: the closed Task Records from before the Cleanup are marked reconciled, then those outside the Short-term window move to the archive)',
-];
-
-/** `kalfa memory`: it runs only where the machine settings or the project file turn the memory Module on. */
-export function memoryCommand(): Command {
-	return {
-		summary: 'Add, supersede, confirm, close, promote, show, list and search the Memory records (the memory Module)',
-		usage: USAGE.join('\n       '),
-		async run(args, io) {
-			const [sub, ...rest] = args;
-			if (sub && Object.hasOwn(RETIRED, sub)) throw new UsageError(RETIRED[sub]!);
-			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			requireModule(loadProject(io.cwd), 'memory', io.env);
-			return run(rest, io);
-		},
-	};
+export function memoryCommand(): ModuleCommands {
+	return commandGroup({
+		name: 'memory',
+		summary: 'What was learned and decided: search, list, show',
+		gone: { inbox: 'the inbox is gone (ADR 0003): the Cleanup at Task close writes the findings as records, and no Memory candidate waits' },
+		commands: [
+			{ name: 'search', audience: 'person', summary: 'Search the records, the Task Records and the docs', usage: '<words> [--limit <n>]', run: search },
+			...recordCommands,
+			promoteCommand,
+			{ name: 'lint', audience: 'agent', summary: 'Find stale, broken and duplicate records', usage: '', run: lintCommand },
+			{ name: 'migrate', audience: 'agent', summary: 'Archive the Task Records from before the Cleanup', usage: '[--dry-run]   (once per repository: the closed Task Records from before the Cleanup are marked reconciled, then those outside the Short-term window move to the archive)', run: migrateCommand },
+		],
+	});
 }

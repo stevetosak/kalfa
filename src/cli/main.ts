@@ -1,100 +1,125 @@
 import { KalfaError } from '../core/errors.ts';
-import { moduleDirs, moduleDirsOrOwn } from '../core/module-dirs.ts';
-import { packageRoot } from '../core/package-root.ts';
-import { type Command, UsageError } from './command.ts';
+import { isModuleOn } from '../core/modules.ts';
+import { countOldName } from '../core/old-names.ts';
+import { loadProject } from '../core/project.ts';
+import { loadSettings } from '../core/settings.ts';
 import { adapters } from '../adapters/index.ts';
-import { followWrite, loadAway, loadHomeSync, loadMachines, loadPickup, loadSyncCommands, machineSteps, moduleCommands, modules, nameThreadSessions, threadsToShare, withFolderModules } from '../modules/index.ts';
-import { agentCommand } from './commands/agent.ts';
-import { buildCommand } from './commands/build.ts';
-import { doctorCommand } from './commands/doctor.ts';
-import { initCommand } from './commands/init.ts';
-import { installCommand, uninstallCommand } from './commands/install.ts';
-import { linkCommand, unlinkCommand } from './commands/link.ts';
-import { moduleCommand } from './commands/module.ts';
-import { hookCommand } from './commands/hook.ts';
-import { notesCommand } from './commands/notes.ts';
-import { planCommand } from './commands/plan.ts';
-import { recapCommand } from './commands/recap.ts';
-import { ruleCommand } from './commands/rule.ts';
-import { awayCommand, pickupCommand, syncCommand } from './commands/sync.ts';
-import { sectionCommand, taskCommand } from './commands/task.ts';
+import { followWrite } from '../modules/index.ts';
+import { type ModuleCommands, UsageError } from './command.ts';
+import { commands } from './commands/index.ts';
+import { commandHelp, groupHelp, type HelpView, kalfaHelp, turnOn, usageLines } from './help.ts';
 import type { Io } from './io.ts';
+import { entriesOnceBelow, find, type Found, nearest, onceAlone } from './tree.ts';
 import { version } from './version.ts';
 
-const registry = withFolderModules(modules, moduleDirsOrOwn(process.env));
+export { commands, version };
 
-/** Every command of kalfa, by name. */
-export const commands: Readonly<Record<string, Command>> = {
-	init: initCommand(adapters, moduleDirs),
-	build: buildCommand(adapters, moduleDirs),
-	module: moduleCommand(moduleDirs),
-	doctor: doctorCommand(adapters, moduleDirs, () => packageRoot(), machineSteps, undefined, loadHomeSync),
-	install: installCommand(adapters, moduleDirs, () => packageRoot(), machineSteps),
-	uninstall: uninstallCommand(adapters, moduleDirs, machineSteps),
-	link: linkCommand(() => packageRoot()),
-	unlink: unlinkCommand(() => packageRoot()),
-	hook: hookCommand(adapters, registry, loadHomeSync),
-	task: taskCommand(adapters, registry, nameThreadSessions, loadHomeSync),
-	section: sectionCommand(adapters, registry),
-	plan: planCommand,
-	recap: recapCommand,
-	agent: agentCommand,
-	rule: ruleCommand(adapters, moduleDirs),
-	sync: syncCommand(adapters, threadsToShare, { loadCommands: loadSyncCommands, loadMachines }),
-	away: awayCommand(adapters, threadsToShare, loadAway),
-	pickup: pickupCommand(adapters, threadsToShare, loadPickup),
-	notes: notesCommand,
-	...Object.fromEntries(Object.entries(moduleCommands).map(([name, command]) => [name, command(adapters)])),
+const HELP: ReadonlySet<string> = new Set(['--help', '-h']);
+const ALL = '--agent';
+
+const isOn = ({ name, core }: ModuleCommands, io: Io): boolean => core === true || isModuleOn(name, loadProject(io.cwd), loadSettings(io.env));
+
+function helpView(args: readonly string[], io: Io): HelpView {
+	return {
+		all: args.includes(ALL) || [...adapters.values()].some((adapter) => adapter.detect(io.env)),
+		isOn(module) {
+			try {
+				return isOn(module, io);
+			} catch (error) {
+				// The help is what a person reads when something is broken.
+				if (error instanceof KalfaError) return undefined;
+				throw error;
+			}
+		},
+	};
+}
+
+const unknownLines = (argv: readonly string[], { word, within }: Extract<Found, { kind: 'none' }>): string[] => {
+	const near = nearest(commands, argv);
+	return [
+		within ? `kalfa ${within}: there is no command '${word}'` : `kalfa: there is no Module '${word}'`,
+		near.length ? `Did you mean: ${near.map((name) => `kalfa ${name}`).join(', ')}` : `See: kalfa ${within ? `${within} ` : ''}--help`,
+	];
 };
 
-export { version };
+type Called = Extract<Found, { kind: 'command' }>;
 
-/** The commands that send by themselves what they write to the Shared home. */
-const SENDS: ReadonlySet<string> = new Set(['sync', 'away']);
+/** The name in front of an error. An old name keeps its first word, which booster cuts off. */
+const calledName = ({ entry, old }: Called): string => (old || !entry.module ? (old?.name ?? entry.name).split(' ')[0]! : entry.name);
 
-function usage(): string {
-	const width = Math.max(...Object.keys(commands).map((name) => name.length));
-	const lines = Object.entries(commands).map(([name, command]) => `  ${name.padEnd(width)}  ${command.summary}`);
-	return [`kalfa ${version}`, '', 'Usage: kalfa <command> [options]', '', 'Commands:', ...lines, '', 'kalfa <command> --help shows the usage of one command.'].join('\n');
+async function runCommand(called: Called, io: Io): Promise<number> {
+	const { entry, args, old } = called;
+	const { command, module } = entry;
+	try {
+		if (module && !command.runsOff && !isOn(module, io)) throw new KalfaError(turnOn(module.name).join('\n'));
+		return await (old?.run ?? command.run)(args, io);
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		const isUsage = error instanceof UsageError;
+		io.err([`kalfa ${calledName(called)}: ${error.message}`, ...(isUsage ? usageLines(entry) : [])].join('\n'));
+		return isUsage ? 2 : 1;
+	} finally {
+		if (!command.sends) followWrite(io.env);
+	}
+}
+
+/** Says the new name where somebody reads it. It comes last, since booster takes the first line of stderr as the reason of a failure. */
+function noteOldName({ entry, args, old }: Called, io: Io): void {
+	if (old && entry.command.audience !== 'program' && !args.includes('--json')) io.err(`kalfa ${old.name} is now kalfa ${entry.name}`);
+}
+
+function findCalled(argv: readonly string[], asksHelp: boolean): Found {
+	return (asksHelp ? undefined : onceAlone(commands, argv)) ?? find(commands, argv);
 }
 
 /** Runs one kalfa command line and returns the exit code. */
 export async function main(argv: string[], io: Io): Promise<number> {
-	const [name, ...args] = argv;
-	if (name === undefined) {
-		io.err(usage());
+	const [first, ...rest] = argv;
+	if (first === undefined) {
+		io.err(kalfaHelp(commands, version, helpView(argv, io)));
 		return 2;
 	}
-	if (name === 'help' || name === '--help' || name === '-h') {
-		io.out(usage());
-		return 0;
-	}
-	if (name === 'version' || name === '--version' || name === '-v') {
+	if (first === 'version' || first === '--version' || first === '-v') {
 		io.out(version);
 		return 0;
 	}
-	const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
-	if (!command) {
-		io.err(`kalfa: unknown command '${name}'\n\n${usage()}`);
-		return 2;
-	}
-	if (args.includes('--help') || args.includes('-h')) {
-		io.out(`${command.summary}\n\nUsage: ${command.usage}`);
+	const asksHelp = argv.some((arg) => HELP.has(arg));
+	if (first === 'help' || HELP.has(first) || (first === ALL && asksHelp)) {
+		io.out(kalfaHelp(commands, version, helpView(argv, io)));
 		return 0;
 	}
+
+	let found: Found;
 	try {
-		return await command.run(args, io);
+		found = findCalled(argv, asksHelp);
 	} catch (error) {
-		if (error instanceof UsageError) {
-			io.err(`kalfa ${name}: ${error.message}\n\nUsage: ${command.usage}`);
+		// A name that is gone says why.
+		if (!(error instanceof UsageError)) throw error;
+		io.err(`kalfa ${first}: ${error.message}`);
+		return 2;
+	}
+	if (found.kind === 'group') {
+		io.out(groupHelp(commands, found.name, found.group, found.module, helpView(argv, io)));
+		return 0;
+	}
+	if (found.kind === 'none') {
+		// The first word of old names, such as `task`: the commands it had.
+		const once = rest.length && !asksHelp ? [] : entriesOnceBelow(commands, first);
+		if (found.within || !once.length) {
+			io.err(unknownLines(argv, found).join('\n'));
 			return 2;
 		}
-		if (error instanceof KalfaError) {
-			io.err(`kalfa ${name}: ${error.message}`);
-			return 1;
-		}
-		throw error;
-	} finally {
-		if (!SENDS.has(name)) followWrite(io.env);
+		const lines = once.map((entry) => `  kalfa ${entry.name}`).join('\n');
+		(asksHelp ? io.out : io.err)(`kalfa ${first} is gone. Its commands now:\n${lines}`);
+		return asksHelp ? 0 : 2;
 	}
+	if (asksHelp) {
+		io.out(commandHelp(found.entry));
+		return 0;
+	}
+	// Before the run, since an uninstall takes the count away with the rest of the cache.
+	if (found.old) countOldName(io.env, found.old.name);
+	const code = await runCommand(found, io);
+	noteOldName(found, io);
+	return code;
 }

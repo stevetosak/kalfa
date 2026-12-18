@@ -171,7 +171,7 @@ test('refused while the Shared home has no Personal layer: the first record woul
 
 test('refused in a Shared project, which reads nothing of the Local home: a local id and one that does not exist get the same answer', async () => {
 	const world = await filled();
-	for (const id of [FACT.personal, 'no-such-record']) await refuses(world, world.shared, [id], /^kalfa memory: this is a Shared project, and a session here reads nothing of the Local home \(ADR 0004\): run this in the Local project that has the record/);
+	for (const id of [FACT.personal, 'no-such-record']) await refuses(world, world.shared, [id], /^kalfa memory promote: this is a Shared project, and a session here reads nothing of the Local home \(ADR 0004\): run this in the Local project that has the record/);
 });
 
 test('refused for an id that the shared Personal layer has', async () => {

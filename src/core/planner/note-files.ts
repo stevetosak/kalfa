@@ -84,6 +84,6 @@ export const formOf = (home: string): 1 | 2 => (heldBeforeNotes(home) ? 1 : 2);
 export function notesRefused(home: string): string | undefined {
 	const held = heldBeforeNotes(home);
 	if (!held) return undefined;
-	const why = held.by === 'old work' ? 'its cards and deferred items are in the form from before the Notes, which only their move ends' : `the kalfa of ${held.names.join(', ')} did not say that it reads Notes: upgrade it there, then kalfa sync there and here`;
+	const why = held.by === 'old work' ? 'its cards and deferred items are in the form from before the Notes, which only their move ends' : `the kalfa of ${held.names.join(', ')} did not say that it reads Notes: upgrade it there, then kalfa sync now there and here`;
 	return `${home} takes no Notes yet: ${why}; until then booster and kalfa defer write there as before`;
 }

@@ -1,7 +1,7 @@
-// `kalfa link` / `unlink`: run kalfa from this checkout. Link puts symlinks to
+// `kalfa setup link` / `unlink`: run kalfa from this checkout. Link puts symlinks to
 // the checkout's built `kalfa` and `kalfa-hook` into the user's bin folder, so
 // a change is live after `npm run build`; unlink removes only those links.
-// `kalfa doctor` shows which mode is on.
+// `kalfa setup doctor` shows which mode is on.
 import { existsSync, lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { KalfaError } from '../../core/errors.ts';
@@ -30,8 +30,11 @@ const isOnPath = (dir: string, env: NodeJS.ProcessEnv): boolean => (env.PATH ?? 
 
 export function linkCommand(packageRoot: () => string): Command {
 	return {
-		summary: "Run kalfa from this checkout: link its built files into the user's bin folder",
-		usage: 'kalfa link   (KALFA_BIN_DIR overrides ~/.local/bin)',
+		name: 'link',
+		audience: 'person',
+		summary: 'Run kalfa from this checkout, by links on the PATH',
+		old: [{ name: 'link' }],
+		usage: '(KALFA_BIN_DIR overrides ~/.local/bin)',
 		async run(args, io) {
 			parseCommandArgs(args, {});
 			const dist = join(packageRoot(), 'dist');
@@ -41,7 +44,7 @@ export function linkCommand(packageRoot: () => string): Command {
 				if (!existsSync(target)) throw new KalfaError(`${target} does not exist; run npm run build in ${packageRoot()}`);
 				const current = linkTarget(path);
 				if (current === undefined && existsSync(path)) throw new KalfaError(`${path} exists and is not a link; remove it first`);
-				if (current !== undefined && !samePath(current, target)) throw new KalfaError(`${path} links to ${current}; run kalfa unlink from that checkout first`);
+				if (current !== undefined && !samePath(current, target)) throw new KalfaError(`${path} links to ${current}; run kalfa setup unlink from that checkout first`);
 			}
 			mkdirSync(bin, { recursive: true });
 			for (const { path, target } of plan) {
@@ -58,8 +61,11 @@ export function linkCommand(packageRoot: () => string): Command {
 
 export function unlinkCommand(packageRoot: () => string): Command {
 	return {
-		summary: 'Remove the links that kalfa link made to this checkout',
-		usage: 'kalfa unlink',
+		name: 'unlink',
+		audience: 'person',
+		summary: 'Take the links to this checkout away',
+		usage: '',
+		old: [{ name: 'unlink' }],
 		async run(args, io) {
 			parseCommandArgs(args, {});
 			const dist = join(packageRoot(), 'dist');

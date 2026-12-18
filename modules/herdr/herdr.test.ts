@@ -144,11 +144,11 @@ test('continue starts the successor on the Task, unless a usage limit is near an
 	assert.equal(launches.length, 0);
 	assert.deepEqual(continueTask({ task: 't1', cwd: '/r', launcher, limits: () => ({ ok: true, note: 'five_hour 10%' }) }), { launched: true, output: 'started', note: 'five_hour 10%' });
 	assert.deepEqual(launches[0], { cwd: '/r', name: 't1', model: undefined, prompt: launches[0]!.prompt });
-	assert.match(launches[0]!.prompt, /kalfa task show --handoff --task t1/);
+	assert.match(launches[0]!.prompt, /kalfa planner task show --handoff --task t1/);
 	assert.match(continueTask({ task: 't1', cwd: '/r', launcher, force: true, limits: near }).launched ? 'ok' : '', /ok/);
 });
 
-test('kalfa herdr continue: the Module must be on, the Task open; exit 3 at a near limit', async () => {
+test('kalfa herdr continue: the Task must be open; exit 3 at a near limit', async () => {
 	const adapters = new Map([['fake', { ...fakeAdapter, session: { program: 'fake', interactive: () => [] } }]]);
 	const root = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: [herdr]\n', '.gitignore': '.kalfa/\n' });
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'feat/x']);
@@ -171,9 +171,6 @@ test('kalfa herdr continue: the Module must be on, the Task open; exit 3 at a ne
 	assert.equal(await command.run(['continue'], io), LIMIT_EXIT);
 	assert.match(io.stderr[0]!, /a usage limit is near: five_hour at 90%\. Nothing started/);
 	assert.equal(await command.run(['continue', '--force'], captureIo(root, env)), 0);
-
-	const off = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
-	await assert.rejects(command.run(['continue'], captureIo(off, env)), /the herdr Module is not on here/);
 	await assert.rejects(command.run(['continue'], captureIo(root, { HOME: env.HOME })), /cannot tell which harness/);
 });
 

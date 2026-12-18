@@ -1,6 +1,6 @@
-// `kalfa doctor`: what kalfa sees on this machine and in this repository. Where
+// `kalfa setup doctor`: what kalfa sees on this machine and in this repository. Where
 // kalfa runs from, whether the harnesses' user settings hold what `kalfa
-// install` writes (hooks, settings kalfa owns), whether the programs the hooks
+// setup install` writes (hooks, settings kalfa owns), whether the programs the hooks
 // run are there, what the machine Modules' own steps would still change, the
 // machine settings, the project file and its Plans, the
 // Capabilities each harness lacks with what the Core and the Modules do
@@ -32,9 +32,11 @@ import { holdsHere, machinesNamed, recordsHere } from '../../core/memory/on-mach
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
+import { currentNames, listNotice, machineList, projectList } from '../../core/listed-modules.ts';
 import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } from '../../core/module-source.ts';
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
+import { OLD_NAME_DAYS, type OldNameUse, oldNamesUsed } from '../../core/old-names.ts';
 import { onPath } from '../../core/path-lookup.ts';
 import { mainCheckout, statePath } from '../../core/private-dir.ts';
 import { planProjectFiles, staleFiles } from '../../core/rules/files.ts';
@@ -78,10 +80,10 @@ function installMode(env: NodeJS.ProcessEnv, packageRoot: string): string {
 	return 'kalfa is not on PATH';
 }
 
-/** Per harness, whether its user settings are what `kalfa install` writes, and the changes it would make. */
+/** Per harness, whether its user settings are what `kalfa setup install` writes, and the changes it would make. */
 function userSettingLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, packageRoot: string, steps: ReadonlyMap<string, MachineStep>): string[] {
 	const lines = pendingInstall(adapters, env, installWants(env, moduleDirs, packageRoot, steps)).flatMap(({ harness, changes }) =>
-		changes.length ? [`${harness}: ${changes.length} change(s) waiting; run kalfa install`, ...changes.map((c) => `  ${c}`)] : [`${harness}: up to date`],
+		changes.length ? [`${harness}: ${changes.length} change(s) waiting; run kalfa setup install`, ...changes.map((c) => `  ${c}`)] : [`${harness}: up to date`],
 	);
 	return ['', ...lines];
 }
@@ -97,7 +99,7 @@ function hookProgramLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.Pr
 /** Per machine Module that is on and has a step, what its install would do now (a dry run). */
 function machineStepLines(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep>): string[] {
 	const lines: string[] = [];
-	for (const name of loadSettings(env).modules) {
+	for (const name of currentNames(loadSettings(env).modules)) {
 		const step = steps.get(name);
 		if (!step) continue;
 		try {
@@ -112,7 +114,7 @@ function machineStepLines(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, steps:
 
 function capabilityLines(project: Project | undefined, adapters: ReadonlyMap<string, Adapter>, dirs: readonly string[]): string[] {
 	const needs: Array<{ owner: string } & ModuleManifest['needs'][number]> = coreNeeds.map((need) => ({ owner: 'core', ...need }));
-	for (const name of project?.file?.modules ?? []) {
+	for (const name of currentNames(project?.file?.modules ?? [])) {
 		needs.push(...loadModuleSource(dirs, name).manifest.needs.map((need) => ({ owner: name, ...need })));
 	}
 	const lines: string[] = [];
@@ -132,7 +134,7 @@ function moduleFolderLines(dirs: readonly string[], env: NodeJS.ProcessEnv): str
 		return `${dir} (${moduleDirOrigin(i, env)}): ${names.length ? names.join(', ') : 'no Modules'}`;
 	});
 	const twice = moduleFolders(dirs).filter((name) => dirs.filter((dir) => existsSync(join(dir, name, MODULE_FILE))).length > 1);
-	return [`${dirs.length} (kalfa module list says what each Module does)`, ...lines, ...twice.map((name) => `problem: Module '${name}' is in more than one folder`)];
+	return [`${dirs.length} (kalfa setup modules says what each Module does)`, ...lines, ...twice.map((name) => `problem: Module '${name}' is in more than one folder`)];
 }
 
 /**
@@ -164,10 +166,10 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 		const layout = adapter.user?.rules;
 		if (!layout || !adapter.capabilities.has('instruction-file') || !env.HOME) return [`${adapter.name}: no rule files; the rules load from the session report`];
 		const owned = readInstallState(env).harnesses[adapter.name]?.rules;
-		if (!owned) return [`${adapter.name}: no rule files yet; run kalfa install (until then the rules load from the session report)`];
+		if (!owned) return [`${adapter.name}: no rule files yet; run kalfa setup install (until then the rules load from the session report)`];
 		const { problems: _, ...planned } = planUserRules(env, { layout, capabilities: adapter.capabilities });
 		const result = applyUserRules(env.HOME, layout, planned, owned, true);
-		return result.changed ? [`${adapter.name}: files missing or changed; run kalfa install`, ...result.report.map((line) => `  ${line}`)] : [`${adapter.name}: files current`];
+		return result.changed ? [`${adapter.name}: files missing or changed; run kalfa setup install`, ...result.report.map((line) => `  ${line}`)] : [`${adapter.name}: files current`];
 	}
 	const layout = adapter.project?.rules;
 	// No build writes the rules of an Agent the session host named for this folder.
@@ -177,7 +179,7 @@ function ruleFileLines(adapter: Adapter, layer: Layer, pack: PackRule[], project
 	missing.push(...planned.skills.filter((skill) => !existsSync(join(project.root, skill.target, SKILL_FILE))).map((skill) => skill.target));
 	if (!missing.length && !changed.length) return [`${adapter.name}: files current`];
 	return [
-		`${adapter.name}: ${missing.length} missing, ${changed.length} changed; run kalfa build (until then the rules load from the session report)`,
+		`${adapter.name}: ${missing.length} missing, ${changed.length} changed; run kalfa setup build (until then the rules load from the session report)`,
 		...missing.map((path) => `  missing ${path}`),
 		...changed.map((path) => `  changed ${path}`),
 	];
@@ -198,7 +200,7 @@ function ruleLines(project: Project | undefined, adapters: ReadonlyMap<string, A
 		const own = layer.name === 'project' ? rules.filter((r) => r.machine !== undefined).length : 0;
 		if (own) lines.push(`  ${own} of them on this machine only: in no file of the repository, they load from the session report`);
 		const records = recordsHere(scanLayer(layer).records, here).filter((r) => r.header.type === 'rule' && r.header.status === 'active').length;
-		if (records) lines.push(`  ${records} active rule record(s) still in memory; kalfa rule migrate moves them into the Rule pack`);
+		if (records) lines.push(`  ${records} active rule record(s) still in memory; kalfa rules migrate moves them into the Rule pack`);
 		const limit = budgets[layer.name].rules;
 		if (forms('always') > limit) lines.push(`  warning: ${forms('always')} rules load always (limit ${limit}); give a rule its paths or the skill form, or merge rules`);
 		if (!rules.length) continue;
@@ -320,6 +322,22 @@ function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projec
 	return lines;
 }
 
+/** What to change in the `modules:` lists; settings that cannot be read have their problem in the part on them. */
+function listedNotice(env: NodeJS.ProcessEnv, project: Project | undefined): string | undefined {
+	try {
+		return listNotice([machineList(loadSettings(env)), projectList(project)]);
+	} catch (error) {
+		if (error instanceof KalfaError) return undefined;
+		throw error;
+	}
+}
+
+/** The old names that ran here in the last days; the last step of ADR 0007 waits until there is none. */
+const oldNameLines = (uses: readonly OldNameUse[]): string[] => [
+	`${uses.length} in use in the last ${OLD_NAME_DAYS} days; whoever calls one takes the name that kalfa says after it`,
+	...uses.map(({ name, count, last }) => `kalfa ${name}: ${count} time${count === 1 ? '' : 's'}, last on ${last}`),
+];
+
 export function doctorCommand(
 	adapters: ReadonlyMap<string, Adapter>,
 	moduleDirs: ModuleDirs,
@@ -329,8 +347,11 @@ export function doctorCommand(
 	homeSyncOf?: HomeSyncOf,
 ): Command {
 	return {
-		summary: 'Report what kalfa sees on this machine and in this repository',
-		usage: 'kalfa doctor [--smoke]   (--smoke: install, use and remove this kalfa in a throw-away HOME and repository)',
+		name: 'doctor',
+		audience: 'person',
+		summary: 'Check kalfa on this machine and in this repository',
+		old: [{ name: 'doctor' }],
+		usage: '[--smoke]   (--smoke: install, use and remove this kalfa in a throw-away HOME and repository)',
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { smoke: { type: 'boolean' } });
 			if (values.smoke) return runSmoke(packageRoot(), io);
@@ -347,6 +368,10 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
+			const listed = listedNotice(io.env, project);
+			if (listed) part(io, 'Module names', () => [listed]);
+			const uses = oldNamesUsed(io.env);
+			if (uses.length) part(io, 'old command names', () => oldNameLines(uses));
 			const state = await syncState(io.env, homeSyncOf);
 			part(io, 'sync', () => syncLines(io.env, project, projects, state));
 			part(io, 'Memory home', () => homesLines(placeOfProject(io.env, project)));
@@ -380,7 +405,7 @@ export function doctorCommand(
 				part(io, 'build', () => {
 					const run = buildProject(project, adapters, moduleDirs(io.env), io.env, { dryRun: true, offline: true });
 					if (!run.changes) return ['up to date'];
-					return [`${run.changes} change(s) waiting; run kalfa build`, ...run.report];
+					return [`${run.changes} change(s) waiting; run kalfa setup build`, ...run.report];
 				});
 			}
 			return 0;

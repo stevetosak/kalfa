@@ -20,17 +20,17 @@ function blocks(table: string): Record<string, unknown>[] {
 		})));
 }
 
-test('the plugin manifest: the key\'s action opens its popup pane through kalfa space popup, and the pane runs the form, which asks the mode', async () => {
+test('the plugin manifest: the key\'s action opens its popup pane through kalfa herdr space popup, and the pane runs the form, which asks the mode', async () => {
 	assert.match(manifest, new RegExp(`^id = "${PLUGIN_ID}"$`, 'm'));
 	const actions = blocks('actions');
 	const panes = blocks('panes');
 	assert.deepEqual(actions.map((a) => a.id), [PLUGIN_ACTION]);
 	assert.deepEqual(panes.map((p) => p.id), [...PLUGIN_PANES]);
-	for (const action of actions) assert.deepEqual(action.command, ['kalfa', 'space', 'popup', action.id]);
+	for (const action of actions) assert.deepEqual(action.command, ['kalfa', 'herdr', 'space', 'popup', action.id]);
 	for (const pane of panes) {
 		assert.equal(pane.placement, 'popup');
 		const command = pane.command as string[];
-		assert.deepEqual(command.slice(0, 3), ['kalfa', 'space', 'new']);
+		assert.deepEqual(command.slice(0, 4), ['kalfa', 'herdr', 'space', 'new']);
 		assert.ok(command.includes('--hold-on-error'));
 		assert.ok(!command.includes('--mode'), 'the form asks: new Task, open Task or Workspace');
 	}

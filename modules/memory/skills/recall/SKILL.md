@@ -27,19 +27,19 @@ Put it in the **Remember:** part of the Section, one bullet per finding; the
 old names Memory candidates and Lesson candidates still work. In a session
 without a Task, write the finding at once with `kalfa memory add`, linked as
 the Cleanup links one. What the Operator states goes straight in: a rule with
-`kalfa rule add` (into its layer's Rule pack), anything else with `kalfa
+`kalfa rules add` (into its layer's Rule pack), anything else with `kalfa
 memory add`.
 
 **At Task close you do the Cleanup.** kalfa gives the steps: each finding of
 the Remember parts and the commands for it. Check each finding against the later Sections, which may
 correct it; search for its subject; then confirm, supersede or add its record
-(the Task as its source), or add a rule with `kalfa rule add`. Link it to the
+(the Task as its source), or add a rule with `kalfa rules add`. Link it to the
 related records and into the Hub of its subject. One that holds on one machine
 only (its hardware, its programs, its paths) gets `--machine <name>`; `kalfa
 memory label <id> --machine <name>` gives it to a record that is there. When a
 layer is over its budget, the steps also list its likely duplicates and its open items: merge
 the duplicates and close each item whose work you can show is done. You
-decide; do not ask the Operator. Then mark the record with `kalfa task
+decide; do not ask the Operator. Then mark the record with `kalfa planner task
 reconciled --task <id>`. The steps also list up to three closed records that
 missed their Cleanup, the oldest first: take their findings in the same way,
 with their own Task as the source, and mark each one. A marked record stays

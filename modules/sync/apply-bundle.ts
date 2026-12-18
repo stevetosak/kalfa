@@ -79,7 +79,7 @@ function keep(worktree: string, git: Git, branch: string, { head, edits }: Code,
 		if (existsSync(index)) copyFileSync(index, copy);
 		const commitOf = (tree: string, message: string, parents: string[]) => git.run(['commit-tree', tree, ...parents.flatMap((parent) => ['-p', parent]), '-m', message]).trim();
 		const staged = commitOf(git.with({ GIT_INDEX_FILE: copy }).run(['write-tree']).trim(), `The index of ${branch}`, [head]);
-		const kept = commitOf(`${edits ?? head}^{tree}`, `The code of ${branch} before kalfa pickup`, [head, staged]);
+		const kept = commitOf(`${edits ?? head}^{tree}`, `The code of ${branch} before kalfa sync pickup`, [head, staged]);
 		const ref = `${KEPT}${branch}/${now.toISOString().replace(/[-:.]/g, '')}`;
 		git.run(['update-ref', ref, kept, '']);
 		return ref;

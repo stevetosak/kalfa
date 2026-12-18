@@ -191,7 +191,7 @@ function bundleOf(git: Git, dir: string, head: string, file: string): { ok: bool
 export async function importBundle(env: NodeJS.ProcessEnv, file: string): Promise<void> {
 	const home = homeHere(env);
 	await alone(home, () => {
-		if (readStop(home)) throw new KalfaError('a merge waits for a person already; finish it first (kalfa sync)');
+		if (readStop(home)) throw new KalfaError('a merge waits for a person already; finish it first (kalfa sync now)');
 		const git = homeGit(home);
 		const { ok, said } = git.attempt(['fetch', '--quiet', '--no-tags', '--no-auto-gc', file, 'HEAD']);
 		if (!ok) throw new KalfaError(`${file} is no bundle of a Shared home: ${said}`);

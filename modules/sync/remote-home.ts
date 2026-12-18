@@ -1,7 +1,7 @@
 // The remote's side of a Shared home: the one branch that every machine shares,
 // a ref for each machine with what it says of itself (machines.ts), and one for
 // each checkout whose unfinished code a machine sent. The first two are read into
-// refs of this home with each fetch, and the code only when `kalfa pickup` asks
+// refs of this home with each fetch, and the code only when `kalfa sync pickup` asks
 // for it. The remote is named by its URL in each command, so the home's own git
 // settings hold nothing of it.
 import { KalfaError } from '../../src/core/errors.ts';

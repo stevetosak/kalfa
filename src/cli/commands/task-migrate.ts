@@ -1,4 +1,4 @@
-// `kalfa task migrate`: moves the Task Records of this repository into the
+// `kalfa planner task migrate`: moves the Task Records of this repository into the
 // Memory home and, with --back, out of it again (src/core/task-migration.ts).
 import { mainCheckout, statePath } from '../../core/private-dir.ts';
 import { planBack, takeBack, type WayBack } from '../../core/task-migration-back.ts';
@@ -32,7 +32,7 @@ export async function migrateTasks(nameThreads: NameThreadSessions, args: string
 		`Moved ${contents(move)} of ${main} to ${move.layer.dir}`,
 		`Every kalfa command reads them there now. The backup stays until you remove it: ${backup.dir}`,
 		...(stayed.length ? [`These changed while the move ran, so they stay in ${statePath(main)}:`, ...indented(stayed)] : []),
-		'The way back: kalfa task migrate --back --dry-run, then kalfa task migrate --back',
+		'The way back: kalfa planner task migrate --back --dry-run, then kalfa planner task migrate --back',
 	]);
 }
 
@@ -41,7 +41,7 @@ const nothingToMove = (env: NodeJS.ProcessEnv, main: string): string[] => [`${ma
 const movePlan = (main: string, move: TaskMove): string[] => [
 	`${contents(move)} of ${main} go to ${move.layer.dir}:`,
 	...indented(move.lines),
-	`${DRY_RUN}. To move them, with a backup that stays: kalfa task migrate`,
+	`${DRY_RUN}. To move them, with a backup that stays: kalfa planner task migrate`,
 ];
 
 /** A repository whose records are in the home: what an earlier move left, a new project key, or nothing. */
@@ -64,7 +64,7 @@ const changedSince = ({ files }: WayBack): string[] => {
 };
 
 function backPlan(main: string, back: WayBack): string[] {
-	return [`From the Memory home back to ${statePath(main)}, with the backup ${back.backup.dir}:`, ...changedSince(back), `${DRY_RUN}. To take them back: kalfa task migrate --back`];
+	return [`From the Memory home back to ${statePath(main)}, with the backup ${back.backup.dir}:`, ...changedSince(back), `${DRY_RUN}. To take them back: kalfa planner task migrate --back`];
 }
 
 function backDone(main: string, back: WayBack): string[] {

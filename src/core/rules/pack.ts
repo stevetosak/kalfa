@@ -4,7 +4,7 @@
 // `paths:` (the file format of a Module's Rule pack); `skills/<id>/SKILL.md`
 // is a rule that is a procedure, a skill. A rule's text starts with the rule
 // in one line; the lines after it give its reasons. A rule that holds on one
-// machine only names it with `machine:` in its frontmatter. `kalfa rule` writes
+// machine only names it with `machine:` in its frontmatter. `kalfa rules` writes
 // the pack, and kalfa writes it as the harness's Instruction files (files.ts).
 import { existsSync, readdirSync, readFileSync, rmdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,7 +34,7 @@ export interface PackRule extends OnMachine {
 	description?: string;
 }
 
-/** What `kalfa rule` checks a rule against. */
+/** What `kalfa rules` checks a rule against. */
 export interface RuleLimits {
 	/** The most characters of a rule that loads always or by path. */
 	ruleChars: number;

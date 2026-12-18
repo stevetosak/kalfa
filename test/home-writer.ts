@@ -4,7 +4,7 @@
 // `node home-writer.ts <job> <home's machine folder> <start> <name> <count>`.
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { noteStep } from '../modules/requests/threads.ts';
+import { noteStep } from '../modules/agents/threads.ts';
 import { noteCommand } from '../src/cli/commands/note.ts';
 import { ruleCommand } from '../src/cli/commands/rule.ts';
 import { commitHome } from '../src/core/memory/home.ts';

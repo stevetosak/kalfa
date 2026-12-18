@@ -66,7 +66,7 @@ test('the id root is kept for a Hub: refused for another type, and never made fr
 test('a new write takes no rule type and no proposed status; the refusal says where a rule goes', async () => {
 	const { repo, env } = machine();
 	const rule = await memory(env, repo, ['add', '--type', 'rule', '--layer', 'personal', '--summary', 'Stage files by name.']);
-	assert.match(rule.error ?? '', /^a rule is not a Memory record \(ADR 0003\): write it with kalfa rule add --layer personal\|project$/);
+	assert.match(rule.error ?? '', /^a rule is not a Memory record \(ADR 0003\): write it with kalfa rules add --layer personal\|project$/);
 	const proposed = await memory(env, repo, ['add', '--type', 'fact', '--layer', 'personal', '--summary', 'A fact.', '--proposed']);
 	assert.match(proposed.error ?? '', /--proposed is gone \(ADR 0003\): the agent writes what it finds as an active record/);
 	assert.equal(existsSync(memoryHome(env)), false, 'nothing was written');
@@ -107,7 +107,7 @@ test('a superseded proposed record gets an active successor; a rule record is re
 	assert.equal((await memory(env, repo, ['supersede', 'waiting', '--summary', 'A decided fact.'])).code, 0);
 	assert.deepEqual([status('a-decided-fact'), status('waiting')], ['active', 'superseded']);
 	const rule = await memory(env, repo, ['supersede', 'old-rule', '--summary', 'Stage by name.']);
-	assert.match(rule.error ?? '', /^'old-rule' is a rule record, and a rule is not a Memory record .*kalfa rule add.*; kalfa rule migrate moves this one/);
+	assert.match(rule.error ?? '', /^'old-rule' is a rule record, and a rule is not a Memory record .*kalfa rules add.*; kalfa rules migrate moves this one/);
 	assert.equal(status('old-rule'), 'active');
 	assert.equal(status('stage-by-name'), undefined, 'no successor was written');
 });
@@ -211,7 +211,7 @@ test('list shows the active records of every layer this directory sees', async (
 	assert.match((await memory(env, repo, ['list', '--status', 'proposed'])).out, /proposed-rule/);
 });
 
-test('a command writes no instruction file, also after kalfa install (ADR 0003: the Personal layer loads in the session report)', async () => {
+test('a command writes no instruction file, also after kalfa setup install (ADR 0003: the Personal layer loads in the session report)', async () => {
 	const { home, repo, env } = machine();
 	const pkg = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
 	const installed = captureIo(home, env);

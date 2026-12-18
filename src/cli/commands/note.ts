@@ -13,7 +13,7 @@ import { everyPlace, NOTE_LAYERS, type NotePlace, sessionPlaces } from '../../co
 import { applyChanges, type ChangeRun, type Conflict, type Outcome } from '../../core/planner/note-store.ts';
 import { oneLine } from '../../core/one-line.ts';
 import { loadProject } from '../../core/project.ts';
-import { type Command, parseCommandArgs, UsageError } from '../command.ts';
+import { type Command, commandGroup, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { JSON_SCHEMA, jsonOption, noteConflictJson, noteFolderJson, noteJson, printJson, topicJson } from '../json.ts';
 import { layerFor } from '../layers.ts';
@@ -167,8 +167,27 @@ const runOf = (io: Io, { here, places }: Seen, operator: boolean | undefined): C
 const leftBehind = (io: Io, places: readonly NotePlace[]): string[] =>
 	places.filter(({ key, shared }) => key !== undefined && !shared && isShared(io.env, key)).map(({ key }) => `${key} is on the sync list, but its Notes are still in the Local home; run kalfa sync add in that repository`);
 
-const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
-	async add(args, io) {
+/** Whether the change takes the Note from this machine into the Shared home. */
+const leavesMachine = (io: Io, { place }: Kept<Note>, { key }: NoteSet): boolean => !place.shared && typeof key === 'string' && isShared(io.env, key);
+
+/** The options, checked as a change of a document is; what was not given has no key there. */
+const checked = (change: object): NoteChange => checkChange(JSON.parse(JSON.stringify(change)));
+
+function jsonIn(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		// The parser's own message quotes the text.
+		throw new KalfaError('the document of changes on stdin is not valid JSON');
+	}
+}
+
+const addCommand: Command = {
+	name: 'add',
+	audience: 'agent',
+	summary: 'Write down work that is no Task yet',
+	usage: '[--layer project|personal|agent|machine] [--title "<one line>"] [--state inbox|deferred] [--when "<what brings it back>"] [--goal …] [--done-when …] [--topic <id>] [--task <id> [--task-project <key>]] [--id <id>] [--json]   (the body on stdin; for the Operator alone: --operator with --state ready or --words "<their words>")',
+	async run(args, io) {
 		const { values } = parseCommandArgs(args, { ...layerOption, ...operatorOption, ...jsonOption, ...fieldOptions, id: { type: 'string' }, words: { type: 'string' } });
 		const seen = seenFrom(io);
 		const layer = choiceOf('layer', values.layer, LAYER_CHOICES) ?? (seen.inRepository ? 'project' : 'machine');
@@ -179,8 +198,14 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		const add = { id: values.id ?? randomBytes(4).toString('hex'), ...fields, ...placeSet(io, layer), ...(words && { words: [{ text: words }] }), body };
 		return printNote(io, applyChanges(runOf(io, seen, values.operator), [checked({ add })]), values.json);
 	},
+};
 
-	async change(args, io) {
+const changeCommand: Command = {
+	name: 'change',
+	audience: 'agent',
+	summary: 'Set fields of a Note, close it, or move it',
+	usage: '<id> [the fields of add; "" takes one away] [--body (on stdin)] [--state done|dropped --result "<what came of it, or why not>"] [--to <layer>|<project key>] [--base <version>] [--layer …] [--json]   (for the Operator alone: --operator, for --state ready, what they gave it, and a move between this machine and the Shared home)',
+	async run(args, io) {
 		const { values, positionals } = parseCommandArgs(args, { ...layerOption, ...operatorOption, ...jsonOption, ...fieldOptions, to: { type: 'string' }, body: { type: 'boolean' }, result: { type: 'string' }, base: { type: 'string' } }, true);
 		const id = oneId(positionals);
 		const seen = seenFrom(io);
@@ -197,8 +222,14 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		}
 		return printNote(io, applyChanges(run, [checked({ change: id, base: values.base, set })]), values.json);
 	},
+};
 
-	async list(args, io) {
+const listCommand: Command = {
+	name: 'list',
+	audience: 'person',
+	summary: 'The open Notes',
+	usage: '[--state <state>] [--all] [--layer …] [--everywhere] [--json]',
+	async run(args, io) {
 		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, state: { type: 'string' }, all: { type: 'boolean' }, everywhere: { type: 'boolean' } });
 		const state = choiceOf('state', values.state, NOTE_STATES);
 		const layer = choiceOf('layer', values.layer, LAYER_CHOICES);
@@ -221,16 +252,28 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		for (const problem of problems) io.err(`${NAME}: ${problem}`);
 		return 0;
 	},
+};
 
-	async show(args, io) {
+const showCommand: Command = {
+	name: 'show',
+	audience: 'person',
+	summary: 'One Note whole',
+	usage: '<id> [--layer …] [--json]',
+	async run(args, io) {
 		const { values, positionals } = parseCommandArgs(args, { ...layerOption, ...jsonOption }, true);
 		const note = noteNamed(io, seenFrom(io), oneId(positionals), choiceOf('layer', values.layer, LAYER_CHOICES));
 		if (values.json) printJson(io, { note: noteJson(note) });
 		else io.out(noteText(note));
 		return 0;
 	},
+};
 
-	async apply(args, io) {
+const applyCommand: Command = {
+	name: 'apply',
+	audience: 'program',
+	summary: 'Several changes as one, for booster',
+	usage: '[--operator] [--json]   (a JSON document of changes on stdin)',
+	async run(args, io) {
 		const { values } = parseCommandArgs(args, { ...operatorOption, ...jsonOption });
 		const changes = parseChanges(jsonIn(await io.stdin()), JSON_SCHEMA);
 		const seen = seenFrom(io);
@@ -244,35 +287,5 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 	},
 };
 
-/** Whether the change takes the Note from this machine into the Shared home. */
-const leavesMachine = (io: Io, { place }: Kept<Note>, { key }: NoteSet): boolean => !place.shared && typeof key === 'string' && isShared(io.env, key);
-
-/** The options, checked as a change of a document is; what was not given has no key there. */
-const checked = (change: object): NoteChange => checkChange(JSON.parse(JSON.stringify(change)));
-
-function jsonIn(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		// The parser's own message quotes the text.
-		throw new KalfaError('the document of changes on stdin is not valid JSON');
-	}
-}
-
-export const noteCommand: Command = {
-	summary: 'The Notes: work that the Operator or an agent wrote down and that is no Task yet (private, in the Memory home)',
-	usage: [
-		`${NAME} add [--layer project|personal|agent|machine] [--title "<one line>"] [--state inbox|deferred] [--when "<what brings it back>"] [--goal …] [--done-when …] [--topic <id>] [--task <id>] [--id <id>] [--json]   (the body on stdin)`,
-		`       ${NAME} change <id> [the same fields; "" takes one away] [--body (on stdin)] [--state done|dropped --result "<what came of it, or why not>"] [--to <layer>|<project key>] [--base <version>] [--layer …] [--json]`,
-		`       ${NAME} list [--state <state>] [--all] [--layer …] [--everywhere] [--json]`,
-		`       ${NAME} show <id> [--layer …] [--json]`,
-		`       ${NAME} apply [--json]   (a JSON document of changes on stdin, for booster)`,
-		'       --operator, for the Operator alone: --state ready, add --words "<their words>", a change of what they gave a Note, and a move between this machine and the Shared home',
-	].join('\n'),
-	async run(args, io) {
-		const [sub, ...rest] = args;
-		const run = sub !== undefined && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-		if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-		return run(rest, io);
-	},
-};
+/** `kalfa planner note …`. */
+export const noteCommand = commandGroup({ name: 'note', commands: [listCommand, showCommand, addCommand, changeCommand, applyCommand] });

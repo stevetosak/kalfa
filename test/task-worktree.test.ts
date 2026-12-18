@@ -36,7 +36,7 @@ function onGitHub(main: string, origin: string, repository: string): void {
 	git(main, 'remote', 'set-url', 'origin', `git@github.com:${repository}.git`);
 }
 
-const BUILT = { 'kalfa.yaml': 'schema: 1\nmodules: [requests]\n', '.gitignore': '.kalfa/\n.claude/\n' };
+const BUILT = { 'kalfa.yaml': 'schema: 1\nmodules: [agents]\n', '.gitignore': '.kalfa/\n.claude/\n' };
 
 /** Agent infra with its main session i1, its repository with `files`, and its Rule pack; `atStart` runs when the host starts a session, with its folder. */
 function setup(files: Record<string, string> = BUILT, atStart: (dir: string) => void = () => {}) {
@@ -86,7 +86,7 @@ test("a worker's worktree has the rules and skills of its repository before its 
 	const before = filesUnder(main);
 	const started = await start();
 	assert.equal(started.error, undefined);
-	assert.match(started.out, /^Worktree .* on the new branch feat\/own from origin\/\w+\nkalfa build there: \d+ change\(s\)\nTask feat-own started: /);
+	assert.match(started.out, /^Worktree .* on the new branch feat\/own from origin\/\w+\nkalfa setup build there: \d+ change\(s\)\nTask feat-own started: /);
 	assert.deepEqual(seen, [ALWAYS, SCOPED, SKILL, MODULE_SKILL], 'the files are there when the host starts the session');
 
 	const worktree = join(main, '../proj.worktrees/feat-own');
@@ -97,7 +97,7 @@ test("a worker's worktree has the rules and skills of its repository before its 
 	const { context, notice } = await workerStart(base, worktree);
 	assert.match(context, /worker session/);
 	assert.doesNotMatch(context, /Pin every image|Lint a chart|Rule pack;/);
-	assert.doesNotMatch(notice, /in the session report; kalfa build/);
+	assert.doesNotMatch(notice, /in the session report; kalfa setup build/);
 });
 
 test('a worktree that exists gets the rules as they are now, and keeps a file changed by hand', async () => {
@@ -107,19 +107,19 @@ test('a worktree that exists gets the rules as they are now, and keeps a file ch
 	sessions.pop();
 	commitPack([{ layer, write: [{ id: 'pin-images', form: 'always', text: 'Pin every image by tag and digest.' }], remove: [PACK[1]!] }], 'a newer Rule pack');
 	const again = await start();
-	assert.match(again.out, /exists: using it\nkalfa build there: 2 change\(s\)\n/);
+	assert.match(again.out, /exists: using it\nkalfa setup build there: 2 change\(s\)\n/);
 	assert.match(read(worktree, ALWAYS), /by tag and digest/);
 	assert.equal(existsSync(join(worktree, SCOPED)), false, 'a rule that is gone loads no more');
 	assert.equal(status(worktree), '');
 
 	sessions.pop();
-	assert.match((await start()).out, /^kalfa build there: nothing to change$/m);
+	assert.match((await start()).out, /^kalfa setup build there: nothing to change$/m);
 
 	sessions.pop();
 	writeFileSync(join(worktree, ALWAYS), 'my own text\n');
 	const kept = await start();
 	assert.equal(kept.error, undefined);
-	assert.match(kept.out, /^kalfa build failed there, .*always\.md: changed by hand since the last build/ms);
+	assert.match(kept.out, /^kalfa setup build failed there, .*always\.md: changed by hand since the last build/ms);
 	assert.equal(read(worktree, ALWAYS), 'my own text\n');
 	assert.match((await workerStart(base, worktree)).context, /- Pin every image by tag and digest\. \(pin-images\)/, 'the rules come in the text instead');
 });
@@ -128,7 +128,7 @@ test('a build that fails starts the worker all the same, with the rules in its s
 	const cases: [string, Record<string, string>, (machine: ReturnType<typeof setup>) => void, RegExp][] = [
 		['git does not ignore the files', { ...BUILT, '.gitignore': '.kalfa/\n' }, () => {}, /always\.md: git does not ignore it; kalfa writes only ignored files/],
 		['the branch tracks a file the build writes', BUILT, ({ main }) => commitOnBranch(main, 'feat/own', ALWAYS, 'tracked\n'), /always\.md: exists and kalfa did not write it/],
-		['a Module that is not there', { ...BUILT, 'kalfa.yaml': 'schema: 1\nmodules: [requests, gone]\n' }, () => {}, /gone/],
+		['a Module that is not there', { ...BUILT, 'kalfa.yaml': 'schema: 1\nmodules: [agents, gone]\n' }, () => {}, /gone/],
 		['a broken rule file', BUILT, ({ layer }) => writeFileSync(join(packRulesDir(layer), 'broken.md'), '---\npaths: 3\n---\nText.\n'), /broken\.md/],
 		['a fault that is no KalfaError', BUILT, ({ main }) => commitOnBranch(main, 'feat/own', '.claude/skills/rollout', 'a file where a folder goes\n'), /EEXIST|ENOTDIR/],
 	];
@@ -137,7 +137,7 @@ test('a build that fails starts the worker all the same, with the rules in its s
 		prepare(at);
 		const started = await at.start();
 		assert.equal(started.error, undefined, what);
-		assert.match(started.out, /^kalfa build failed there, so the session start text carries the repository's rules: /m, what);
+		assert.match(started.out, /^kalfa setup build failed there, so the session start text carries the repository's rules: /m, what);
 		assert.match(started.out, why, what);
 		assert.match(started.out, /^Started worker session /m, what);
 		const worktree = join(at.main, '../proj.worktrees/feat-own');
@@ -153,6 +153,6 @@ test('a repository with no project file starts a worker as before: nothing is bu
 	git(main, 'branch', 'feat/own');
 	const started = await start();
 	assert.equal(started.error, undefined);
-	assert.doesNotMatch(started.out, /kalfa build/);
+	assert.doesNotMatch(started.out, /kalfa setup build/);
 	assert.equal(existsSync(join(main, '../proj.worktrees/feat-own/.claude')), false);
 });

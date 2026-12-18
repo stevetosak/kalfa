@@ -54,7 +54,7 @@ test('space open: a new Workspace gets the Preset; an open one is only focused, 
 });
 
 test('space open --task: worktree, branch and Task Record in the main checkout; only the first agent continues the Task', async () => {
-	const { dir, main } = cloned({ 'kalfa.yaml': 'schema: 1\nmodules: [requests]\n', '.gitignore': '.kalfa/\n.claude/\n' });
+	const { dir, main } = cloned({ 'kalfa.yaml': 'schema: 1\nmodules: [agents]\n', '.gitignore': '.kalfa/\n.claude/\n' });
 	const env = machine({ presets: { pair: [{ agent: 'claude' }, { agent: 'claude', label: 'review' }] }, 'space-dirs': [dir] });
 	const space = (exec: (args: string[]) => string, ...args: string[]) => spaceCommand(new Map([['claude', claudeAdapter]]), { exec }).run(['open', 'proj', ...args], captureIo('/', env));
 

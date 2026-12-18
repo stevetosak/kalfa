@@ -27,7 +27,7 @@ import { SYNC_MODULE, type SyncTarget } from './settings.ts';
 import { knownHostsPath, mergeDir, newHomeDir } from './sync-folder.ts';
 import { faultLines } from './sync.ts';
 
-/** The files of the request threads that go along with projects; the requests Module knows them. */
+/** The files of the request threads that go along with projects; the agents Module knows them. */
 export type ThreadsOf = (homes: TwoHomes, keys: readonly string[]) => string[];
 
 /** What the first machine's import takes along, with what stands in its way. */

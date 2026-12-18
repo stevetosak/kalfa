@@ -227,7 +227,7 @@ test('conflict markers that a note talks about stop nothing; the ones that a mer
 
 /** What each reader of a layer prints, with what differs from run to run taken out. */
 async function readersOf(world: World, cwd: string, word: string): Promise<string[]> {
-	const hook = (event: string, name: string, more: object) => ['hook', 'claude', event, JSON.stringify({ session_id: 's1', cwd, hook_event_name: name, ...more })];
+	const hook = (event: string, name: string, more: object) => ['setup', 'hook', 'claude', event, JSON.stringify({ session_id: 's1', cwd, hook_event_name: name, ...more })];
 	const outputs: string[] = [];
 	for (const [args, stdin] of [
 		...[
@@ -236,16 +236,16 @@ async function readersOf(world: World, cwd: string, word: string): Promise<strin
 			['memory', 'search', COMMON, 'notes', '--limit', '50'],
 			['memory', 'show', `${word}-project-hub`],
 			['memory', 'migrate', '--dry-run'],
-			['rule', 'list'],
-			['rule', 'migrate'],
+			['rules', 'list'],
+			['rules', 'migrate'],
 			['defer', 'list', '--all'],
-			['agent', 'list'],
-			['request', 'list', '--all'],
-			['request', 'show', threadOf(word)],
-			['build', '--dry-run'],
-			['doctor'],
+			['agents', 'list'],
+			['agents', 'request', 'list', '--all'],
+			['agents', 'request', 'show', threadOf(word)],
+			['setup', 'build', '--dry-run'],
+			['setup', 'doctor'],
 		].map((list) => [list, ''] as const),
-		...[hook('session.start', 'SessionStart', { source: 'startup' }), hook('prompt.submit', 'UserPromptSubmit', { prompt: `what of the ${COMMON} notes` })].map((list) => [list.slice(0, 3), list[3]!] as const),
+		...[hook('session.start', 'SessionStart', { source: 'startup' }), hook('prompt.submit', 'UserPromptSubmit', { prompt: `what of the ${COMMON} notes` })].map((list) => [list.slice(0, 4), list[4]!] as const),
 	]) {
 		const { code, all } = await world.kalfa(cwd, args, { stdin, session: as(word, 'main') });
 		outputs.push(`${args.join(' ')} → ${code}\n${all.replace(/prompt-[0-9a-f-]+/g, 'prompt-id').replace(/(at the last session start) \([^)]+\)/g, '$1')}`);

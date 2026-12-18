@@ -2,7 +2,7 @@
 // the checkout of its Task's branch, so the branch names the Task. Two kinds of
 // session have a Task with a name and no branch (ADR 0005): an orchestrator,
 // which changes no file, and a worker whose work has no file of the repository
-// as its result (`kalfa worker --name`). They run in the main checkout beside
+// as its result (`kalfa agents worker --name`). They run in the main checkout beside
 // other sessions, others of their own kind among them, so the branch there says
 // nothing about their Task. Their line of work does (line-of-work.ts): the start
 // writes it, it is kept by the host's id of the session, which a /clear and a

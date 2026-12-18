@@ -1,5 +1,5 @@
 // A Capability is a harness feature a Module needs. An Adapter declares the
-// set its harness has; `kalfa doctor` lists what a Module loses without one.
+// set its harness has; `kalfa setup doctor` lists what a Module loses without one.
 
 export const CAPABILITIES = {
 	'context-injection': 'the agent reads text a hook prints at session start, on a prompt or after a tool',

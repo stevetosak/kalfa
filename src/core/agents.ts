@@ -25,7 +25,7 @@ export const ROLE_ENV = 'KALFA_AGENT_ROLE';
 /**
  * main: the Agent's way in for the Operator, kept live by its session host; orchestrator: one piece of the
  * Operator's work with several parts; request: one session per request thread; worker: a session for one Task, of a
- * thread or of the session that started it. modules/requests starts all but the first.
+ * thread or of the session that started it. modules/agents starts all but the first.
  */
 export const ROLES = ['main', 'orchestrator', 'request', 'worker'] as const;
 export type Role = (typeof ROLES)[number];
@@ -217,7 +217,7 @@ export function sessionAgent(homes: readonly string[], env: NodeJS.ProcessEnv, k
 	return { agent: { agent, by: 'host', role }, notes };
 }
 
-/** The session's Agent in one line, for the session start and `kalfa agent list`. */
+/** The session's Agent in one line, for the session start and `kalfa agents list`. */
 export function sessionAgentLine({ agent, by, role }: SessionAgent): string {
 	const why = by === 'owner' ? 'it owns this repository' : 'named by the session host; no Agent owns this folder';
 	const store = agent.store ? `store ${agent.store}` : 'no store yet';

@@ -119,7 +119,7 @@ export function recapView(root: string, plans: readonly string[], env: NodeJS.Pr
 	}
 
 	if (!record) {
-		blocks.push(['No Task Records; start one with: kalfa task start "<goal>" --done-when "<finish line>"']);
+		blocks.push(['No Task Records; start one with: kalfa planner task start "<goal>" --done-when "<finish line>"']);
 		return blocks.map((b) => b.join('\n')).join('\n\n');
 	}
 	blocks.push(taskLines(record));

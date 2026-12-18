@@ -1,5 +1,5 @@
 # kalfa's Herdr plugin (the herdr Module). Herdr lists no plugin action in a
-# menu, so `kalfa install` binds the action to a key in Herdr's config.toml.
+# menu, so `kalfa setup install` binds the action to a key in Herdr's config.toml.
 # The action runs with no terminal, so it only opens the popup pane in the
 # folder of the Workspace it was run from; the pane runs the form, which asks
 # what to open. Every command is a kalfa command, so `kalfa` must be on
@@ -15,7 +15,7 @@ platforms = ["linux", "macos"]
 id = "space"
 title = "kalfa: Space"
 contexts = ["global", "workspace", "tab", "pane"]
-command = ["kalfa", "space", "popup", "space"]
+command = ["kalfa", "herdr", "space", "popup", "space"]
 
 [[panes]]
 id = "space"
@@ -23,4 +23,4 @@ title = "kalfa: Space"
 placement = "popup"
 width = "80%"
 height = "80%"
-command = ["kalfa", "space", "new", "--hold-on-error"]
+command = ["kalfa", "herdr", "space", "new", "--hold-on-error"]
