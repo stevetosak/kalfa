@@ -1,75 +1,38 @@
-# The three test levels of ADR 0001 and the leak scan, on every pull request.
+# The three test levels of ADR 0001 and the leak scan, on every pull request and
+# on main. The test groups run side by side on standard Linux runners, which are
+# free for a public repository; a larger one never is. macOS is in macos.yml.
+#
 # Tests and the build run on the TypeScript source, so they need Node 24; the
 # bundle must run on every Node that package.json allows, so the smoke runs on
-# the oldest one too. The macOS job runs the same steps on Apple silicon with
-# the system's own bash (3.2) and BSD tools first on PATH. Both are standard
-# runners, which are free for a public repository; a larger one never is.
+# the oldest one too.
 #
-# macOS is slow and its runners are sometimes not to be had, so test-macos runs
-# one time, before the merge: a pull request is a draft while it is worked on,
-# and gets test-macos when it becomes ready for review, and at each push after
-# that. On a draft the job is not in the matrix at all. It must not be skipped
-# with an `if`: main requires test-macos, and GitHub takes a skipped check for a
-# passed one, so a commit could be merged in the moment between "ready" and the
-# start of its run. A push to main does not run it again, since main takes only
-# a branch that is up to date with it, whose tree is the one that passed.
-# A change of prose alone (*.md, kalfa.yaml) takes no macOS runner: its
-# test-macos is the same steps once more on Linux, so the name has a result. When
-# the job that looks at the changed files fails, test-macos runs on macOS.
+# In a pull request the job "changes" may leave groups out: all of them when only
+# pages changed (scripts/pages-only.ts), and the slow tests of the sync when the
+# change cannot reach them (scripts/sync-tests-needed.ts). When it fails, every
+# group runs. main leaves nothing out, which finds what a wrong choice missed.
 #
-# The slow tests of the sync (npm run test:sync, test:built) run on Linux when the
-# change can reach them (scripts/sync-tests-needed.ts), and always on main. On
-# macOS they run each night and when the workflow is started by hand, never on a
-# pull request: a fault that only macOS shows is found after the merge. So before
-# an install on a Mac, start the whole test-macos:
-#   gh workflow run ci.yml --ref main
+# main requires "test" and "leak-scan". GitHub takes a skipped check for a passed
+# one, so "test" always runs, and fails unless each group passed or was left out
+# by "changes" (scripts/ci-verdict.ts). A new group goes into its `needs`.
 name: ci
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
-  schedule:
-    - cron: '23 2 * * *'
-  workflow_dispatch:
 permissions:
   contents: read
-# A newer push to a pull request, or its "ready", ends the run before it.
+# A newer push to a pull request ends the run before it.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   changes:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      prose: ${{ steps.prose.outputs.only }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-      - name: Is it prose alone?
-        id: prose
-        run: |
-          files=$(git diff --name-only --no-renames HEAD^1)
-          if grep -qvE '\.md$|^kalfa\.yaml$' <<< "$files"; then only=false; else only=true; fi
-          echo "only=$only" | tee -a "$GITHUB_OUTPUT"
-  test:
-    name: ${{ matrix.name }}
-    needs: changes
-    if: ${{ !cancelled() }} # also when "changes" failed or was not needed; without this the job would be skipped
-    runs-on: ${{ matrix.name == 'test-macos' && needs.changes.outputs.prose != 'true' && 'macos-26' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        name: >-
-          ${{ fromJSON(
-            (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["test-macos"]' ||
-            (github.event_name == 'push' || github.event.pull_request.draft) && '["test"]' ||
-            '["test", "test-macos"]'
-          ) }}
+      pages-only: ${{ steps.pages.outputs.only }}
+      sync: ${{ steps.sync.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,52 +41,85 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: The system's own bash and tools first on PATH (macOS)
-        if: runner.os == 'macOS'
-        run: printf '%s\n' /usr/bin /bin >> "$GITHUB_PATH"
-      - name: The machine (macOS)
-        if: runner.os == 'macOS'
+      - name: Are these pages alone?
+        id: pages
         run: |
-          sw_vers && uname -m && command -v bash readlink jq git node
-          bash --version | grep -F 'version 3.2'
-      - run: npm ci
-      - run: npm run typecheck
+          only=$(node scripts/pages-only.ts HEAD^1)
+          echo "only=$only" >> "$GITHUB_OUTPUT"
+      - if: steps.pages.outputs.only != 'true'
+        run: npm ci
+      - name: Can this change reach the sync?
+        id: sync
+        if: steps.pages.outputs.only != 'true'
+        run: |
+          tests=$(node scripts/sync-tests-needed.ts HEAD^1)
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+  unit:
+    needs: changes
+    # `!cancelled()`: also when "changes" failed, or did not run, as on main
+    if: ${{ !cancelled() && needs.changes.outputs.pages-only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
       - name: Unit and Adapter contract tests
         run: npm test
-      - name: Do the slow tests of the sync run here?
-        id: sync
-        if: github.event_name == 'pull_request'
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then tests=false; else tests=$(node scripts/sync-tests-needed.ts HEAD^1); fi
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
+  sync:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages-only != 'true' && needs.changes.outputs.sync != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
       - name: Slow tests of the sync
-        if: steps.sync.outputs.tests != 'false'
         run: npm run test:sync
+        env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
+  built:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pages-only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: npm run typecheck
       - run: npm run build
       - name: Clean-state smoke (Node 24)
         run: npm run smoke
       - name: The whole memory sync between two machines, with the built kalfa
-        if: steps.sync.outputs.tests != 'false'
+        if: needs.changes.outputs.sync != 'false'
         run: npm run test:built
-      # booster opened from Finder has the PATH of an app, asks the login shell
-      # for its environment once, and gives that to kalfa and to the sessions.
-      # The profile gets the line that kalfa link prints, and Node's folder, as
-      # a package manager adds it.
-      - name: The smoke in the environment that a session host gives, from the PATH of an app (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          node=$(command -v node)
-          app_path=/usr/bin:/bin:/usr/sbin:/sbin
-          PATH=$app_path "$node" dist/kalfa.mjs link | tee link.out
-          grep -o 'export PATH="[^"]*"' link.out >> ~/.zprofile
-          echo "export PATH=\"${node%/*}:\$PATH\"" >> ~/.zprofile
-          env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh TMPDIR="$TMPDIR" PATH=$app_path \
-            /bin/zsh -l -i -c 'command -v kalfa node && kalfa doctor --smoke'
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
       - name: Clean-state smoke (Node 22)
         run: npm run smoke
+  test:
+    needs: [changes, unit, sync, built]
+    if: always() # never `!cancelled()`: a skipped check would pass
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: node scripts/ci-verdict.ts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
   leak-scan:
     runs-on: ubuntu-24.04
     steps:
