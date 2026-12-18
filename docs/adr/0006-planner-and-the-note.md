@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-18
 ---
 
@@ -16,9 +16,9 @@ Core, while the deferred list and the skills that show all of it belong to the
 optional Module `plans`.
 
 On 2026-12-18 the Operator decided that kalfa is the one independent source of the
-work data and booster a consumer of it. This ADR says what form that takes. It
-marks what the Operator has **decided** and what is **proposed** here for their
-yes; the [Plan](../plan-planner-module.md) has the steps and the open points.
+work data and booster a consumer of it. This ADR says what form that takes.
+The Operator said yes to it on the same day, and what is marked as decided is
+theirs; the [Plan](../plan-planner-module.md) has the steps and the answers.
 
 On that day there were 55 cards (33 in the inbox, 2 ready, 20 done; 7 of those in
 the inbox had the mark Later), 5 topics and 30 deferred items (26 open, 15 with a
@@ -42,7 +42,7 @@ which says that `planner` is always on and that the name can go. The same holds
 for a list that names `planner`. Neither is an error, because settings are edited
 by hand on each machine and a hook must not break on an old one.
 
-**Its code goes to two places** (proposed). `modules/planner/` gets what the Module
+**Its code goes to two places** (decided). `modules/planner/` gets what the Module
 does: `module.yaml`, the skills, the handlers and the commands. The handlers
 are today's count of deferred items and the parts of `src/modules/core.ts` that
 report Plans, Tasks and the Recap, load a Handoff for a continue word, and write
@@ -59,7 +59,7 @@ forms in the Module's folder that rule would turn around. What stays in the Modu
 no Task yet** (decided). It replaces the card and the deferred item as things. A
 card is how booster draws a Note, and the Operator's own text in it is its words.
 
-**It has one of five states** (proposed):
+**It has one of five states** (decided):
 
 | State | Meaning | Who sets it |
 |---|---|---|
@@ -82,7 +82,7 @@ Operator gave a Note themselves is listed in its `yours`, and an agent's change 
 that is refused, as booster does today. An agent never writes `words`: its own text
 goes into `body`, so that words are always the Operator's.
 
-**`ready` is refused to an agent in two places** (proposed). kalfa takes the rights
+**`ready` is refused to an agent in two places** (decided). kalfa takes the rights
 of the Operator only with the flag `--operator`: for `ready`, for a change of
 `words` or of what is in `yours`, for a removal, and for a move into the Shared
 home. Without it the command refuses, on every harness. The Module then refuses
@@ -97,7 +97,7 @@ meant for, and neither does this.
 ### The file
 
 **A Note stays one JSON file, `notes/<id>.json` in its layer, and a topic is
-`notes/topic-<id>.json`** (proposed). The names are those of the card files, so the
+`notes/topic-<id>.json`** (decided). The names are those of the card files, so the
 history of a card goes on, and the sync of ADR 0004 carries them as before.
 Markdown with a header, the form of every other record, was weighed: a Note has
 several texts of equal weight, each of the words has its own time, and booster's
@@ -183,7 +183,7 @@ The first and the last exist today; the second is new and takes the deferred ite
 of the Personal layer (2 on 2026-12-18). The command calls them `--layer project`,
 `personal` and `machine`. In a Local project `--layer personal` names the local
 Personal layer, as for every record. A Note with no project is not put into the
-Personal layer by itself (proposed): its words come from a folder of which nobody
+Personal layer by itself (decided): its words come from a folder of which nobody
 said that it may be shared, and one that stayed by mistake is moved with one step,
 while one that was sent cannot be called back.
 
@@ -204,12 +204,12 @@ form, and an old name is an alias for a while. The step that gives the older
 commands their names is built before this design, so `note` has its lasting name
 from its first release and booster never changes the call.
 
-**`kalfa defer` ends** (proposed). It would be a second name for Notes in one
+**`kalfa defer` ends** (decided). It would be a second name for Notes in one
 state, and the Operator decided against short names. `kalfa planner note add --state
 deferred` takes the place of its `add`, and a change to `done` or `dropped` that of
 `take` and `drop`; the skill `/defer` stays and runs these. Until the last step the
 old command works on Notes, and its JSON keeps its shape, since booster reads it.
-**`kalfa notes` ends** as well, once no booster writes files itself (proposed). It
+**`kalfa notes` ends** as well, once no booster writes files itself (decided). It
 only names folders, which the list of Notes then does.
 
 The session start has one line in place of the count of deferred items: how many
@@ -321,7 +321,7 @@ touch each other join; anything else stops the sync, and a person joins the two
 texts. The sync now also parses each Note of a merge, so one that nobody could read
 stops it as well.
 
-**A text is never lost between the two programs** (proposed). booster shows a new
+**A text is never lost between the two programs** (decided). booster shows a new
 Note at once and keeps its text in the state folder until kalfa has answered. It
 chooses the id, so a repeat after a timeout finds the Note there and adds no second
 one: an `add` with an id that exists and the same words succeeds and changes
