@@ -196,6 +196,13 @@ while one that was sent cannot be called back.
 | `kalfa note apply` | several changes from a JSON document on stdin, for booster |
 | `kalfa note migrate` | the move of the old files |
 
+The table and this page use the short names. On the same day the Operator decided
+for the whole CLI that a command is `kalfa <module> <command>`, also in a core
+Module, with the old names as aliases that end later. `note` has no old name and no
+caller yet, so it gets the lasting one from its first release (proposed): `kalfa
+planner note add`, and booster builds on that. The commands that exist keep their
+names here and change with the rest of the CLI, in that design's own steps.
+
 **`kalfa defer` stays as the short form for the state `deferred`** (proposed):
 `add`, `list` and `show` work on Notes in it, `take` sets `done` with what the Note
 became as the result, and `drop` sets `dropped`. The Operator and the skill know

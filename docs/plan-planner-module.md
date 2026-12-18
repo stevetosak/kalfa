@@ -49,7 +49,7 @@ so, the ADR is `accepted` and this Plan `active`, and both are merged.
 - [ ] **A Note of no project stays on its machine.** Recommended, as today. The alternative is the Personal layer, which travels; an idea from a folder that nobody shared would travel with it. A Note that is true everywhere can be put into the Personal layer by name.
 - [ ] **`ready` needs `--operator`, which an agent's shell refuses.** Recommended. It guards against a mistake and not against an agent that hides the command. A real wall would be a secret that only booster's window has, which is more to build and to lose.
 - [ ] **What ends.** Recommended: `kalfa notes`, the JSON of `kalfa defer` and `migrate --back` end with part 8; `kalfa defer` itself stays as the short form. The alternative is to end `kalfa defer` too, with one command less and new words for the Operator.
-- [ ] **The order with the new shape of the CLI** (Task `docs-cli-shape`, designed at the same time, `kalfa <module> <command>`). Recommended: this Plan first up to part 6, with today's short names, since booster builds on `kalfa note`. The new shape then names the commands of `planner` like all others and keeps the calls that booster makes until booster has changed. The other order has booster change its calls once, but holds the Notes back until every command has moved.
+- [ ] **The name of `note`, and the order with the new shape of the CLI.** The Operator decided on 2026-12-18 that every command is `kalfa <module> <command>`, with the old names as aliases for a while (Task `docs-cli-shape`). Recommended: `note` is `kalfa planner note` from its first release, since booster builds on it and then never changes the call; this Plan goes first up to part 6, and the older commands of `planner` move with the rest of the CLI. The alternative is to build the new shape first; every command has its lasting name then, and the Notes wait for it.
 
 ## 2. Core Modules, and planner in place of plans
 
@@ -69,7 +69,7 @@ This part changes no file of the Memory home.
 
 - [ ] **kalfa: the number that is known and the number of the home** are two things in `src/core/memory/home-format.ts`. The first write raises an empty home only, and a machine's ref says which number its kalfa knows.
 - [ ] **kalfa: the form of the Note and of the topic** in `src/core/planner/`, with the readers of the two card files and of the deferred item beside it. Times and the block `booster` go through unchanged; the tests have times with nine digits.
-- [ ] **kalfa: `kalfa note`** with `add`, `change`, `list`, `show` and `apply`, the versions, and the JSON shapes in `src/cli/json.ts`. An `add` that is repeated with its id adds nothing.
+- [ ] **kalfa: `kalfa note`**, under the name that part 1 gives it, with `add`, `change`, `list`, `show` and `apply`, the versions, and the JSON shapes in `src/cli/json.ts`. An `add` that is repeated with its id adds nothing.
 - [ ] **kalfa: the rights.** `--operator` in the command, and the Module's refusal of it and of `apply` in an agent's shell.
 - [ ] **kalfa: what read deferred items reads Notes**: `kalfa defer`, the line at the session start, the memory search, the check of a merge in the sync, the preview of `kalfa sync add`, and `kalfa doctor`, which names files in the old form in a home with 7.
 - [ ] **kalfa: the skills.** `/defer` writes a Note in the state `deferred`, `/kalfa-status` shows the Notes by state, and both say what an agent may do alone.
