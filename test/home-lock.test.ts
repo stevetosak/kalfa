@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openThread, readThread, writeThread } from '../modules/requests/threads.ts';
+import { openThread, readThread, writeThread } from '../modules/agents/threads.ts';
 import { commitHome, personalLayer } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { homeLockPath, LOCK_WAIT_MS, withHomeLock } from '../src/core/memory/home-lock.ts';

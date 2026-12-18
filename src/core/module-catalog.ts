@@ -1,6 +1,6 @@
 // The Modules this machine can turn on: every Module in the Module folders,
 // with its description and what turns it on here (the machine settings, the
-// project file). `kalfa module list` shows it; `kalfa init` names its Modules.
+// project file). `kalfa setup modules` shows it; `kalfa setup init` names its Modules.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { KalfaError } from './errors.ts';

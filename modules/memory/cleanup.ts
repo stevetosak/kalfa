@@ -96,7 +96,7 @@ function missedSteps(missed: readonly MissedCleanup[]): string[] {
 		...shown.flatMap((m) => [
 			`- Task ${m.id}${m.closed ? ` (closed ${m.closed})` : ''}: ${m.findings.length ? 'its findings:' : 'no finding in a Remember part.'}`,
 			...findingLines(m.findings, '  '),
-			`  Then: \`kalfa task reconciled --task ${m.id}\`.`,
+			`  Then: \`kalfa planner task reconciled --task ${m.id}\`.`,
 		]),
 		...(missed.length > shown.length ? [`- ${missed.length - shown.length} more wait for the next Task close.`] : []),
 	];
@@ -127,7 +127,7 @@ function findingSteps(source: string, { key, agent, machine }: CleanupTask, find
 		'For each finding:',
 		'1. Check it against the later Sections, which may correct it; write what holds at the end.',
 		'2. Search for its subject with `kalfa memory search "<words>"` and read each hit on it with `kalfa memory show <id>`.',
-		`3. Write it, the body on stdin (or </dev/null): a record that says it and still holds → \`kalfa memory confirm <id> "<how this Task showed it>"\`; a record it changes → \`kalfa memory supersede <id> --summary "<one line>"\`; no record → \`kalfa memory add --type fact|decision|open --layer ${layers} --summary "<one line>" --source "Task ${source} (${key})"\`; a rule → \`kalfa rule add --layer ${layers} --summary "<the rule>"\`.${
+		`3. Write it, the body on stdin (or </dev/null): a record that says it and still holds → \`kalfa memory confirm <id> "<how this Task showed it>"\`; a record it changes → \`kalfa memory supersede <id> --summary "<one line>"\`; no record → \`kalfa memory add --type fact|decision|open --layer ${layers} --summary "<one line>" --source "Task ${source} (${key})"\`; a rule → \`kalfa rules add --layer ${layers} --summary "<the rule>"\`.${
 			agent ? ` The layer: personal when it holds in every project, agent when it is about the repository of Agent ${agent} (its Store's layer), project when it is about this repository alone.` : ''
 		}${machine ? ` One that holds on this machine only (its hardware, its programs, its paths) gets \`--machine ${machine}\`.` : ''}`,
 		'4. Link it: name the related records as [[id]] in its body ([[personal:id]] from a project record; a personal record never links into a project), and add a link to it in the Hub of its subject (supersede the Hub), or in the Root Hub when no Hub fits.',
@@ -149,6 +149,6 @@ export function cleanupSteps(task: CleanupTask, findings: readonly RememberFindi
 		`Cleanup of Task ${task.id} (ADR 0003): take its findings into Long-term memory now, while this session still holds the work. You decide each one; do not ask the Operator.`,
 		...findingSteps(source, task, findings, missed),
 		...upkeepSteps(upkeep),
-		`Then mark the record: \`kalfa task reconciled --task ${task.id}\`.`,
+		`Then mark the record: \`kalfa planner task reconciled --task ${task.id}\`.`,
 	].join('\n');
 }

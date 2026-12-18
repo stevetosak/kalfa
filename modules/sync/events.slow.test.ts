@@ -68,7 +68,7 @@ async function kalfa({ env }: Machine, cwd: string, args: string[], stdin = ''):
 
 /** The report of a session that starts in `cwd`. */
 async function start(machine: Machine, cwd: string, more?: Record<string, unknown>): Promise<Report> {
-	const { code, out, err } = await kalfa(machine, cwd, ['hook', 'claude', 'session.start'], payload(cwd, 'session.start', more));
+	const { code, out, err } = await kalfa(machine, cwd, ['setup', 'hook', 'claude', 'session.start'], payload(cwd, 'session.start', more));
 	assert.deepEqual([code, err], [0, '']);
 	return reportOf(out);
 }
@@ -87,7 +87,7 @@ async function until(holds: () => boolean, what: string, ms = 30_000): Promise<v
 	for (const end = Date.now() + ms; !holds(); await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < end, what);
 }
 
-/** `kalfa install` on the machine: it needs a built kalfa, and the tests run before the build. */
+/** `kalfa setup install` on the machine: it needs a built kalfa, and the tests run before the build. */
 async function install({ env }: Machine): Promise<void> {
 	const built = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
 	assert.equal(await installCommand(adapters, moduleDirs, () => built).run([], captureIo(env.HOME!, env)), 0);
@@ -101,8 +101,8 @@ const line = (report: Report) => report.context.split('\n').filter((l) => l.star
 test('a session start has what the other machine sent, in its rules, its memory and its Tasks, and says how the sync stands', async () => {
 	const { one, two } = await twoMachines();
 	const repo = checkout();
-	await kalfa(one, repo, ['rule', 'add', '--layer', 'personal', '--id', 'from-one', '--summary', 'A rule of the first machine.']);
-	await kalfa(one, repo, ['task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal of the first machine']);
+	await kalfa(one, repo, ['rules', 'add', '--layer', 'personal', '--id', 'from-one', '--summary', 'A rule of the first machine.']);
+	await kalfa(one, repo, ['planner', 'task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal of the first machine']);
 	one.write({ [one.path('a-fact')]: recordText('A fact of the first machine') });
 	await one.synced();
 
@@ -166,7 +166,7 @@ test('a sync that no session waits for brings the rule files of the harnesses up
 	await install(two);
 	const file = join(two.env.HOME!, '.claude/rules/kalfa-personal/always.md');
 	assert.match(readFileSync(file, 'utf8'), /The old text/);
-	for (const [text, args] of [['By kalfa sync.', ['sync']], ['By the background.', ['sync', 'background']], ['By kalfa away.', ['away']]] as const) {
+	for (const [text, args] of [['By kalfa sync now.', ['sync', 'now']], ['By the background.', ['sync', 'background']], ['By kalfa sync away.', ['sync', 'away']]] as const) {
 		commitPack([{ layer: personalLayer(one.home), write: [rule('a-rule', text)] }], 'rules');
 		await one.synced();
 		// The background asks the remote only when something waits to go.
@@ -200,7 +200,7 @@ test('a second session start within two minutes asks the remote nothing, and nei
 
 test('sessions that start at the same moment share one fetch, and each has what it brought', async () => {
 	const { one, two, bare, mode, calls } = await overSsh();
-	await kalfa(one, checkout(), ['task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal of the first machine']);
+	await kalfa(one, checkout(), ['planner', 'task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal of the first machine']);
 	git(one.home, 'push', '-q', bare, 'HEAD:memory');
 	mode('slow');
 	const repo = checkout();
@@ -219,7 +219,7 @@ test('a session start stays within its limit with a remote that is slow, does no
 	await start(one, repo);
 	for (const [how, says] of [
 		['slow', /^Shared home: last synced this minute; \d commits? waits? here\.$/],
-		['hangs', /^Shared home: last synced this minute; \d commits? waits? here\. What another machine sent since is not here, because the last try did not come to its end: the remote did not answer within 4 s\. kalfa sync tries again at once\.$/],
+		['hangs', /^Shared home: last synced this minute; \d commits? waits? here\. What another machine sent since is not here, because the last try did not come to its end: the remote did not answer within 4 s\. kalfa sync now tries again at once\.$/],
 		['refused', /because the last try did not come to its end: .*the remote refused the key/],
 		['gone', /because the last try did not come to its end: .*Network is unreachable/],
 	] as const) {
@@ -273,15 +273,15 @@ test('a merge that waits for a person is named at each session start and in doct
 	const repo = checkout();
 	for (const n of [1, 2]) {
 		const report = await start(two, repo);
-		assert.match(line(report)[0]!, new RegExp(`^Shared home: a merge waits for a person since .*: ${path} \\(both machines changed it\\)\\. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing\\. Tell the Operator, and repair it together: kalfa sync shows both texts and what to do\\.$`), `start ${n}`);
+		assert.match(line(report)[0]!, new RegExp(`^Shared home: a merge waits for a person since .*: ${path} \\(both machines changed it\\)\\. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing\\. Tell the Operator, and repair it together: kalfa sync now shows both texts and what to do\\.$`), `start ${n}`);
 		assert.match(report.notice, /^kalfa: Shared home: a merge waits for a person/m);
 		assert.equal(two.read(path), recordText('Another text'));
 	}
-	assert.match((await kalfa(two, repo, ['doctor'])).out, /^ {2}Shared home: a merge waits for a person since .*same\.md/m);
+	assert.match((await kalfa(two, repo, ['setup', 'doctor'])).out, /^ {2}Shared home: a merge waits for a person since .*same\.md/m);
 	writeFileSync(join(mergeDir(two.home), path), recordText('Both texts'));
 	git(mergeDir(two.home), 'add', path);
-	assert.equal((await kalfa(two, repo, ['sync'])).code, 0);
-	assert.match((await kalfa(two, repo, ['doctor'])).out, /^ {2}Shared home: last synced this minute; nothing waits here\.$/m);
+	assert.equal((await kalfa(two, repo, ['sync', 'now'])).code, 0);
+	assert.match((await kalfa(two, repo, ['setup', 'doctor'])).out, /^ {2}Shared home: last synced this minute; nothing waits here\.$/m);
 });
 
 test('the line on the sync is whole in a report that gives way to the cap of the harness', async () => {
@@ -294,7 +294,7 @@ test('the line on the sync is whole in a report that gives way to the cap of the
 	const report = await start(two, checkout());
 	assert.match(report.notice, /the context for session\.start was too long/);
 	assert.ok(report.context.length <= claudeAdapter.contextCap!);
-	assert.match(line(report)[0]!, /a merge waits for a person since .*kalfa sync shows both texts and what to do\.$/);
+	assert.match(line(report)[0]!, /a merge waits for a person since .*kalfa sync now shows both texts and what to do\.$/);
 });
 
 test('settings of the sync that are wrong are told at the session start, and the report of the rest comes', async () => {
@@ -385,8 +385,8 @@ test('a Section and a Task that close send their record, also where the harness 
 	const { one, tip } = await twoMachines();
 	const repo = checkout();
 	const run = (args: string[], stdin = '') => spawnSync(process.execPath, [BIN, ...args], { cwd: repo, env: one.env, input: stdin, encoding: 'utf8' });
-	assert.equal(run(['task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal']).status, 0);
-	for (const [args, stdin] of [[['section', 'close', 'A part', '--task', 'feat-x'], '**Done:** x\n**Decisions:** x\n**Found:** x\n**Next:** x\n'], [['task', 'close', '--task', 'feat-x'], '**Done when:** holds — shown\n']] as const) {
+	assert.equal(run(['planner', 'task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal']).status, 0);
+	for (const [args, stdin] of [[['planner', 'section', 'close', 'A part', '--task', 'feat-x'], '**Done:** x\n**Decisions:** x\n**Found:** x\n**Next:** x\n'], [['planner', 'task', 'close', '--task', 'feat-x'], '**Done when:** holds — shown\n']] as const) {
 		const { status, stderr } = run([...args], stdin);
 		assert.equal(status, 0, stderr);
 		await until(() => tip() === one.state().head, args.join(' '));
@@ -445,7 +445,11 @@ test('a process that waited while kalfa was built again leaves the send to one o
 });
 
 test('with the Module off, or without a sync list, no event reaches the remote or starts a sync, and a session start says nothing of it', async () => {
-	for (const off of [(text: string) => text.replace('modules: [sync]', 'modules: []'), (text: string) => text.replace(/^sync-list: .*\n/m, '')]) {
+	const offs: [(text: string) => string, RegExp][] = [
+		[(text) => text.replace('modules: [sync]', 'modules: []'), /the Module sync is off here\nTurn it on: /],
+		[(text) => text.replace(/^sync-list: .*\n/m, ''), /this machine does not sync, so its memory stays here/],
+	];
+	for (const [off, refused] of offs) {
 		const { one, two, bare, tip } = await twoMachines();
 		one.write({ [one.path('first')]: recordText('First') });
 		await one.synced();
@@ -457,15 +461,15 @@ test('with the Module off, or without a sync list, no event reaches the remote o
 		assert.doesNotMatch(report.notice, /Shared home/);
 		const run = (args: string[], stdin = '') => spawnSync(process.execPath, [BIN, ...args], { cwd: repo, env: two.env, input: stdin, encoding: 'utf8' });
 		for (const [args, stdin] of [
-			[['hook', 'claude', 'turn.end'], payload(repo, 'turn.end')],
-			[['task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal'], ''],
-			[['section', 'close', 'A part', '--task', 'feat-x'], '**Done:** x\n**Decisions:** x\n**Next:** x\n'],
-			[['task', 'close', '--task', 'feat-x'], '**Done when:** holds — shown\n'],
+			[['setup', 'hook', 'claude', 'turn.end'], payload(repo, 'turn.end')],
+			[['planner', 'task', 'start', '--task', 'feat-x', '--done-when', 'it is done', 'A goal'], ''],
+			[['planner', 'section', 'close', 'A part', '--task', 'feat-x'], '**Done:** x\n**Decisions:** x\n**Next:** x\n'],
+			[['planner', 'task', 'close', '--task', 'feat-x'], '**Done when:** holds — shown\n'],
 		] as const) assert.equal(run([...args], stdin).status, 0, args.join(' '));
 		await new Promise((resolve) => setTimeout(resolve, 700));
 		assert.equal(tip(), before);
 		assert.ok(!existsSync(`${two.home}.sync`), 'no sync has run here');
-		assert.match(run(['away']).stderr, /this machine does not sync, so its memory stays here/);
+		assert.match(run(['sync', 'away']).stderr, refused);
 		assert.ok(existsSync(bare));
 		// The shim starts no Node at the end of a turn: no table names it.
 		assert.doesNotMatch(readFileSync(join(two.env.HOME!, '.cache/kalfa/events'), 'utf8'), /^turn\.end/m);
@@ -484,7 +488,7 @@ test('the event table of a machine that syncs names the end of a turn, and the s
 	assert.doesNotMatch(readFileSync(join(repo, '.kalfa/events'), 'utf8'), /turn\.end/);
 });
 
-test('kalfa away syncs at once, sends the unfinished code of every checkout, and names what is on this machine alone', async () => {
+test('kalfa sync away syncs at once, sends the unfinished code of every checkout, and names what is on this machine alone', async () => {
 	const { one, two, tip } = await twoMachines();
 	const repo = checkout();
 	const origin = join(tempDir(), 'origin.git');
@@ -492,7 +496,7 @@ test('kalfa away syncs at once, sends the unfinished code of every checkout, and
 	git(repo, 'fetch', '-q', origin, 'main:refs/remotes/origin/main');
 	const open = async (branch: string) => {
 		git(repo, 'checkout', '-q', '-b', branch, 'main');
-		assert.equal((await kalfa(one, repo, ['task', 'start', '--done-when', 'it is done', `The goal of ${branch}`])).code, 0);
+		assert.equal((await kalfa(one, repo, ['planner', 'task', 'start', '--done-when', 'it is done', `The goal of ${branch}`])).code, 0);
 	};
 	await open('feat/pushed');
 	await open('feat/commits');
@@ -506,13 +510,13 @@ test('kalfa away syncs at once, sends the unfinished code of every checkout, and
 	const stopped = join(tempDir(), 'stopped');
 	git(repo, 'worktree', 'add', '-q', '-b', 'feat/stopped', stopped, 'main');
 	writeFileSync(join(stopped, 'a.txt'), `key = ${githubToken()}\n`);
-	const { code, out } = await kalfa(one, repo, ['away']);
+	const { code, out } = await kalfa(one, repo, ['sync', 'away']);
 	assert.equal(code, 0);
 	assert.equal(tip(), one.state().head);
 	const [said, ...rest] = out.split('\n\n').join('\n').split('\n');
 	assert.match(said!, /^The Shared home is in step: \d+ commits went to the remote$/);
 	assert.deepEqual(rest, [
-		'This unfinished code went along; kalfa pickup on the other machine goes on with it:',
+		'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:',
 		`  app, branch feat/edits (Task feat-edits), in ${repo}: edits; 1 file that git does not know stays here: new.txt`,
 		'This unfinished code could not go along:',
 		`  app, branch feat/stopped, in ${stopped}: the secret scan stopped it: a.txt:1 (github)`,
@@ -526,23 +530,23 @@ test('kalfa away syncs at once, sends the unfinished code of every checkout, and
 	const there = checkout();
 	git(there, 'fetch', '-q', repo, 'feat/pushed:refs/remotes/origin/feat/pushed');
 	const report = await start(two, there);
-	assert.match(report.context, /- feat-edits: The goal of feat\/edits\n {2}Not here: the branch feat\/edits is not on this machine, nor on origin as of the last fetch; its unfinished code is on one: kalfa pickup feat\/edits$/m);
-	assert.match(report.context, /^Unfinished code on one that did not go out: app, branch feat\/stopped\. kalfa away on one says why\.$/m);
-	const { out: list } = await kalfa(two, there, ['task', 'list']);
-	assert.match(list, /^feat-edits {2}open .*; its unfinished code is on one: kalfa pickup feat\/edits\]/m);
+	assert.match(report.context, /- feat-edits: The goal of feat\/edits\n {2}Not here: the branch feat\/edits is not on this machine, nor on origin as of the last fetch; its unfinished code is on one: kalfa sync pickup feat\/edits$/m);
+	assert.match(report.context, /^Unfinished code on one that did not go out: app, branch feat\/stopped\. kalfa sync away on one says why\.$/m);
+	const { out: list } = await kalfa(two, there, ['planner', 'task', 'list']);
+	assert.match(list, /^feat-edits {2}open .*; its unfinished code is on one: kalfa sync pickup feat\/edits\]/m);
 	assert.match(list, /^feat-pushed {2}open {2}0 Section\(s\) {2}\[the branch feat\/pushed is on origin and not on this machine\] {2}The goal/m);
-	assert.doesNotMatch((await kalfa(one, repo, ['task', 'list'])).out, /the branch/);
-	const none = await kalfa(two, there, ['away']);
+	assert.doesNotMatch((await kalfa(one, repo, ['planner', 'task', 'list'])).out, /the branch/);
+	const none = await kalfa(two, there, ['sync', 'away']);
 	assert.match(none.out, /No open Task of a Shared project here has code that is on this machine alone$/);
 });
 
-test('kalfa away tells of a stop, and still names the code that stays', async () => {
+test('kalfa sync away tells of a stop, and still names the code that stays', async () => {
 	const { one, two } = await twoMachines();
 	const path = inProject('same.md');
 	one.write({ [path]: recordText('One text') });
 	await one.synced();
 	two.write({ [path]: recordText('Another text') });
-	const { code, out } = await kalfa(two, checkout(), ['away']);
+	const { code, out } = await kalfa(two, checkout(), ['sync', 'away']);
 	assert.equal(code, 1);
 	assert.match(out, /^A merge waits for a person/);
 	assert.match(out, /No open Task of a Shared project here/);

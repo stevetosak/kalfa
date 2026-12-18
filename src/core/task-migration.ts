@@ -1,5 +1,5 @@
 // The move of a repository's Task Records, Checkpoints and Active days from its
-// `.kalfa/` into its layer in the Memory home (ADR 0004): `kalfa task migrate`.
+// `.kalfa/` into its layer in the Memory home (ADR 0004): `kalfa planner task migrate`.
 // The whole move is computed first and shown by --dry-run. It runs under the
 // home's lock, which every write to the old place takes too, so it needs no
 // session to end: a Section that closes while it runs waits, and goes to the
@@ -24,7 +24,7 @@ import { takeHomeBack } from './task-migration-back.ts';
 import { parseRecord, type TaskHeader, withHeader, type WorkPart } from './task-record.ts';
 import { allPlaces, archiveChange, checkOwnLayer, checkoutStore, copiesIn, isInCheckout, isLive, readPlace, type RecordsChange, tasksLayer, withTasksLock, writePlace } from './task-store.ts';
 
-/** The texts of the request threads of a home's Agents in which a session without a machine gets the name `machine`, each with its line for the report; the requests Module knows them. */
+/** The texts of the request threads of a home's Agents in which a session without a machine gets the name `machine`, each with its line for the report; the agents Module knows them. */
 export type NameThreadSessions = (home: string, agents: readonly string[], machine: string) => { path: string; text: string; line: string }[];
 
 export interface TaskMove {

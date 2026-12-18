@@ -47,7 +47,7 @@ import { givingEnd, givingList, plural, type ReportPart } from './report-part.ts
  */
 const OTHER_MODULES_ROOM = 2500;
 
-const MEMORY_HEADER = 'Standing memory (kalfa memory). Write a rule only through `kalfa rule add|change|remove`, a record only through `kalfa memory add|supersede|confirm`; what you find yourself goes in the **Remember:** part of a Section first.';
+const MEMORY_HEADER = 'Standing memory (kalfa memory). Write a rule only through `kalfa rules add|change|remove`, a record only through `kalfa memory add|supersede|confirm`; what you find yourself goes in the **Remember:** part of a Section first.';
 /** What a layer's index heading costs, with the blank line before it. */
 const INDEX_HEADING = 'Index (the body: kalfa memory show <id>):'.length + 3;
 
@@ -180,7 +180,7 @@ function machineReport(env: NodeJS.ProcessEnv, elsewhere: boolean): ReportPart {
 	const name = elsewhere || twoHomes(env) ? thisMachine(env) : undefined;
 	if (!name) return {};
 	return {
-		context: `This machine is ${name}. A rule or a Memory record that names another machine does not load here; kalfa memory search shows such a record last, with the name. What you write that holds on this machine only gets \`--machine ${name}\` (kalfa memory, kalfa rule).`,
+		context: `This machine is ${name}. A rule or a Memory record that names another machine does not load here; kalfa memory search shows such a record last, with the name. What you write that holds on this machine only gets \`--machine ${name}\` (kalfa memory, kalfa rules).`,
 	};
 }
 
@@ -198,7 +198,7 @@ function rulesReportPart(project: Project | undefined, env: NodeJS.ProcessEnv, h
 	return {
 		elsewhere: part.elsewhere,
 		context: texts.join('\n\n') || undefined,
-		gives: texts.map((text) => givingList('rules', text, 'the rules', 'kalfa rule list')),
+		gives: texts.map((text) => givingList('rules', text, 'the rules', 'kalfa rules list')),
 		summary: [part.inReport ? `${plural(part.inReport, 'rule')} in the report` : undefined, news ? 'rules changed on another machine' : undefined].filter(Boolean).join(' · ') || undefined,
 		notice: part.notice,
 	};
@@ -233,9 +233,9 @@ const sessionReport: Handler = async (event, context) => {
 	return { context: text || undefined, gives: parts.flatMap((p) => p.gives ?? []), notice: notice || undefined };
 };
 
-/** What the Core does on a harness without each Capability; `kalfa doctor` lists it like a Module's `needs`. */
+/** What the Core does on a harness without each Capability; `kalfa setup doctor` lists it like a Module's `needs`. */
 export const coreNeeds: ModuleManifest['needs'] = [
-	{ capability: 'context-injection', without: 'no session report; the agent runs kalfa agent list and kalfa memory list itself' },
+	{ capability: 'context-injection', without: 'no session report; the agent runs kalfa agents list and kalfa memory list itself' },
 	{ capability: 'instruction-file', without: "the Personal layer's rules load in the session report, under the harness's cap" },
 	{ capability: 'path-rules', without: 'a path-scoped rule loads in every session, with its paths named after it' },
 	{ capability: 'skills', without: 'a skill-form rule loads as a pointer line among the rules that load always' },

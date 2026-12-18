@@ -29,10 +29,10 @@ function planReport(project: Project): ReportPart {
 	if (!globs.length) return {};
 	const { plans, problems } = findPlans(project.root, globs);
 	const open = plans.filter(isOpenPlan);
-	const context = open.length ? ['Open Plans in this repository (kalfa plan list):', ...open.map(planSummary)].join('\n') : undefined;
+	const context = open.length ? ['Open Plans in this repository (kalfa planner plan list):', ...open.map(planSummary)].join('\n') : undefined;
 	return {
 		context,
-		gives: context ? [givingList('plans', context, 'the open Plans', 'kalfa plan list')] : [],
+		gives: context ? [givingList('plans', context, 'the open Plans', 'kalfa planner plan list')] : [],
 		summary: open.length ? plural(open.length, 'open Plan') : undefined,
 		notice: problems.length ? `kalfa: Plans: ${problems.join('; ')}` : undefined,
 	};
@@ -48,7 +48,7 @@ const RELOAD_SOURCES: ReadonlySet<SessionStartSource> = new Set(['compact', 'for
 function clearReport({ record, repo, from }: Continuation, root: string, env: NodeJS.ProcessEnv): ReportPart {
 	const elsewhere = samePath(repo, root) ? '' : ` in ${repo}`;
 	const what = from === 'line' ? `the line of work of this session, ${record.header.status}${elsewhere}` : 'open on this branch';
-	const handoff = `kalfa task show --handoff --task ${record.id}${elsewhere}`;
+	const handoff = `kalfa planner task show --handoff --task ${record.id}${elsewhere}`;
 	// A worker and an orchestrator have no work but their Task: the first prompt can be the Operator's answer to what they asked, or the result of an orchestrator's part.
 	const other = taskRoleOf(env)
 		? `Any other first prompt is about this Task too (${isOrchestrator(env) ? 'a result or an answer of a part, or ' : ''}the Operator's word): read the Handoff first (${handoff}).`
@@ -93,14 +93,14 @@ function taskReport(project: Project, event: SessionStart, env: NodeJS.ProcessEn
 	const others = open.filter((r) => r !== own).sort((a, b) => lastWrite(b).getTime() - lastWrite(a).getTime());
 	const shown = others.slice(0, OTHER_TASKS_SHOWN);
 	const missing = missingBranches(shown, project.root, env, code);
-	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id), env)), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa task list)`] : [])].join('\n');
+	const otherLines = [...shown.map((record) => otherTaskLines(record, missing.get(record.id), env)), ...(others.length > shown.length ? [`- … and ${others.length - shown.length} more open (kalfa planner task list)`] : [])].join('\n');
 	const lines = [...(own ? [ownTaskLines(own, env)] : []), ...(otherLines ? [otherLines] : [])];
 	const isHeld = [...(own ? [own] : []), ...shown].some((record) => heldElsewhere(record, env));
-	const hint = `Record each closed Section with \`kalfa section close "<title>"\` (parts on stdin); close the Task with \`kalfa task close\` once its Done when line holds.${isHeld ? ` ${GO_ON_HERE}.` : ''}`;
+	const hint = `Record each closed Section with \`kalfa planner section close "<title>"\` (parts on stdin); close the Task with \`kalfa planner task close\` once its Done when line holds.${isHeld ? ` ${GO_ON_HERE}.` : ''}`;
 	const summary = [own ? `Task ${own.id} open ${hasNamedTask(env) ? 'in this session' : 'on this branch'} (after /clear, "continue" loads its Handoff)` : undefined, others.length ? plural(others.length, own ? 'other open Task' : 'open Task') : undefined]
 		.filter(Boolean)
 		.join(' · ');
-	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa task list')] : [], summary, notice };
+	return { context: ['Open Tasks in this repository (a text that ends in … is cut; kalfa planner task show --handoff --task <id> has it whole):', ...lines, hint].join('\n'), gives: otherLines ? [givingList('tasks', otherLines, 'the other open Tasks', 'kalfa planner task list')] : [], summary, notice };
 }
 
 /**
@@ -119,10 +119,10 @@ function recapReport(project: Project, settings: Settings, event: SessionStart, 
 	const recap = recapView(project.root, project.file?.plans ?? [], env, { now });
 	return {
 		context: [
-			`The Operator comes back to this repository after ${plural(days, 'day')} without activity. Before other work, tell the Operator in a few sentences where the work stood, why (the Decisions) and the next step, as /where-was-i does; read the last Checkpoint when the record does not tell enough. The Recap (kalfa recap):`,
+			`The Operator comes back to this repository after ${plural(days, 'day')} without activity. Before other work, tell the Operator in a few sentences where the work stood, why (the Decisions) and the next step, as /where-was-i does; read the last Checkpoint when the record does not tell enough. The Recap (kalfa planner recap):`,
 			recap,
 		].join('\n\n'),
-		gives: [givingEnd('recap', recap, 'the Recap', 'kalfa recap')],
+		gives: [givingEnd('recap', recap, 'the Recap', 'kalfa planner recap')],
 		summary: `Recap after ${plural(days, 'day')} away`,
 		notice: `kalfa: ${plural(days, 'day')} since the last activity here.\n${briefView(record)}\n/where-was-i tells the line of thinking.`,
 	};

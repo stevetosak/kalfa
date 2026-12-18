@@ -6,7 +6,7 @@ import { stringify } from 'yaml';
 import type { ApprovalLayout, ProjectFiles } from '../adapter.ts';
 import { claudeRules } from './rules.ts';
 
-const generated = (module: string) => `<!-- Written by kalfa build from the Module '${module}'. Change the Module, not this file. -->`;
+const generated = (module: string) => `<!-- Written by kalfa setup build from the Module '${module}'. Change the Module, not this file. -->`;
 
 const permissions = (data: Record<string, unknown>): Record<string, unknown> => {
 	const value = data.permissions;

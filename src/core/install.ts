@@ -1,4 +1,4 @@
-// `kalfa install` / `uninstall`: kalfa's entries in each harness's user
+// `kalfa setup install` / `uninstall`: kalfa's entries in each harness's user
 // settings, next to the Operator's own and other tools'. The hooks and the
 // status-tap are kalfa's by the program they run; the approvals are kalfa's
 // only when `install.yaml` in the machine config folder says kalfa added them,
@@ -51,7 +51,7 @@ const installStateSchema = z.strictObject({
 	schema: z.literal(1),
 	/** Per harness, what kalfa wrote into its user settings. */
 	harnesses: z.record(z.string(), harnessStateSchema).default({}),
-	/** The Modules whose machine step (MachineStep) kalfa install ran; uninstall undoes only these. */
+	/** The Modules whose machine step (MachineStep) kalfa setup install ran; uninstall undoes only these. */
 	steps: z.array(z.string()).default([]),
 });
 

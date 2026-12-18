@@ -119,12 +119,12 @@ test('two of them, an orchestrator and the main session in one checkout each kee
 		assert.ok(startup.context.join('\n').includes(NAMED_WORKER_LINE));
 		const cleared = await dispatch(event({ name: 'session.start', source: 'clear' }), modules, context);
 		assert.match(cleared.notice.join('\n'), new RegExp(`^kalfa: .*\nkalfa: Task ${task}: Find what is slow\n`));
-		assert.match(cleared.context.join('\n'), new RegExp(`Any other first prompt is about this Task too \\(the Operator's word\\): read the Handoff first \\(kalfa task show --handoff --task ${task}\\)`), 'their answer can come first');
+		assert.match(cleared.context.join('\n'), new RegExp(`Any other first prompt is about this Task too \\(the Operator's word\\): read the Handoff first \\(kalfa planner task show --handoff --task ${task}\\)`), 'their answer can come first');
 		assert.ok(cleared.context.join('\n').includes(NAMED_WORKER_LINE), 'it still knows that the checkout is not its own');
 		const goesOn = await dispatch(event({ name: 'prompt.submit', prompt: continuePrompt(task, root) }), modules, context);
 		assert.match(goesOn.context.join('\n'), new RegExp(`^The Operator continues Task ${task}\\.[\\s\\S]*\nNext: The next of it\\.$`));
 		const compacted = await dispatch(event({ name: 'session.start', source: 'compact' }), modules, context);
-		assert.match(compacted.context.join('\n'), new RegExp(`Continue the Task from its record \\(kalfa task show --handoff --task ${task}\\)`));
+		assert.match(compacted.context.join('\n'), new RegExp(`Continue the Task from its record \\(kalfa planner task show --handoff --task ${task}\\)`));
 	}
 	const [one, two] = workers as [typeof workers[0], typeof workers[0]];
 	for (const task of ['two', 'both', 'feat-here']) assert.equal((await cli(host, root, one.env, ['section', 'close', 'a note', '--task', task], '**Done:** x\n')).error, undefined);

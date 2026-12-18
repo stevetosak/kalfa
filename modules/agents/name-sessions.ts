@@ -1,6 +1,6 @@
 // The sessions in request threads get the name of this machine when the Task
 // Records of one of its Agents' repositories move into the Memory home (`kalfa
-// task migrate`): a name from before 2026-12-13 has no machine and counts as
+// planner task migrate`): a name from before 2026-12-13 has no machine and counts as
 // the one of whoever reads it, and the home can go to another machine.
 import type { HostSession } from '../../src/core/host-session.ts';
 import type { NameThreadSessions } from '../../src/core/task-migration.ts';

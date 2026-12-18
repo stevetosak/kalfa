@@ -1,4 +1,4 @@
-// The requests Module's code (ADR 0005): at session start, the live threads of
+// The agents Module's code (ADR 0005): at session start, the live threads of
 // the session's Agent, so a nudge lost while the session host was down loses
 // no request; a request session gets its own threads and its way of working,
 // and a main session (or one with no role) learns that each thread has its own
@@ -10,7 +10,7 @@
 // session, or to the session that started it, and of an orchestrator, and the
 // close of such a session when its work is done; the results
 // that wait for this session, with its prompt (results.ts); and the
-// refusal of `kalfa request release` in an agent's shell, since the release of
+// refusal of `kalfa agents request release` in an agent's shell, since the release of
 // a request that waits past its chain's hops is the Operator's. A worker
 // session gets no list, since its Task is its work; one with no branch is told
 // again after each start how it works in a checkout that is not its own.
@@ -34,7 +34,7 @@ import { isLive, isOn, noteStep, readThread, scanThreads, type Thread } from './
 import { threadLine } from './view.ts';
 import { closeNote, closeNudge, closeOwnSession, isDone, NAMED_WORKER_LINE, reportResult } from './worker.ts';
 
-/** How many threads the session start names; the rest are in kalfa request list. */
+/** How many threads the session start names; the rest are in kalfa agents request list. */
 const SHOWN = 8;
 
 /** The threads that wait for `agent`, in the order it acts on them. */
@@ -54,21 +54,21 @@ export const mainSessionLine = (agent: string): string =>
 
 /** How a session that gives its work away works: an Agent's main session, or one with no role, where the session host starts workers. */
 export const DELEGATE_LINE =
-	'This session is the Operator\'s first interface, so keep it free and do little work in it: answer what you know, research a little on the matter at hand, report on the work that goes on, keep memory, Tasks and requests. All else goes to a worker, whatever its kind (code, research, a plan, a design, an install): kalfa worker, in the Operator\'s words; the worker skill says how. Say which session has it and end your turn. Each result comes as a prompt of its own ("kalfa … result <id>: …") once this session is free: read the record, check its proof once at most, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn.';
+	'This session is the Operator\'s first interface, so keep it free and do little work: answer what you know, research a little on the matter at hand, report on the work that goes on, keep memory, Tasks and requests. All else goes to a worker, whatever its kind (code, research, a plan, a design, an install): kalfa agents worker, in the Operator\'s words; the worker skill says how. Say which session has it and end your turn. Each result comes as a prompt of its own ("kalfa … result <id>: …") once this session is free: read the record, check its proof once at most, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn.';
 
 /** How a request session works its thread; the request skill has the steps. */
 export const requestSessionLine = (agent: string): string =>
-	`This is a request session of Agent ${agent}: it works its side of one request thread, the one its first prompt names, and nothing else. As the receiver, take it at once; answer a small request yourself (a lookup, a decision, a change of a few steps), give a larger one to a worker session (kalfa request worker), and note each step in the thread (kalfa request note). As the asker, answer the question or check the answer's proof. kalfa closes this session once the thread is done or dropped and its turn has ended. The request skill says how.`;
+	`This is a request session of Agent ${agent}: it works its side of one request thread, the one its first prompt names, and nothing else. As the receiver, take it at once; answer a small request yourself (a lookup, a decision, a change of a few steps), give a larger one to a worker session (kalfa agents worker --for), and note each step in the thread (kalfa agents request note). As the asker, answer the question or check the answer's proof. kalfa closes this session once the thread is done or dropped and its turn has ended. The request skill says how.`;
 
 /** How an orchestrator session works; the orchestrator skill has the steps. */
 export const orchestratorSessionLine = (agent: string): string =>
-	`This is an orchestrator session of Agent ${agent}: it holds one piece of the Operator's work with several parts together, its Task, and does nothing else. It starts the parts and acts on each result, and it changes no file itself: work of this Agent, a change or research, goes to a worker session (kalfa worker), and that of another one is a request to it (kalfa request new). Do not wait in a turn: each result and each answer comes as a prompt of its own. Its Task lists the parts with their state (kalfa task show --handoff). Ask the Operator in this session for what needs them. When the parts have ended, test the whole against the Done when line, then close the Task (kalfa task close): the close reports to the session that started this one, and this session closes once your turn has ended. The orchestrator skill says how.`;
+	`This is an orchestrator session of Agent ${agent}: it holds one piece of the Operator's work with several parts together, its Task, and does nothing else. It starts the parts and acts on each result, and it changes no file itself: work of this Agent, a change or research, goes to a worker session (kalfa agents worker), and that of another one is a request to it (kalfa agents request new). Do not wait in a turn: each result and each answer comes as a prompt of its own. Its Task lists the parts with their state (kalfa planner task show --handoff). Ask the Operator in this session for what needs them. When the parts have ended, test the whole against the Done when line, then close the Task (kalfa planner task close): the close reports to the session that started this one, and this session closes once your turn has ended. The orchestrator skill says how.`;
 
 /** The lead of the list in a session host with Agents: the list is for the Operator's view, since each thread has its own session. */
 const HOSTED_LEAD = 'Each has its own request session, which booster nudges; work one here only when the Operator asks.';
 
 /** A list of threads as the part that gives way to the harness's cap. */
-const threadsPart = (text: string): ContextPart => ({ kind: 'threads', text, what: 'the request threads', show: 'kalfa request list', shorten: (room) => cutList(text, room, 'kalfa request list') });
+const threadsPart = (text: string): ContextPart => ({ kind: 'threads', text, what: 'the request threads', show: 'kalfa agents request list', shorten: (room) => cutList(text, room, 'kalfa agents request list') });
 
 /** A request session: its line and the live threads it is on, so a session cleared or compacted still knows its thread. */
 function requestSessionStart(name: string, threads: readonly Thread[], context: HandlerContext): HandlerResult {
@@ -81,7 +81,7 @@ function requestSessionStart(name: string, threads: readonly Thread[], context: 
 		const list = ['No live thread names this session. These are in work on another machine, so do not go on with one of them here, also when it was this session\'s:', ...gone.map(line)].join('\n');
 		return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
 	}
-	const list = ['The threads of this session (kalfa request show <id> reads one):', ...own.map(line)].join('\n');
+	const list = ['The threads of this session (kalfa agents request show <id> reads one):', ...own.map(line)].join('\n');
 	return { context: [requestSessionLine(name), list].join('\n'), gives: [threadsPart(list)] };
 }
 
@@ -108,7 +108,7 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const hosted = !!hostOf(context.env);
 	const groups = waitingFor(own, name);
 	const parts: [string, Thread[]][] = [
-		[hosted ? 'not taken yet (kalfa request nudge sends again to its request session)' : 'to take at once (kalfa request take <id>)', groups.take],
+		[hosted ? 'not taken yet (kalfa agents request nudge sends again to its request session)' : 'to take at once (kalfa agents request take <id>)', groups.take],
 		[`taken, in work or waiting for a reply`, groups.work],
 		[`asked by Agent ${name}, waiting for its reply or its check of the answer`, groups.check],
 		[`waiting for the Operator`, groups.operator],
@@ -117,13 +117,13 @@ function agentStart(context: HandlerContext, hostOf: HostOf): HandlerResult | un
 	const left = scan.problems.length ? `kalfa: request threads left out: ${scan.problems.join('; ')}` : undefined;
 	if (!total) return lead.length || left ? { ...(lead.length && { context: lead.join('\n') }), ...(left && { notice: left }) } : undefined;
 	let shown = 0;
-	const lines = [`Request threads of Agent ${name} (the request skill says how to work them; kalfa request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
+	const lines = [`Request threads of Agent ${name} (the request skill says how to work them; kalfa agents request show <id> reads one):`, ...(hosted ? [HOSTED_LEAD] : [])];
 	for (const [title, list] of parts) {
 		if (!list.length) continue;
 		lines.push(`${title}:`);
 		for (const thread of list) if (shown++ < SHOWN) lines.push(threadLine(thread, context.env));
 	}
-	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa request list`);
+	if (shown > SHOWN) lines.push(`and ${shown - SHOWN} more: kalfa agents request list`);
 	const notice = [`kalfa: requests: ${groups.take.length} for Agent ${name} to take, ${total} live`, left].filter(Boolean).join('\n');
 	const list = lines.join('\n');
 	return { context: [...lead, list].join('\n'), gives: [threadsPart(list)], notice };
@@ -150,7 +150,7 @@ function reportInThread(id: string, { record, root, agent, homes, context, host 
 	try {
 		const thread = readThread(homes, id);
 		if (agent !== thread.to) {
-			return { reported: false, notice: `kalfa requests: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
+			return { reported: false, notice: `kalfa agents: Task ${record.id} does the work of '${id}', which Agent ${thread.to} received; this session is ${agent ? `Agent ${agent}'s` : 'no Agent\'s'}, so its close is not reported there` };
 		}
 		const next = noteStep(thread.home, id, { by: agent, at: new Date().toISOString(), text: closeNote(record, root) }, `Task ${record.id} closed`);
 		const deliveries = deliverAll([closeNudge(next, record, root)], { host, agents: readRegistries(homes), env: context.env });
@@ -158,7 +158,7 @@ function reportInThread(id: string, { record, root, agent, homes, context, host 
 		return { reported: true, context: [`Task ${record.id}'s close is noted in request thread ${id}.`, ...lines].join('\n') };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		return { reported: false, notice: `kalfa requests: the close of Task ${record.id} is not noted in request thread ${id}: ${error.message}` };
+		return { reported: false, notice: `kalfa agents: the close of Task ${record.id} is not noted in request thread ${id}: ${error.message}` };
 	}
 }
 
@@ -168,7 +168,7 @@ function reportToStarter(starter: HostSession, { record, root, agent, context, h
 	const result = reportResult(record, starter, agent, root, host, context.env);
 	if (!result) return undefined;
 	const { reached, line } = result;
-	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa requests: ${line}` };
+	return reached ? { reported: true, context: line } : { reported: false, notice: `kalfa agents: ${line}` };
 }
 
 /** Whether the session with the role `role` was started for the Task alone, so it ends with it: a worker, and an orchestrator with its own Task, not when it closes the one of a worker that stopped. */
@@ -200,8 +200,8 @@ export const taskCloseHandler = (hostOf: HostOf) => (event: CoreEvent, context: 
 
 const RELEASE = /\brequest\s+release\b/;
 
-export const requestsModule = {
-	name: 'requests',
+export const agentsModule = {
+	name: 'agents',
 	// A prompt that brings a result starts Node also when the result is gone, to be stopped then. Any other prompt
 	// does while a result waits for the session, which the shim sees by itself (src/core/waiting-results.ts).
 	filters: { 'command.before': 'request[[:space:]]+release', 'prompt.submit': RESULT_PROMPT_FILTER },
@@ -214,7 +214,7 @@ export const requestsModule = {
 			if (event.name !== 'command.before' || !RELEASE.test(event.command)) return undefined;
 			return {
 				block:
-					'kalfa requests refused: kalfa request release is the Operator\'s. A request that waits past its chain\'s hops waits for the Operator; tell the Operator its id. A text that only names the command goes in a file (Write tool), not on the command line.',
+					'kalfa agents refused: kalfa agents request release is the Operator\'s. A request that waits past its chain\'s hops waits for the Operator; tell the Operator its id. A text that only names the command goes in a file (Write tool), not on the command line.',
 			};
 		},
 	},

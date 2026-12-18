@@ -3,7 +3,7 @@
 // item on (it becomes a Plan or a Task) or drops it. Each change is one
 // commit in the Memory home, so the history says when and why.
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
-import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -57,7 +57,7 @@ async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'op
 	return 0;
 }
 
-const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
+const subcommands = {
 	async add(args, io) {
 		const { values } = parseCommandArgs(args, { ...layerOption, summary: { type: 'string' }, when: { type: 'string' }, id: { type: 'string' } });
 		const name = layerName(values.layer);
@@ -118,23 +118,17 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 
 	take: (args, io) => close(args, io, 'taken', false),
 	drop: (args, io) => close(args, io, 'dropped', true),
-};
+} satisfies Record<string, Run>;
 
-export function deferCommand(): Command {
-	return {
-		summary: 'planner Module: the deferred list, work the Operator has not taken on (private, in the Memory home)',
-		usage: [
-			'kalfa defer add --layer project|personal|agent --summary "<what>" [--when "<what brings it back>"] [--id <id>]   (body on stdin: why, and the source)',
-			'       kalfa defer list [--layer …] [--all] [--json]',
-			'       kalfa defer show <id> [--layer …] [--json]',
-			'       kalfa defer take <id> ["<the Plan or Task it became>"] [--layer …]',
-			'       kalfa defer drop <id> "<why it will not be done>" [--layer …]',
-		].join('\n'),
-		async run(args, io) {
-			const [sub, ...rest] = args;
-			const run = sub ? subcommands[sub] : undefined;
-			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			return run(rest, io);
-		},
-	};
+export function deferCommand(): CommandGroup {
+	return commandGroup({
+		name: 'defer',
+		commands: [
+			{ name: 'list', audience: 'person', summary: 'The deferred items: work nobody has taken on', usage: '[--layer …] [--all] [--json]', run: subcommands.list },
+			{ name: 'show', audience: 'person', summary: 'One deferred item', usage: '<id> [--layer …] [--json]', run: subcommands.show },
+			{ name: 'add', audience: 'agent', summary: 'Put an item on the deferred list', usage: '--layer project|personal|agent --summary "<what>" [--when "<what brings it back>"] [--id <id>]   (body on stdin: why, and the source)', run: subcommands.add },
+			{ name: 'take', audience: 'agent', summary: 'Take an item on: it became a Plan or a Task', usage: '<id> ["<the Plan or Task it became>"] [--layer …]', run: subcommands.take },
+			{ name: 'drop', audience: 'agent', summary: 'Drop an item, with the reason', usage: '<id> "<why it will not be done>" [--layer …]', run: subcommands.drop },
+		],
+	});
 }

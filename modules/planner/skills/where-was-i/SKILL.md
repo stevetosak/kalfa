@@ -1,6 +1,6 @@
 ---
 name: where-was-i
-description: Tells the Operator where the work of this repository stood - the Plan part, the last Task and its goal, why the work went this way (the Decisions of its last Sections), what changed since (commits) and the next step - from `kalfa recap` and the last Checkpoint. Use when the Operator types /where-was-i, comes back after days away, or asks where they were, what they were doing, or what the line of thinking was.
+description: Tells the Operator where the work of this repository stood - the Plan part, the last Task and its goal, why the work went this way (the Decisions of its last Sections), what changed since (commits) and the next step - from `kalfa planner recap` and the last Checkpoint. Use when the Operator types /where-was-i, comes back after days away, or asks where they were, what they were doing, or what the line of thinking was.
 ---
 
 # Where was I
@@ -12,8 +12,8 @@ A read-only account of the last work. It changes nothing: no `task start`,
 
 1. If the repository has no `kalfa.yaml`, say that it is not a kalfa project
    and stop.
-2. Run `kalfa recap`. If the session start already gave the Recap, use that
-   one. If the Operator names a Task, run `kalfa recap --task <id>`.
+2. Run `kalfa planner recap`. If the session start already gave the Recap, use that
+   one. If the Operator names a Task, run `kalfa planner recap --task <id>`.
 3. If the Recap shows a **Last Checkpoint** that is newer than the record's
    last write, read that file. It is the harness's summary of the session
    at its last compaction: it can hold the work after the last Section

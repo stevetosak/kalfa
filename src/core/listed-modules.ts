@@ -6,7 +6,7 @@ import { PROJECT_FILE, type Project } from './project.ts';
 import type { Settings } from './settings.ts';
 
 /** The Modules that are gone, each with the one that has its work now. */
-const GONE_MODULES: Readonly<Record<string, string>> = { plans: 'planner' };
+const GONE_MODULES: Readonly<Record<string, string>> = { plans: 'planner', requests: 'agents' };
 
 /** The Module that `name` in a list turns on now. */
 export const standIn = (name: string): string => (Object.hasOwn(GONE_MODULES, name) ? GONE_MODULES[name]! : name);

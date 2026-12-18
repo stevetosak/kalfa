@@ -1,5 +1,5 @@
 // The guard of `npm run build` (scripts/build.ts). The machine runs kalfa from
-// the dist/ folder that `kalfa install` pointed it at: each harness's kalfa
+// the dist/ folder that `kalfa setup install` pointed it at: each harness's kalfa
 // hook, and often `kalfa` on PATH too. A build in that folder makes what is
 // checked out live for every session at once. On the default branch that is
 // how an update goes live; on any other branch it is a mistake, so the guard

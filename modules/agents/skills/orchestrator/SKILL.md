@@ -13,10 +13,10 @@ lookups stay here.
 
 ## Plan the parts
 
-1. Read the Task: `kalfa task show --handoff`. It names the goal, the Done when
+1. Read the Task: `kalfa planner task show --handoff`. It names the goal, the Done when
    line and the Plan page where there is one; after a `/clear` or a Reset it
    also lists the parts with their state, so begin there each time.
-2. Split the work by owner (`kalfa agent list`), then by what can be merged and
+2. Split the work by owner (`kalfa agents list`), then by what can be merged and
    proven alone. Two changes in the same files are one part.
 3. Find the order. When one part needs the other's result, the one that is
    needed goes first: a reader accepts the new form before the writer sends it.
@@ -31,7 +31,7 @@ other parts go on.
 ## Start a part
 
 ```sh
-kalfa worker --branch <type>/<name> "<goal>" \
+kalfa agents worker --branch <type>/<name> "<goal>" \
   --done-when "<what is true when this part is done, and its proof>"
 ```
 
@@ -41,7 +41,7 @@ build on, a measurement, a live step) gets `--name <name>` in place of
 no file there, and its answer stands in its Task Record.
 
 ```sh
-kalfa request new --to <agent> --summary "<one line>" <<'EOT'
+kalfa agents request new --to <agent> --summary "<one line>" <<'EOT'
 What: …   Why: …   Where: …   Proof: …
 EOT
 ```
@@ -57,16 +57,16 @@ comes as a prompt of its own.
 - "kalfa worker result: Task <task> closed …": read its Handoff and check the
   proof with read-only commands; for research, that it answers the question.
   When its Done when did not hold, start another worker for what is left.
-- "kalfa request <id>: Agent … asks …": answer with `kalfa request reply <id>`,
+- "kalfa request <id>: Agent … asks …": answer with `kalfa agents request reply <id>`,
   from the goal and the decisions here. Ask the Operator first when the answer
   is theirs.
 - "kalfa request <id>: Agent … answered …": check the proof (the commit is on
-  the default branch, the live object holds the change), then `kalfa request
-  done <id>`. What is missing or has to change is a `kalfa request reply <id>`
+  the default branch, the live object holds the change), then `kalfa agents request
+  done <id>`. What is missing or has to change is a `kalfa agents request reply <id>`
   in the same thread, also when another part brought it up. It is never a new
   request: the receiver has the context in that thread.
 
-Then start the parts that waited for this one. Record a Section (`kalfa section
+Then start the parts that waited for this one. Record a Section (`kalfa planner section
 close "<title>"`) at each logical end, such as a part that is merged: the state
 of a part is read from its own record, but what it means for the others, and
 what comes next, stands only in the Sections.
@@ -79,7 +79,7 @@ what comes next, stands only in the Sections.
    one by one, from the merged commits. When the test changes files or needs a
    build, a worker runs it in its worktree. A fault goes back to the part that
    holds it.
-3. Close the Task: `kalfa task close`, with the proof of the whole and the commit
+3. Close the Task: `kalfa planner task close`, with the proof of the whole and the commit
    of each part under **Done when**. The result goes as a prompt to the session
    that started this one, which checks that proof and tells the Operator, so
    name there what it can check with read-only commands. Do the Cleanup in the

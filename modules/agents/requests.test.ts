@@ -14,7 +14,7 @@ import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo, otherNames } from '../../test/helpers.ts';
 import { end, fakeHost, handlerContext, inSession, machine, named, ownArgs, ownClose, ownMachine, promptsOf, request, worker } from '../../test/request-fixtures.ts';
 import { cloned } from '../../test/space-fixtures.ts';
-import { DELEGATE_LINE, mainSessionLine, requestSessionLine, requestsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
+import { DELEGATE_LINE, mainSessionLine, requestSessionLine, agentsModule, sessionStartHandler, taskCloseHandler } from './handlers.ts';
 import { RENUDGE_MS, renudgeDue } from './nudge.ts';
 import { applyVerb, readThread, type Thread, threadPath, writeThread } from './threads.ts';
 import { workerPrompt } from './worker.ts';
@@ -38,7 +38,7 @@ test('a request of a worker goes through its states in a request session of its 
 	assert.match(asked.out, /^Thread a-database-for-the-app: Agent work asks Agent infra \(hop 1\)\.$/m);
 	assert.match(asked.out, /started request session new2 of Agent infra for the thread, with the nudge/);
 	const id = 'a-database-for-the-app';
-	assert.deepEqual(calls.shift(), ['start', infra, 'infra', 'request', `kalfa request ${id}: Agent work asks Agent infra: "A database for the app". Read it (kalfa request show ${id}), then take it at once: kalfa request take ${id}.`]);
+	assert.deepEqual(calls.shift(), ['start', infra, 'infra', 'request', `kalfa request ${id}: Agent work asks Agent infra: "A database for the app". Read it (kalfa agents request show ${id}), then take it at once: kalfa agents request take ${id}.`]);
 	const opened = readThread([memoryHome(base)], id);
 	assert.equal(opened.status, 'open');
 	assert.match(asked.out, /^Do not wait in this turn: the answer comes as a later prompt\.$/m);
@@ -53,7 +53,7 @@ test('a request of a worker goes through its states in a request session of its 
 	assert.equal(calls.length, 0, 'a take nudges no one');
 
 	await request(infra, infraMain, ['ask', id], 'Which region?', host);
-	assert.deepEqual(calls.shift(), ['prompt', 'w1', `kalfa request ${id}: Agent infra asks a question about "A database for the app". Read it (kalfa request show ${id}), then answer it: kalfa request reply ${id}.`]);
+	assert.deepEqual(calls.shift(), ['prompt', 'w1', `kalfa request ${id}: Agent infra asks a question about "A database for the app". Read it (kalfa agents request show ${id}), then answer it: kalfa agents request reply ${id}.`]);
 	await request(app, work, ['reply', id], 'Falkenstein.', host);
 	assert.equal(calls.shift()?.[1], 'new2', 'the reply goes to the session that took it');
 	await request(infra, infraMain, ['answer', id], 'Done: commit abc123 on main; the database answers.', host);
@@ -170,7 +170,7 @@ test("hops: a request made while working on a taken thread is one further; the f
 	calls.length = 0;
 	const fourth = await request(app, env.app, ['new', '--to', 'infra', '--summary', 'Fourth'], 'x', host);
 	assert.match(fourth.out, /hop 4, it serves third/);
-	assert.match(fourth.out, /it waits for the Operator \(hop 4 of a chain\): the Operator runs kalfa request release fourth/);
+	assert.match(fourth.out, /it waits for the Operator \(hop 4 of a chain\): the Operator runs kalfa agents request release fourth/);
 	assert.equal(calls.length, 0, 'a waiting request nudges no one');
 	assert.equal(readThread([memoryHome(base)], 'fourth').waits, 'operator');
 	assert.match((await request(infra, env.infra, ['take', 'fourth'], '', host)).error ?? '', /waits for the Operator/);
@@ -200,7 +200,7 @@ test('a session that works on two threads names the one a new request serves', a
 	assert.match((await request(infra, base, ['new', '--to', 'tools', '--summary', 'Four'], 'x', host)).out, /\(hop 1\)/, 'a session outside a host holds no thread');
 });
 
-test('kalfa request nudge sends again to a receiver that has not taken its thread for five minutes', async () => {
+test('kalfa agents request nudge sends again to a receiver that has not taken its thread for five minutes', async () => {
 	const { base, app } = machine();
 	const { host, calls, sessions } = fakeHost([{ id: 'i1', dir: '/x', agent: 'infra', role: 'main' }], { 'github.com/o/infra': '/x' });
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Old one'], 'x', host);
@@ -245,11 +245,6 @@ test('list and show, as text and as JSON', async () => {
 	assert.match((await request(infra, base, ['show', 'listed'], '', host)).out, /^listed: Listed\nAgent work asks Agent infra; open; hop 1; created .*\n\n--- request by work, .*\nBody text\.$/);
 });
 
-test('the Module must be on', async () => {
-	const { base, app } = machine('[]');
-	assert.match((await request(app, base, ['list'], '', fakeHost().host)).error ?? '', /the requests Module is not on here/);
-});
-
 test('the session start of an Agent lists its live threads; a worker and a session with no Agent get none', async () => {
 	const { base, app, infra } = machine();
 	const host = fakeHost().host;
@@ -258,9 +253,9 @@ test('the session start of an Agent lists its live threads; a worker and a sessi
 	await request(infra, base, ['take', 'answer-me'], '', host);
 	await request(infra, base, ['answer', 'answer-me'], 'Done.', host);
 	const start = { name: 'session.start', source: 'startup', session: 's', cwd: infra } as const;
-	const handler = requestsModule.handlers['session.start'];
+	const handler = agentsModule.handlers['session.start'];
 	const forInfra = await handler(start as never, handlerContext(infra, base));
-	assert.equal(forInfra?.context, ['Request threads of Agent infra (the request skill says how to work them; kalfa request show <id> reads one):', 'to take at once (kalfa request take <id>):', '- take-me (open, work → infra): Take me'].join('\n'));
+	assert.equal(forInfra?.context, ['Request threads of Agent infra (the request skill says how to work them; kalfa agents request show <id> reads one):', 'to take at once (kalfa agents request take <id>):', '- take-me (open, work → infra): Take me'].join('\n'));
 	assert.equal(forInfra?.notice, 'kalfa: requests: 1 for Agent infra to take, 1 live');
 	const forWork = await handler({ ...start, cwd: app } as never, handlerContext(app, base));
 	assert.match(forWork?.context ?? '', /asked by Agent work, waiting for its reply or its check of the answer:\n- answer-me \(answered, work → infra\): Answer me/);
@@ -273,9 +268,9 @@ test('the session start of an Agent lists its live threads; a worker and a sessi
 	assert.equal(
 		hosted?.context,
 		[
-			'Request threads of Agent infra (the request skill says how to work them; kalfa request show <id> reads one):',
+			'Request threads of Agent infra (the request skill says how to work them; kalfa agents request show <id> reads one):',
 			"Each has its own request session, which booster nudges; work one here only when the Operator asks.",
-			'not taken yet (kalfa request nudge sends again to its request session):',
+			'not taken yet (kalfa agents request nudge sends again to its request session):',
 			'- take-me (open, work → infra): Take me',
 		].join('\n'),
 	);
@@ -291,11 +286,11 @@ test('a request session is told how to work its thread, and which threads are it
 	const handler = sessionStartHandler(() => host);
 	assert.equal(
 		(await handler(start as never, handlerContext(infra, own)))?.context,
-		[requestSessionLine('infra'), 'The threads of this session (kalfa request show <id> reads one):', '- mine (open, work → infra): Mine'].join('\n'),
+		[requestSessionLine('infra'), 'The threads of this session (kalfa agents request show <id> reads one):', '- mine (open, work → infra): Mine'].join('\n'),
 	);
 	await request(app, base, ['drop', 'mine', 'not', 'now'], '', host);
 	assert.deepEqual(await handler(start as never, handlerContext(infra, own)), { context: requestSessionLine('infra') }, 'a finished thread is no longer its work');
-	assert.match(requestSessionLine('infra'), /As the receiver, take it at once; answer a small request yourself .* give a larger one to a worker session \(kalfa request worker\)/);
+	assert.match(requestSessionLine('infra'), /As the receiver, take it at once; answer a small request yourself .* give a larger one to a worker session \(kalfa agents worker --for\)/);
 });
 
 test('a done or a drop closes only the request sessions kalfa started for the thread; a drop starts none to stop', async () => {
@@ -332,13 +327,14 @@ test('a done or a drop closes only the request sessions kalfa started for the th
 	assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', live], ['close', live]], 'the drop reaches its live request session, which closes after that turn');
 });
 
-test("kalfa request release is refused in an agent's shell", () => {
-	const guard = requestsModule.handlers['command.before'];
+test("kalfa agents request release is refused in an agent's shell", () => {
+	const guard = agentsModule.handlers['command.before'];
 	const before = (command: string) => guard({ name: 'command.before', command, session: 's', cwd: '/' } as never);
-	assert.match(before('kalfa request release fourth')?.block ?? '', /kalfa request release is the Operator's/);
-	assert.match(before('node dist/kalfa.mjs request   release x')?.block ?? '', /Operator's/);
-	assert.equal(before('kalfa request list'), undefined);
-	assert.equal(before('kalfa request take release-notes'), undefined);
+	assert.match(before('kalfa agents request release fourth')?.block ?? '', /kalfa agents request release is the Operator's/);
+	for (const command of ['kalfa request release fourth', 'node dist/kalfa.mjs request   release x', 'node dist/kalfa.mjs agents  request release x', 'cd /tmp && kalfa agents request release x']) {
+		assert.match(before(command)?.block ?? '', /Operator's/, command);
+	}
+	for (const command of ['kalfa agents request list', 'kalfa request list', 'kalfa agents request take release-notes', 'kalfa request take release-notes']) assert.equal(before(command), undefined, command);
 });
 
 test('the receiver notes the steps of its work; a note keeps the status and nudges no one', async () => {
@@ -416,10 +412,10 @@ test("a worker start is refused where its close could not report, or where the w
 	const cases: [string, NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
 		[app, base, workerArgs(id), host, /only the receiving Agent, infra, gives 'work-here' to a worker/],
 		[infra, { ...main, KALFA_AGENT_ROLE: 'worker' }, workerArgs(id), host, /a worker session starts no workers: its Task is its work/],
-		[infra, main, [...workerArgs(id), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app; work in another Agent's repository is a request to that Agent \(kalfa request new\)/],
+		[infra, main, [...workerArgs(id), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app; work in another Agent's repository is a request to that Agent \(kalfa agents request new\)/],
 		[infra, main, workerArgs(id), fakeHost().host, /github\.com\/o\/infra is not in booster's Project list/],
 		[infra, main, workerArgs(id), undefined, /a worker session needs a session host with Agents \(booster\)/],
-		[infra, main, ['worker', id, 'No branch', '--done-when', 'x'], host, /give kalfa request worker <id> --branch <name> \(or --name <name>/],
+		[infra, main, ['worker', id, 'No branch', '--done-when', 'x'], host, /give kalfa agents worker --for \S+ --branch <name> \(or --name <name>/],
 	];
 	for (const [cwd, env, args, h, says] of cases) assert.match((await request(cwd, env, args, '', h)).error ?? '', says, says.source);
 
@@ -428,16 +424,16 @@ test("a worker start is refused where its close could not report, or where the w
 
 });
 
-test("a worker start is refused when the requests Module is off in the worker's repository", async () => {
+test("a worker start is refused when the agents Module is off in the worker's repository", async () => {
 	const { base, app, infra } = machine('[]');
-	for (const dir of [app, infra]) writeFileSync(join(dir, 'kalfa.yaml'), 'schema: 1\nmodules: [requests]\n');
+	for (const dir of [app, infra]) writeFileSync(join(dir, 'kalfa.yaml'), 'schema: 1\nmodules: [agents]\n');
 	const repo = cloned();
 	const main = inSession(base, 'i1');
 	const { host } = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }], { 'github.com/o/infra': repo.main });
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Off there'], 'x', host);
 	await request(infra, main, ['take', 'off-there'], '', host);
 	const refused = await request(infra, main, workerArgs('off-there'), '', host);
-	assert.match(refused.error ?? '', /the requests Module is not on in .*\/proj, so the worker's Task close could not report/);
+	assert.match(refused.error ?? '', /the agents Module is not on in .*\/proj, so the worker's Task close could not report/);
 });
 
 const KALFA = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url));
@@ -519,7 +515,7 @@ test("a worker's Task close notes its result in the thread and nudges the sessio
 		[
 			'prompt',
 			'new1',
-			`kalfa request ${id}: the worker's Task feat-bigger closed (Done when holds). Read its result (kalfa request show ${id}; kalfa task show --handoff --task feat-bigger in ${worktree}), check it, then answer the thread with its proof (kalfa request answer ${id}), or give what is left to another worker.`,
+			`kalfa request ${id}: the worker's Task feat-bigger closed (Done when holds). Read its result (kalfa agents request show ${id}; kalfa planner task show --handoff --task feat-bigger in ${worktree}), check it, then answer the thread with its proof (kalfa agents request answer ${id}), or give what is left to another worker.`,
 		],
 	]);
 	const note = readThread([memoryHome(base)], id).messages.at(-1);
@@ -549,7 +545,7 @@ test("a worker's close reports nothing where it cannot: another Agent's session,
 	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
 });
 
-test("kalfa worker gives the Operator's own work to a worker with no thread, its Task naming the session that started it", async () => {
+test("kalfa agents worker gives the Operator's own work to a worker with no thread, its Task naming the session that started it", async () => {
 	const { base, infra, repo, host, calls, main, worktree } = ownMachine();
 	const started = await worker(infra, main, ownArgs(), host);
 	assert.equal(started.error, undefined);
@@ -591,11 +587,11 @@ test('a session that loaded the skills before --repo went still starts a worker 
 	assert.match(given.out, /^--repo is not needed any more/m);
 });
 
-test('kalfa worker is refused where the work or its report has no place', async () => {
+test('kalfa agents worker is refused where the work or its report has no place', async () => {
 	const { base, infra, repo, host, main } = ownMachine();
 	const cases: [NodeJS.ProcessEnv, string[], AgentHost | undefined, RegExp][] = [
 		[{ ...main, KALFA_AGENT_ROLE: 'worker' }, ownArgs(), host, /a worker session starts no workers: its Task is its work/],
-		[{ ...main, KALFA_AGENT_ROLE: 'request' }, ownArgs(), host, /a request session gives its thread's work to a worker: kalfa request worker <id>/],
+		[{ ...main, KALFA_AGENT_ROLE: 'request' }, ownArgs(), host, /a request session gives its thread's work to a worker: kalfa agents worker --for <id>/],
 		[main, [...ownArgs(), '--repo', 'github.com/o/app'], host, /a worker of Agent infra works in the Agent's repository, github\.com\/o\/infra, not in github\.com\/o\/app/],
 		[main, ownArgs(), undefined, /a worker session needs a session host with Agents \(booster\)/],
 		[{ ...base, KALFA_AGENT: 'infra' }, ownArgs(), host, /run it in a session of booster: the result of the worker's Task is for the session that starts it/],
@@ -644,7 +640,7 @@ test('a worker whose Done when does not hold, or whose result has no place, stay
 test('a main session is told that each thread has its own session, with threads or without', async () => {
 	const { base, app, infra } = machine();
 	const main = { ...base, KALFA_AGENT_ROLE: 'main' };
-	const handler = requestsModule.handlers['session.start'];
+	const handler = agentsModule.handlers['session.start'];
 	const start = { name: 'session.start', source: 'startup', session: 's', cwd: infra } as const;
 	assert.deepEqual(await handler(start as never, handlerContext(infra, main)), { context: mainSessionLine('infra') });
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Take me'], 'x', fakeHost().host);
@@ -667,7 +663,7 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor('request', hosted, true), requestSessionLine('infra'), 'a request session still answers a small request itself');
 	assert.equal(await contextFor('worker', hosted, true), undefined);
 
-	// With no host that starts workers, kalfa worker cannot run: the session does the work itself.
+	// With no host that starts workers, kalfa agents worker cannot run: the session does the work itself.
 	assert.equal(await contextFor('main', hosted, false), mainSessionLine('infra'));
 	assert.equal(await contextFor(undefined, hosted, false), undefined);
 	assert.equal(await contextFor('request', hosted, false), requestSessionLine('infra'));
@@ -681,7 +677,7 @@ test('the session start by role: a main session and one with no role give their 
 	assert.equal(await contextFor(undefined, { ...hosted, KALFA_AGENT: 'infra' }, true, free), undefined);
 	assert.equal(await contextFor('main', { ...hosted, KALFA_AGENT: 'infra' }, true, free), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 
-	assert.match(DELEGATE_LINE, /^This session is the Operator's first interface.* All else goes to a worker, whatever its kind \(code, research, a plan, a design, an install\): kalfa worker.* Say which session has it and end your turn\./);
+	assert.match(DELEGATE_LINE, /^This session is the Operator's first interface.* All else goes to a worker, whatever its kind \(code, research, a plan, a design, an install\): kalfa agents worker.* Say which session has it and end your turn\./);
 	assert.match(DELEGATE_LINE, /Each result comes as a prompt of its own \("kalfa … result <id>: …"\) once this session is free: read the record, check its proof once at most, tell the Operator in a few lines, start the next step only where they already approved it, else ask, and end the turn\./);
 	assert.doesNotMatch(DELEGATE_LINE, /minute|\d/, 'no limit in time or in commands');
 	assert.ok(DELEGATE_LINE.length <= 686, 'the report of every main session has it, and the cap of the harness is near');

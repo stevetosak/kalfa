@@ -217,7 +217,7 @@ test('task close gives the Cleanup of each Remember finding; the record stays wh
 	assert.match(close.out, /^Cleanup of Task feat-rotation \(ADR 0003\)/m);
 	assert.match(close.out, /^- Rotation: The rotation needs kluster\.\n- Rotation: Envoy times out at 15 s\.\n- Task close: The close found the timeout\.$/m);
 	assert.ok(close.out.includes(`--source "Task feat-rotation (${KEY})"`), close.out);
-	assert.match(close.out, /Then mark the record: `kalfa task reconciled --task feat-rotation`\.$/);
+	assert.match(close.out, /Then mark the record: `kalfa planner task reconciled --task feat-rotation`\.$/);
 	assert.doesNotMatch(close.out, /Ask the Operator|inbox/);
 	assert.match(close.err + close.out, /kalfa: memory: the Cleanup has 3 findings/);
 });
@@ -250,7 +250,7 @@ test('the Cleanup holds the upkeep only of a layer over its budget: its duplicat
 	assert.match(close.out, /open item github\.com\/someone\/project\/wire-the-zeppelin-gateway-to-envoy: Wire the zeppelin gateway to Envoy\./);
 	assert.doesNotMatch(close.out, /keyboard/, 'the personal layer is within its budget');
 	assert.match(close.err + close.out, /the Cleanup holds the upkeep of github\.com\/someone\/project \(over budget\)/);
-	assert.match(close.out, /Then mark the record: `kalfa task reconciled --task feat-rotation`\.$/);
+	assert.match(close.out, /Then mark the record: `kalfa planner task reconciled --task feat-rotation`\.$/);
 });
 
 /** A session in `repo`: its start and its prompts, through the Dispatcher, which owns the wakes. */
@@ -447,17 +447,6 @@ test('kalfa memory inbox is refused with its reason, since the Cleanup took its 
 		assert.match(result.error ?? '', /^the inbox is gone \(ADR 0003\): the Cleanup at Task close writes the findings as records/, args.join(' '));
 	}
 	assert.equal(existsSync(join(memoryHome(env), 'inbox')), false, 'nothing was written');
-});
-
-test('every subcommand is refused where the memory Module is off, and the project file can turn it on', async () => {
-	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
-	const env = { HOME: tempRepo({ '.config/kalfa/config.yaml': 'schema: 1\nmodules: []\n' }) };
-	for (const args of [['search', 'x'], ['lint'], ['list'], ['show', 'x'], ['add', '--type', 'fact', '--layer', 'personal', '--summary', 'A fact.']]) {
-		assert.match((await memory(repo, env, args)).error ?? '', /the memory Module is not on here/, args.join(' '));
-	}
-	assert.equal(existsSync(memoryHome(env)), false, 'nothing was written');
-	const on = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: [memory]\n' });
-	assert.equal((await memory(on, env, ['list'])).code, 0, 'the project file turns it on');
 });
 
 test("recall shows the start of a Task's long goal with its Section, so five hits fit under a harness's cap", () => {

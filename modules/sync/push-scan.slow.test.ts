@@ -1,7 +1,7 @@
 // The secret scan of what leaves a Shared home (ADR 0004): a value in a file, in
 // a message or in a commit that was put right later sends nothing of the branch,
 // while what comes in and the unfinished code go on; the Operator's own
-// `kalfa sync` then sends the work, and no object of the remote has the value.
+// `kalfa sync now` then sends the work, and no object of the remote has the value.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,7 +72,7 @@ const PLACES: Record<string, { put: (one: Place) => Promise<void> | void; named:
 	},
 	'a Section': {
 		async put(one) {
-			for (const [args, stdin] of [[['task', 'start', '--done-when', 'it is done', '--task', 'feat-x', 'The goal'], ''], [['section', 'close', 'One', '--task', 'feat-x'], `**Done:** Used ${TOKEN}.\n**Next:** Nothing.\n`]] as const) {
+			for (const [args, stdin] of [[['planner', 'task', 'start', '--done-when', 'it is done', '--task', 'feat-x', 'The goal'], ''], [['planner', 'section', 'close', 'One', '--task', 'feat-x'], `**Done:** Used ${TOKEN}.\n**Next:** Nothing.\n`]] as const) {
 				const { code, err } = await kalfa(one, [...args], { cwd: one.app, stdin });
 				assert.equal(code, 0, err);
 			}
@@ -96,7 +96,7 @@ const PLACES: Record<string, { put: (one: Place) => Promise<void> | void; named:
 
 const pattern = (text: string) => new RegExp(text.replace(/[().]/g, (sign) => `\\${sign}`));
 
-test('a value in a record, a Section, a card or a message sends nothing of the branch; what comes in, the state of the machine and its code go on; once it is out, kalfa sync sends the work without it', async () => {
+test('a value in a record, a Section, a card or a message sends nothing of the branch; what comes in, the state of the machine and its code go on; once it is out, kalfa sync now sends the work without it', async () => {
 	const { one, two, bare, origin, tip } = await twoPlaces();
 	for (const [what, { put, named, right }] of Object.entries(PLACES)) {
 		const word = what.replace(/ /g, '-').toLowerCase();
@@ -118,7 +118,7 @@ test('a value in a record, a Section, a card or a message sends nothing of the b
 		assert.equal(fault, undefined);
 		assert.match(unsent!, /^the secret scan found what must not leave this machine: /);
 		assert.match(unsent!, pattern(named));
-		assert.match(wayOut!, right ? /^Take the value out of the file.*Then kalfa sync sends what waits/ : /^It is in no file any more: kalfa sync makes/);
+		assert.match(wayOut!, right ? /^Take the value out of the file.*Then kalfa sync now sends what waits/ : /^It is in no file any more: kalfa sync now makes/);
 
 		if (right) {
 			right(one);
@@ -127,7 +127,7 @@ test('a value in a record, a Section, a card or a message sends nothing of the b
 			assert.match(readState(one.home).unsent!, /in commit [0-9a-f]{10}, line \d+ \(github\)/);
 		}
 		const [files, staged] = [filesOf(one.home), index(one)];
-		const { code, out, err } = await kalfa(one, ['sync']);
+		const { code, out, err } = await kalfa(one, ['sync', 'now']);
 		assert.deepEqual([code, err], [0, ''], what);
 		assert.match(out, /^\d+ commits that waited are one now, without what the secret scan found there\. git keeps the old text on this machine for a month or more[^\n]*\nThe Shared home is in step: \d commits went to the remote$/);
 		assert.deepEqual([filesOf(one.home), index(one)], [files, staged], `${what}: no file changes`);
@@ -142,7 +142,7 @@ test('a value in a record, a Section, a card or a message sends nothing of the b
 	}
 });
 
-test('a value that was taken out again before any push is found in its commit, and only kalfa sync joins the commits from there on', async () => {
+test('a value that was taken out again before any push is found in its commit, and only kalfa sync now joins the commits from there on', async () => {
 	const { one, two, bare, tip } = await twoMachines();
 	const remote = tip();
 	const path = one.path('key');
@@ -154,17 +154,17 @@ test('a value that was taken out again before any push is found in its commit, a
 	one.write({ [one.path('b-second')]: recordText('No second key') });
 	const before = one.state();
 	for (let turn = 0; turn < 2; turn++) await turnEnds(one);
-	assert.equal((await kalfa(one, ['away'])).code, 1);
-	assert.deepEqual([one.state(), tip()], [before, remote], 'neither a background run nor kalfa away changes a commit');
+	assert.equal((await kalfa(one, ['sync', 'away'])).code, 1);
+	assert.deepEqual([one.state(), tip()], [before, remote], 'neither a background run nor kalfa sync away changes a commit');
 	const named = ([file, at]: [string, number]) => `${file} in commit ${commits(one).at(at)!.slice(0, 10)}, line 10 (github)`;
 	assert.equal(readState(one.home).unsent, `the secret scan found what must not leave this machine: ${([[one.path('b-second'), -2], [path, -4]] as [string, number][]).map(named).join('; ')}`);
 
-	assert.match((await kalfa(one, ['sync'])).out, /^4 commits that waited are one now/);
+	assert.match((await kalfa(one, ['sync', 'now'])).out, /^4 commits that waited are one now/);
 	assert.deepEqual(one.state().files, before.files);
 	assert.equal(git(one.home, 'log', '--format=%s', `${remote}..HEAD`), '4 commits without what the secret scan found in them\none writes');
 	assert.equal(tip(), one.state().head);
 	for (const token of [TOKEN, another]) assert.ok(!everyObject(bare, bare).includes(token));
-	assert.ok(everyObject(join(one.home, '.git'), join(one.home, '.git')).includes(TOKEN), 'the old text is still in the objects of this machine, as kalfa sync says');
+	assert.ok(everyObject(join(one.home, '.git'), join(one.home, '.git')).includes(TOKEN), 'the old text is still in the objects of this machine, as kalfa sync now says');
 	assert.equal(git(one.home, 'fsck', '--no-dangling', '--connectivity-only'), '');
 	await two.synced();
 	assert.deepEqual(two.state(), one.state());
@@ -185,24 +185,24 @@ test('a false alarm with the comment on its line goes out, also when the commit 
 	byHand(one, one.path('late'), (text) => text.replace(TOKEN, `${TOKEN} <!-- secretlint-disable-line -->`));
 	await turnEnds(one);
 	assert.notEqual(tip(), one.state().head);
-	assert.equal((await kalfa(one, ['sync'])).code, 0);
+	assert.equal((await kalfa(one, ['sync', 'now'])).code, 0);
 	await two.synced();
 	assert.deepEqual(two.state(), one.state());
 });
 
-test('a session start, doctor, kalfa sync and kalfa away say the same of a finding: file, line and rule, and the way out, never the text', async () => {
+test('a session start, doctor, kalfa sync now and kalfa sync away say the same of a finding: file, line and rule, and the way out, never the text', async () => {
 	const { one } = await twoPlaces();
 	one.write({ [one.path('key')]: recordText('A key', TOKEN) });
 	await turnEnds(one);
 	noteState(one.home, { tried: new Date(Date.now() - 3 * 60_000).toISOString() });
 	const payload = JSON.stringify({ session_id: 's', transcript_path: join(one.app, 'none.jsonl'), cwd: one.app, hook_event_name: 'SessionStart', source: 'startup' });
-	const start = JSON.parse((await kalfa(one, ['hook', 'claude', 'session.start'], { cwd: one.app, stdin: payload })).out);
+	const start = JSON.parse((await kalfa(one, ['setup', 'hook', 'claude', 'session.start'], { cwd: one.app, stdin: payload })).out);
 	const said = {
 		'the session start': start.hookSpecificOutput.additionalContext,
 		'what the Operator sees of it': start.systemMessage,
-		doctor: (await kalfa(one, ['doctor'], { cwd: one.app })).out,
-		'kalfa sync': (await kalfa(one, ['sync'], { cwd: one.app })).err,
-		'kalfa away': (await kalfa(one, ['away'], { cwd: one.app })).err,
+		doctor: (await kalfa(one, ['setup', 'doctor'], { cwd: one.app })).out,
+		'kalfa sync now': (await kalfa(one, ['sync', 'now'], { cwd: one.app })).err,
+		'kalfa sync away': (await kalfa(one, ['sync', 'away'], { cwd: one.app })).err,
 	};
 	const { unsent, wayOut } = readState(one.home);
 	for (const [where, text] of Object.entries(said)) {
@@ -231,7 +231,7 @@ test('a merge among the commits that wait stays one of both sides; a conflict th
 	git(dir, 'add', same);
 	byHand(one, path, (text) => text.replace(TOKEN, 'gone'));
 	const remote = tip();
-	const { code, out } = await kalfa(one, ['sync']);
+	const { code, out } = await kalfa(one, ['sync', 'now']);
 	assert.equal(code, 0, out);
 	assert.match(out, /commits that waited are one now/);
 	assert.deepEqual(waiting(one), []);
@@ -257,7 +257,7 @@ test('a home whose remote has no branch yet goes out without the value, also whe
 		await turnEnds(one);
 		assert.equal(git(bare, 'for-each-ref', 'refs/heads'), '');
 		byHand(one, personal('key'), (text) => text.replace(TOKEN, 'gone'));
-		assert.equal((await kalfa(one, ['sync'])).code, 0);
+		assert.equal((await kalfa(one, ['sync', 'now'])).code, 0);
 		assert.equal(git(bare, 'rev-parse', BRANCH), one.state().head);
 		assert.equal(commits(one).length, inFirst ? 1 : 2);
 		assert.equal(commits(one)[0] === first, !inFirst, 'the beginning that other machines have stays when it is clean');
@@ -273,9 +273,9 @@ test('a remote that lost its branch gets the whole history scanned, also what it
 	git(one.home, 'update-ref', REMOTE_REF, 'HEAD');
 	one.write({ [one.path('new')]: recordText('A new one') });
 	git(bare, 'update-ref', '-d', `refs/heads/${BRANCH}`);
-	assert.match((await kalfa(one, ['sync'])).err, /old\.md in commit [0-9a-f]{10}, line 10 \(github\)/);
+	assert.match((await kalfa(one, ['sync', 'now'])).err, /old\.md in commit [0-9a-f]{10}, line 10 \(github\)/);
 	assert.equal(git(bare, 'for-each-ref', 'refs/heads'), '');
-	assert.equal((await kalfa(one, ['sync'])).code, 0);
+	assert.equal((await kalfa(one, ['sync', 'now'])).code, 0);
 	assert.ok(!everyObject(bare, bare).includes(TOKEN));
 });
 
@@ -288,7 +288,7 @@ test('commits that the remote took without an answer are never made anew', async
 	const taken = tip();
 	one.write({ [one.path('taken')]: recordText('Taken', TOKEN) });
 	one.write({ [one.path('taken')]: recordText('Taken and changed') });
-	assert.match((await kalfa(one, ['sync'])).out, /^2 commits that waited are one now[^\n]*\nThe Shared home is in step: 1 commit went to the remote$/);
+	assert.match((await kalfa(one, ['sync', 'now'])).out, /^2 commits that waited are one now[^\n]*\nThe Shared home is in step: 1 commit went to the remote$/);
 	assert.equal(git(bare, 'rev-parse', `${BRANCH}^`), taken);
 	await two.synced();
 	assert.deepEqual(two.state(), one.state());
@@ -303,7 +303,7 @@ test('what is written while the commits are joined stays: a commit starts the jo
 	const note = join(one.home, inProject('notes/card.md'));
 	mkdirSync(dirname(note), { recursive: true });
 	writeFileSync(join(dirname(note), '.card.md'), 'not finished\n');
-	const { code, err } = await withWriteAt(one, 'commit-tree', one.path('meanwhile'), recordText('Meanwhile'), () => kalfa(one, ['sync']));
+	const { code, err } = await withWriteAt(one, 'commit-tree', one.path('meanwhile'), recordText('Meanwhile'), () => kalfa(one, ['sync', 'now']));
 	assert.deepEqual([code, err], [0, '']);
 	assert.equal(git(bare, 'show', `${BRANCH}:${one.path('meanwhile')}`), recordText('Meanwhile').trim());
 	assert.equal(readFileSync(join(dirname(note), '.card.md'), 'utf8'), 'not finished\n');
@@ -311,7 +311,7 @@ test('what is written while the commits are joined stays: a commit starts the jo
 	assert.ok(!everyObject(bare, bare).includes(TOKEN));
 });
 
-test('kalfa sync export refuses a file with the value in the same words; kalfa sync clears the way also without a network, and the other machine takes the bundle', async () => {
+test('kalfa sync export refuses a file with the value in the same words; kalfa sync now clears the way also without a network, and the other machine takes the bundle', async () => {
 	const { root, one, two, bare } = await twoMachines();
 	const path = one.path('key');
 	one.write({ [path]: recordText('A key', TOKEN) });
@@ -322,13 +322,13 @@ test('kalfa sync export refuses a file with the value in the same words; kalfa s
 	assert.ok(!refused.err.includes(TOKEN));
 	assert.ok(!existsSync(file));
 	byHand(one, path, (text) => text.replace(TOKEN, 'gone'));
-	assert.match((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).err, /in commit [0-9a-f]{10}, line 10 \(github\)\. It is in no file any more: kalfa sync/);
+	assert.match((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).err, /in commit [0-9a-f]{10}, line 10 \(github\)\. It is in no file any more: kalfa sync now/);
 	assert.ok(!existsSync(file));
 
 	// Its settings make the remote one that nothing can be read from.
 	const config = readFileSync(join(bare, 'config'), 'utf8');
 	writeFileSync(join(bare, 'config'), config.replace(/(repositoryformatversion = )\d/, '$19'));
-	const { code, err } = await kalfa(one, ['sync']);
+	const { code, err } = await kalfa(one, ['sync', 'now']);
 	assert.equal(code, 1);
 	assert.match(err, /^2 commits that waited are one now[^\n]*\nThe sync did not come to its end: /);
 	const late = await withWriteAt(one, 'worktree add', one.path('late'), recordText('After the scan', TOKEN), () => kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root }));
@@ -343,14 +343,14 @@ test('kalfa sync export refuses a file with the value in the same words; kalfa s
 	assert.equal(two.read(path), one.read(path));
 });
 
-test('on a machine whose remote is off, kalfa sync joins the commits for the export', async () => {
+test('on a machine whose remote is off, kalfa sync now joins the commits for the export', async () => {
 	const { root, one } = await twoMachines();
 	const config = join(one.env.HOME!, '.config', 'kalfa', 'config.yaml');
 	writeFileSync(config, readFileSync(config, 'utf8').replace('modules: [sync]', 'modules: []'));
 	one.write({ [one.path('key')]: recordText('A key', TOKEN) });
 	one.write({ [one.path('key')]: recordText('No key') });
 	assert.equal((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).code, 1);
-	const { code, out } = await kalfa(one, ['sync']);
+	const { code, out } = await kalfa(one, ['sync', 'now']);
 	assert.equal(code, 0);
 	assert.match(out, /^2 commits that waited are one now[^\n]*\nThis machine has no remote, so nothing was sent or fetched/);
 	assert.equal((await kalfa(one, ['sync', 'export', 'home.bundle'], { cwd: root })).code, 0);
@@ -373,10 +373,10 @@ kill -9 "$PPID"
 
 const SYNC = `
 import { main } from ${JSON.stringify(new URL('../../src/cli/main.ts', import.meta.url).href)};
-process.exitCode = await main(['sync'], { cwd: process.cwd(), env: process.env, out: console.log, err: console.error });
+process.exitCode = await main(['sync', 'now'], { cwd: process.cwd(), env: process.env, out: console.log, err: console.error });
 `;
 
-test('a kalfa sync that is killed at any step of the join leaves the files as they are and sends nothing of the value, and the same command ends it', async () => {
+test('a kalfa sync now that is killed at any step of the join leaves the files as they are and sends nothing of the value, and the same command ends it', async () => {
 	const { root, one, bare } = await twoMachines();
 	one.write({ [one.path('clean')]: recordText('A clean one') });
 	one.write({ [one.path('key')]: recordText('A key', TOKEN) });
@@ -417,7 +417,7 @@ test('a kalfa sync that is killed at any step of the join leaves the files as th
 		assert.deepEqual(filesOf(one.home), files, what);
 		await turnEnds(one);
 		assert.ok(!everyObject(bare, bare).includes(TOKEN), what);
-		assert.equal((await kalfa(one, ['sync'])).code, 0, what);
+		assert.equal((await kalfa(one, ['sync', 'now'])).code, 0, what);
 		holds(what);
 	}
 });

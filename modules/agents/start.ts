@@ -14,7 +14,7 @@ import type { TaskRecord } from '../../src/core/task-record.ts';
 import { changeRecord, checkTaskHome } from '../../src/core/task-store.ts';
 import type { GitRun } from '../../src/core/worktree.ts';
 
-const MODULE = 'requests';
+const MODULE = 'agents';
 
 /** The work given to a session. Both are empty where it goes on with the Task of a session on another machine, which has them. */
 export interface Work {

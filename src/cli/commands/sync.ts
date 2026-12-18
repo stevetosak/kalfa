@@ -1,4 +1,4 @@
-// `kalfa sync`: what of this machine's memory is shared with the Operator's
+// `kalfa sync now`: what of this machine's memory is shared with the Operator's
 // other machines (ADR 0004). It is a command of the Core, since the Core places
 // every read and write in one of the two homes, with or without the Module that
 // carries the Shared one. `add` shares the project around it. Without --yes it
@@ -18,12 +18,12 @@ import { settingsPath } from '../../core/settings.ts';
 import { editSettings } from '../../core/settings-edit.ts';
 import { excludedBy, listShares } from '../../core/sync-list.ts';
 import { knownCheckouts, MOVE_RECORDS, outsideLayer } from '../../core/task-checkouts.ts';
-import { type Command, parseCommandArgs, UsageError } from '../command.ts';
+import { commandGroup, type ModuleCommands, parseCommandArgs, type Run } from '../command.ts';
 import type { Io } from '../io.ts';
 import type { Prompter } from '../prompter.ts';
 import { requireProject } from '../project.ts';
 
-/** The files of the request threads that go along with the projects `keys`; the requests Module knows them. */
+/** The files of the request threads that go along with the projects `keys`; the agents Module knows them. */
 export type ThreadsToShare = (homes: TwoHomes, keys: readonly string[]) => string[];
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -125,7 +125,7 @@ interface SyncDeps {
 	adapters: ReadonlyMap<string, Adapter>;
 }
 
-/** A command of the sync Module; it runs with the Module off too, since it is what turns it on. */
+/** A command of the sync Module. */
 type SyncRun = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
 
 async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsOf: ThreadsToShare, projects: () => BoosterProject[] | undefined): Promise<SyncDeps> {
@@ -141,48 +141,36 @@ async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsO
 	};
 }
 
-/** The subcommands of the Module; `background` is what its events start, so the usage does not name it. */
-const WORDS = ['init', 'drop', 'export', 'import', 'forget', 'background'];
-
-export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, { loadCommands, loadMachines }: { loadCommands: () => Promise<Record<string, SyncRun>>; loadMachines: () => Promise<SyncRun> }, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
-	const addHere = add(threadsToShare);
-	return {
-		summary: "Share this machine's memory with the Operator's other machines: start, sync at once or finish a repaired merge, share one more project, and name the machines",
-		usage: [
-			'kalfa sync   (syncs the Shared home now, and finishes a repaired merge)',
-			'kalfa sync init [--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]   (shows how this machine starts; --yes does it)',
-			'kalfa sync add [--yes]   (shows what of this project moves to the Shared home; --yes moves it)',
-			'kalfa sync machines [--json]   (the machines that share the memory, the one in use, and what is in work on each; never asks the remote)',
-			'kalfa sync forget <machine> [--yes]   (takes what a machine says of itself off the remote: for one that is gone or has another name now)',
-			'kalfa sync drop   (takes a repair back; the next sync merges again)',
-			'kalfa sync export <file>   (writes the Shared home into a git bundle)',
-			'kalfa sync import <file>   (merges one)',
-		].join('\n'),
-		async run(args, io) {
-			const [sub = '', ...rest] = args;
-			if (sub === 'add') return addHere(rest, io);
-			const deps = () => syncDeps(io, adapters, threadsToShare, projects);
-			if (sub === 'machines') return (await loadMachines())(rest, io, await deps());
-			if (sub && !WORDS.includes(sub)) throw new UsageError(`unknown subcommand '${sub}'`);
-			return (await loadCommands())[sub]!(rest, io, await deps());
-		},
-	};
+/** The Module's work, loaded when one of its commands runs. */
+export interface SyncLoaders {
+	commands: () => Promise<Record<string, SyncRun>>;
+	machines: () => Promise<SyncRun>;
+	away: () => Promise<SyncRun>;
+	pickup: () => Promise<SyncRun>;
 }
 
-/** `kalfa pickup`, the Module's too (modules/sync/pickup.ts). */
-export function pickupCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, loadPickup: () => Promise<SyncRun>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
-	return {
-		summary: 'Go on here with the unfinished code of another machine: its commits and edits come into a worktree; without a name, list what there is',
-		usage: 'kalfa pickup [<task or branch>] [--from <machine>]',
-		run: async (args, io) => (await loadPickup())(args, io, await syncDeps(io, adapters, threadsToShare, projects)),
-	};
-}
-
-/** `kalfa away`, the Module's too (modules/sync/away.ts). */
-export function awayCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, loadAway: () => Promise<SyncRun>, projects: () => BoosterProject[] | undefined = boosterProjects): Command {
-	return {
-		summary: 'Before you leave this machine: send its memory and its unfinished code to the others at once, and name the code that is here alone',
-		usage: 'kalfa away',
-		run: async (args, io) => (await loadAway())(args, io, await syncDeps(io, adapters, threadsToShare, projects)),
-	};
+/**
+ * The branch of the sync Module. With the Module off, the commands that need no
+ * remote still run: they share a project, carry the home in a file, or turn the Module on.
+ */
+export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, load: SyncLoaders, projects: () => BoosterProject[] | undefined = boosterProjects): ModuleCommands {
+	const run = (loadRun: () => Promise<SyncRun>): Run => async (args, io) => (await loadRun())(args, io, await syncDeps(io, adapters, threadsToShare, projects));
+	const ofModule = (name: string): Run => run(async () => (await load.commands())[name]!);
+	return commandGroup({
+		name: 'sync',
+		summary: 'Share the memory with your other machines',
+		commands: [
+			{ name: 'now', audience: 'person', summary: 'Sync at once, and finish a repaired merge', usage: '', old: [{ name: 'sync' }], runsOff: true, sends: true, run: ofModule('') },
+			{ name: 'init', audience: 'person', summary: 'Start to sync on this machine', usage: '[--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]   (shows how this machine starts; --yes does it)', runsOff: true, sends: true, run: ofModule('init') },
+			{ name: 'add', audience: 'person', summary: 'Share this project too', usage: '[--yes]   (shows what of this project moves to the Shared home; --yes moves it)', runsOff: true, sends: true, run: add(threadsToShare) },
+			{ name: 'machines', audience: 'person', summary: 'The machines, the one in use and the work on each', usage: '[--json]   (it never asks the remote)', runsOff: true, sends: true, run: run(load.machines) },
+			{ name: 'away', audience: 'person', summary: 'Send all of it now, before you leave this machine', usage: '   (its memory and its unfinished code; it names the code that is here alone)', old: [{ name: 'away' }], sends: true, run: run(load.away) },
+			{ name: 'pickup', audience: 'person', summary: 'Go on here with the unfinished code of another machine', usage: '[<task or branch>] [--from <machine>]   (its commits and edits come into a worktree; without a name: what there is)', old: [{ name: 'pickup' }], run: run(load.pickup) },
+			{ name: 'forget', audience: 'person', summary: 'Take a machine that is gone off the remote', usage: '<machine> [--yes]   (what it says of itself: for one that is gone or has another name now)', sends: true, run: ofModule('forget') },
+			{ name: 'drop', audience: 'person', summary: 'Take the repair of a merge back', usage: '   (the next sync merges again)', runsOff: true, sends: true, run: ofModule('drop') },
+			{ name: 'export', audience: 'person', summary: 'Write the Shared home into a git bundle', usage: '<file>', runsOff: true, sends: true, run: ofModule('export') },
+			{ name: 'import', audience: 'person', summary: 'Merge a git bundle into the Shared home', usage: '<file>', runsOff: true, sends: true, run: ofModule('import') },
+			{ name: 'background', audience: 'program', summary: 'Send what waits, in a process of its own', usage: '[--idle]', runsOff: true, sends: true, run: ofModule('background') },
+		],
+	});
 }

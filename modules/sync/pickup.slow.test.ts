@@ -1,4 +1,4 @@
-// `kalfa pickup` on two machines with a clone each of one origin and one memory
+// `kalfa sync pickup` on two machines with a clone each of one origin and one memory
 // remote (ADR 0004): the unfinished code of one goes on on the other and comes
 // back, where the code goes, and what stands in its way. What a killed pickup
 // leaves is in pickup-killed.slow.test.ts.
@@ -44,7 +44,7 @@ interface Options {
 	mains?: string[];
 }
 
-/** `kalfa pickup …` on a machine: what it says, the error it ends with, and the checkouts whose code it sends after. */
+/** `kalfa sync pickup …` on a machine: what it says, the error it ends with, and the checkouts whose code it sends after. */
 async function picks({ env, app }: Place, args: string[], { sessions = [], env: more = {}, mains = [app] }: Options = {}) {
 	const io = captureIo(app, { ...env, ...more });
 	const sends: string[] = [];
@@ -85,7 +85,7 @@ test('the code of one machine goes on in a new worktree of the other, and comes 
 	const first = await started(one);
 	const [line, ...more] = await linesOf(two);
 	assert.deepEqual(more, []);
-	assert.match(line!, /^Unfinished code on one: app, branch feat\/x: 1 commit that origin does not have and edits, as of this minute; 1 file that git does not know is there alone\. To go on with it here: kalfa pickup feat\/x$/);
+	assert.match(line!, /^Unfinished code on one: app, branch feat\/x: 1 commit that origin does not have and edits, as of this minute; 1 file that git does not know is there alone\. To go on with it here: kalfa sync pickup feat\/x$/);
 	assert.equal((await picks(two, [])).out, line, 'without a name it lists what there is');
 
 	const there = worktreeOf(two);
@@ -126,7 +126,7 @@ test('the code of one machine goes on in a new worktree of the other, and comes 
 	git(there, 'commit', '-q', '-m', 'the end');
 	git(there, 'push', '-q', 'origin', 'feat/x');
 	await two.turn(there);
-	assert.match((await linesOf(one))[0]!, /^The work here on app, branch feat\/x went on on two, and origin has all of it\. To bring the checkout here up to it: kalfa pickup feat\/x$/);
+	assert.match((await linesOf(one))[0]!, /^The work here on app, branch feat\/x went on on two, and origin has all of it\. To bring the checkout here up to it: kalfa sync pickup feat\/x$/);
 	const last = await picks(one, ['feat/x']);
 	assert.equal(last.err, '');
 	assert.equal(headOf(first), headOf(there));
@@ -212,7 +212,7 @@ test('a project that has no checkout here is named, with what to do', async () =
 	const { one, two } = await twoPlaces();
 	await started(one);
 	assert.equal((await picks(two, ['feat/x'], { mains: [] })).err, `no checkout of ${KEY} is known on this machine: clone it, then run this command in it`);
-	assert.equal((await picks(two, ['feat/y'])).err, "no other machine sent unfinished code of 'feat/y', as far as this machine knows; kalfa pickup lists what there is");
+	assert.equal((await picks(two, ['feat/y'])).err, "no other machine sent unfinished code of 'feat/y', as far as this machine knows; kalfa sync pickup lists what there is");
 	assert.equal((await picks(two, ['feat/x', '--from', 'four'])).err, 'no other machine is named four (kalfa sync machines)');
 });
 
@@ -270,13 +270,13 @@ test('the result names the Task, and the command that starts the worker of one',
 	writeLine(one.env, sessionHere('booster', 'w1', one.env), { task: 'the-task', repo: tree });
 	await one.turn(tree, { hostOf: () => fakeHost([{ id: 'w1', dir: tree, agent: 'app', role: 'worker' }]).host });
 	const early = await picks(two, ['the-task']);
-	assert.ok(early.out.endsWith(`Go on in ${worktreeOf(two)}, when the record of Task the-task is here too: kalfa sync brings it`), early.out);
+	assert.ok(early.out.endsWith(`Go on in ${worktreeOf(two)}, when the record of Task the-task is here too: kalfa sync now brings it`), early.out);
 	assert.match(early.out, /^one said last that a worker on Task the-task \(app\) is in work there; /m);
 	await one.synced();
 	await two.synced();
 	const { out } = await picks(two, ['the-task']);
 	assert.match(out, /^app, branch feat\/x \(Task the-task\), from one as of this minute: edits, in /m);
-	assert.ok(out.endsWith('\nTask the-task is of a worker session. To go on with it here: kalfa worker --branch feat/x --here'), out);
+	assert.ok(out.endsWith('\nTask the-task is of a worker session. To go on with it here: kalfa agents worker --branch feat/x --here'), out);
 });
 
 test('code that did not go out is named with the machine that says why, and one of a project that is not shared here is not', async () => {
@@ -287,7 +287,7 @@ test('code that did not go out is named with the machine that says why, and one 
 	writeFileSync(join(tree, 'a.txt'), 'y\n');
 	await one.turn(tree);
 	assert.deepEqual(syncView(one.env).held, [`Unfinished code here that does not go to the other machines: app, on no branch, in ${tree}: it is on no branch.`]);
-	assert.deepEqual(await linesOf(two), ['Unfinished code on one that did not go out: app, on no branch. kalfa away on one says why.']);
+	assert.deepEqual(await linesOf(two), ['Unfinished code on one that did not go out: app, on no branch. kalfa sync away on one says why.']);
 	git(tree, 'checkout', '-q', '-B', 'feat/x');
 	assert.equal((await one.turn(tree)).outcome, 'sent');
 	assert.match((await linesOf(two))[0]!, /^Unfinished code on one: app, branch feat\/x: /);
@@ -319,14 +319,14 @@ test('a session start with ten large bundles waiting brings none of them in and 
 	const told = machines.filter((text) => !text.startsWith('Machine '));
 	assert.match(told[0]!, /^Unfinished code on one: tool, branch main: edits, /);
 	assert.equal(told.filter((text) => text.startsWith('Unfinished code on one: app, branch feat/')).length, 3);
-	assert.deepEqual([told.length, told.at(-1)], [5, '… and 7 more: kalfa pickup']);
+	assert.deepEqual([told.length, told.at(-1)], [5, '… and 7 more: kalfa sync pickup']);
 	assert.equal(code.length, 11, 'a Task whose branch is not here hears of each');
 	const sizes = git(two.home, 'cat-file', '--batch-all-objects', '--batch-check=%(objectsize)').split('\n').map(Number);
 	assert.ok(Math.max(...sizes) < 10_000, 'the code stays on the remote');
-	assert.equal((await picks(two, [])).out.split('\n').length, 11, 'kalfa pickup lists every one');
+	assert.equal((await picks(two, [])).out.split('\n').length, 11, 'kalfa sync pickup lists every one');
 });
 
-test('kalfa pickup of the command line sends what this machine has from now on, with no one waiting for it', async () => {
+test('kalfa sync pickup of the command line sends what this machine has from now on, with no one waiting for it', async () => {
 	const { one, two, bare } = await twoPlaces();
 	const first = await started(one);
 	await two.synced();
@@ -341,7 +341,7 @@ test('kalfa pickup of the command line sends what this machine has from now on, 
 	assert.notEqual(sentBy('two'), '', 'the code that the first machine went on from');
 
 	const io = captureIo(two.app, two.env);
-	assert.equal(await main(['pickup', 'feat/x'], io), 0, io.stderr.join('\n'));
+	assert.equal(await main(['sync', 'pickup', 'feat/x'], io), 0, io.stderr.join('\n'));
 	assert.equal(read(worktreeOf(two), 'b.txt'), 'edited on one\n');
 	for (const end = Date.now() + 30_000; sentBy('two') !== ''; await new Promise((resolve) => setTimeout(resolve, 50))) assert.ok(Date.now() < end, 'the code of before leaves the remote');
 	assert.notEqual(sentBy('one'), '');
@@ -382,11 +382,11 @@ test('a new worktree gets the files of the harness from the code that came, and 
 	commit(tree, { 'kalfa.yaml': 'schema: 1\nmodules: []\n', '.gitignore': '.kalfa/\n' });
 	await one.turn(tree);
 	const lock = tryFileLock(pickupLockPath(two.home))!;
-	assert.equal((await picks(two, ['feat/x'])).err, 'another kalfa pickup is at work on this machine; try again when it is done');
+	assert.equal((await picks(two, ['feat/x'])).err, 'another kalfa sync pickup is at work on this machine; try again when it is done');
 	lock.release();
 	const { out, err } = await picks(two, ['feat/x']);
 	assert.equal(err, '');
 	// The commit that the worktree began at has no kalfa.yaml, and nothing is built without one.
-	assert.match(out, /^kalfa build there: /m);
+	assert.match(out, /^kalfa setup build there: /m);
 	assert.deepEqual(statusOf(worktreeOf(two)), []);
 });

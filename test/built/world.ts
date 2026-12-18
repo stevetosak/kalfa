@@ -158,7 +158,7 @@ export class Machine {
 		};
 		writeFileSync(below('.gitconfig'), '[user]\n\tname = The Operator\n\temail = operator@example.test\n[init]\n\tdefaultBranch = main\n');
 		writeFileSync(below('.ssh/memory'), 'a key\n', { mode: 0o600 });
-		writeFileSync(below('settings/kalfa/config.yaml'), `schema: 1\nmachine: ${name}\nmodules: [guardrails, memory, meter, requests]\n`);
+		writeFileSync(below('settings/kalfa/config.yaml'), `schema: 1\nmachine: ${name}\nmodules: [guardrails, memory, meter, agents]\n`);
 		writeFileSync(below('booster/projects.json'), '{"projects":[]}');
 		writeFileSync(below('booster/name'), name);
 		writeFileSync(below('booster/next'), '0');
@@ -168,7 +168,7 @@ export class Machine {
 	/** What the Operator does with a new kalfa: the programs on PATH, and the hooks in the settings of the harness. */
 	installs(): void {
 		this.ok(this.home, process.execPath, [KALFA, 'link']);
-		this.kalfa(this.home, ['install']);
+		this.kalfa(this.home, ['setup', 'install']);
 	}
 
 	/** `kalfa sync init` as the Operator types it; with `--yes` the machine syncs from then on. */
@@ -251,7 +251,7 @@ export class Machine {
 		rmSync(join(this.home, 'booster/sessions', id));
 	}
 
-	/** The commands that the harness runs for an event, from the settings that `kalfa install` wrote. */
+	/** The commands that the harness runs for an event, from the settings that `kalfa setup install` wrote. */
 	hooks(event: HarnessEvent, word = ''): string[] {
 		const { hooks = {} } = JSON.parse(readFileSync(join(this.home, '.claude/settings.json'), 'utf8')) as { hooks?: Record<string, Hook[]> };
 		const matching = (hooks[event] ?? []).filter(({ matcher }) => !matcher || new RegExp(`^(?:${matcher})$`).test(word));
@@ -352,16 +352,16 @@ export class Session {
 
 	/** A Section that the agent closes, with this text in its parts. */
 	closesSection(title: string, parts: { found?: string; decisions?: string; next: string }, ...more: string[]): Promise<string> {
-		return this.#syncs(['section', 'close', title, ...more], `**Done:** ${title}\n**Found:** ${parts.found ?? 'nothing'}\n**Decisions:** ${parts.decisions ?? 'none'}\n**Next:** ${parts.next}\n`);
+		return this.#syncs(['planner', 'section', 'close', title, ...more], `**Done:** ${title}\n**Found:** ${parts.found ?? 'nothing'}\n**Decisions:** ${parts.decisions ?? 'none'}\n**Next:** ${parts.next}\n`);
 	}
 
 	/** A Task that the agent closes, with the proof of its finish line. */
 	closesTask(task: string, proof: string): Promise<string> {
-		return this.#syncs(['task', 'close', '--task', task], `**Done when:** holds — ${proof}\n**Done:** ${task}\n**Next:** nothing\n`);
+		return this.#syncs(['planner', 'task', 'close', '--task', task], `**Done when:** holds — ${proof}\n**Done:** ${task}\n**Next:** nothing\n`);
 	}
 
 	picksUp(branch: string): Promise<string> {
-		return this.#syncs(['pickup', branch]);
+		return this.#syncs(['sync', 'pickup', branch]);
 	}
 
 	/** A command that starts a sync with no one waiting for it. */

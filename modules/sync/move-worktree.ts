@@ -126,7 +126,7 @@ class WorktreeMove {
 		if (changed.length) {
 			throw new KalfaError(
 				this.isResumed
-					? `${this.worktree} has files that changed since a kalfa pickup was stopped half way there: ${named(changed)}; move them away, and the same command finishes it`
+					? `${this.worktree} has files that changed since a kalfa sync pickup was stopped half way there: ${named(changed)}; move them away, and the same command finishes it`
 					: `${this.worktree} has changes that are in no Code bundle, in files that the Code bundle changes: ${named(changed)}; commit them, or put them away, first`,
 			);
 		}

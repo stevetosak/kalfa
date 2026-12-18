@@ -7,7 +7,7 @@
 // close. `kalfa meter reset-wait` is the detached waiter that
 // a logical point starts (reset.ts).
 import type { Adapter } from '../../src/adapters/adapter.ts';
-import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type Command, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { ownTaskId } from '../../src/core/own-task.ts';
@@ -35,17 +35,15 @@ function sources(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 	return current ? [current] : withUsage;
 }
 
-export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): Command {
-	return {
-		summary: 'meter Module: where the usage went (API-equivalent dollars), from the sessions on this machine',
-		usage: 'kalfa meter usage [--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)\n       kalfa meter auto [off]   (Auto mode for this session; only when the Operator asks for an autonomous run)\n       kalfa meter reset   (Auto mode: reset this session when the turn ends, at a logical point that is no Section or Task close; it goes on by itself)',
+export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): ModuleCommands {
+	const usage: Command = {
+		name: 'usage',
+		audience: 'person',
+		summary: 'Where the usage went, in API-equivalent dollars',
+		runsOff: true,
+		usage: '[--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)',
 		async run(args, io) {
-			const [sub, ...rest] = args;
-			if (sub === 'auto') return auto(adapters, rest, io);
-			if (sub === 'reset-wait') return resetWait(rest, io);
-			if (sub === 'reset') return reset(adapters, rest, io, now);
-			if (sub !== 'usage') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			const { values } = parseCommandArgs(rest, {
+			const { values } = parseCommandArgs(args, {
 				since: { type: 'string' },
 				days: { type: 'string' },
 				project: { type: 'string' },
@@ -65,6 +63,16 @@ export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () =>
 			return 0;
 		},
 	};
+	return commandGroup({
+		name: 'meter',
+		summary: 'The context size, the usage limits, and where the usage went',
+		commands: [
+			usage,
+			{ name: 'auto', audience: 'agent', summary: 'Turn Auto mode on or off for this session', usage: '[off]   (only when the Operator asks for an autonomous run)', run: async (args, io) => auto(adapters, args, io) },
+			{ name: 'reset', audience: 'agent', summary: 'Reset this session when the turn ends', usage: '   (Auto mode: at a logical point that is no Section or Task close; it goes on by itself)', run: async (args, io) => reset(adapters, args, io, now) },
+			{ name: 'reset-wait', audience: 'program', summary: 'Wait for the end of the turn, then reset', usage: '<job>', runsOff: true, run: async (args, io) => resetWait(args, io) },
+		],
+	});
 }
 
 /** `kalfa meter auto [off]`: the agent's switch for its own session. */
@@ -76,7 +84,7 @@ function auto(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io): n
 	if (arg !== 'off' && !hostOf(io.env)) throw new KalfaError('kalfa meter auto: a session host (booster or Herdr) types the Reset of Auto mode, and no host runs this session');
 	const dir = stateDir(io.env);
 	writeState(dir, session, { ...readState(dir, session), auto: arg !== 'off' });
-	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa section close --switch` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
+	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa planner section close --switch` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
 	return 0;
 }
 

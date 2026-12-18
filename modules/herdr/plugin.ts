@@ -1,8 +1,8 @@
 // The herdr Module's Herdr plugin, in herdr-plugin/. Its one action runs from
 // a key binding (key-binding.ts; Herdr lists no plugin action in a menu) with
-// no terminal, so it only opens the plugin's popup pane (`kalfa space popup
+// no terminal, so it only opens the plugin's popup pane (`kalfa herdr space popup
 // <pane>`) in the folder of the Workspace it was run from; the pane has a
-// terminal and runs the form (`kalfa space new`), which asks what to open.
+// terminal and runs the form (`kalfa herdr space new`), which asks what to open.
 // The manifest names kalfa commands only, so the logic stays here, tested.
 // The commands need `kalfa` on Herdr's PATH.
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ function linkedPlugin(exec: HerdrExec): LinkedPlugin | undefined {
 }
 
 /**
- * The herdr Module's part of `kalfa install`: Herdr links the plugin from the
+ * The herdr Module's part of `kalfa setup install`: Herdr links the plugin from the
  * package, so a new kalfa brings its new manifest at once. A link from another
  * folder (the package moved) is linked again; Herdr replaces it. A plugin with
  * kalfa's id that Herdr installed from elsewhere is the Operator's and stays.

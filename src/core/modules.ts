@@ -1,5 +1,5 @@
 // A Module's code side: its handlers per Core event. Its declarative side
-// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa build`.
+// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa setup build`.
 import type { z } from 'zod';
 import type { Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';

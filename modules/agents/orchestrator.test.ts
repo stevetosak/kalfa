@@ -131,7 +131,7 @@ test('a host older than the role: the command says so, the Task stays, and the s
 	const refused = await orchestrator(infra, main, args(), { ...host, start: older.start });
 	assert.equal(
 		refused.error,
-		'this booster cannot start an orchestrator session: it is older than that role (booster new: bad kalfa Agent: "orchestrator" is not a role: main, request, worker). Task both-tools stays open, so the same command can run again once a newer booster runs. Until then this session starts the parts itself, with kalfa worker and kalfa request new',
+		'this booster cannot start an orchestrator session: it is older than that role (booster new: bad kalfa Agent: "orchestrator" is not a role: main, request, worker). Task both-tools stays open, so the same command can run again once a newer booster runs. Until then this session starts the parts itself, with kalfa agents worker and kalfa agents request new',
 	);
 	const down = refuses('2026/12/13 11:49:39 no booster core is running\n');
 	assert.throws(() => down.start('/r', 'infra', 'worker', 'p'), (error) => error instanceof KalfaError && !(error instanceof UnknownRole) && error.message === 'booster new: no booster core is running');
@@ -265,7 +265,7 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 
 		const cleared = await dispatch(event({ name: 'session.start', source: 'clear' }), modules, context);
 		assert.match(cleared.notice.join('\n'), new RegExp(`^kalfa: .*\nkalfa: Task ${task}: Change both tools\n`));
-		assert.match(cleared.context.join('\n'), new RegExp(`Any other first prompt is about this Task too .*: read the Handoff first \\(kalfa task show --handoff --task ${task}\\)`), 'a result can come before the continue word');
+		assert.match(cleared.context.join('\n'), new RegExp(`Any other first prompt is about this Task too .*: read the Handoff first \\(kalfa planner task show --handoff --task ${task}\\)`), 'a result can come before the continue word');
 		const goesOn = await dispatch(event({ name: 'prompt.submit', prompt: continuePrompt(task, root) }), modules, context);
 		assert.match(goesOn.context.join('\n'), new RegExp(`^The Operator continues Task ${task}\\.[\\s\\S]*\nParts: none started yet\n[\\s\\S]*\nNext: The next of it\\.$`));
 
@@ -274,7 +274,7 @@ test('two orchestrators in one checkout each find their own Task with no --task,
 		const after = await dispatch(event({ name: 'compact.after', trigger: 'auto', summary: 'All of it.' }), modules, context);
 		assert.match(after.notice.join('\n'), new RegExp(`checkpoint of Task ${task} saved`));
 		const compacted = await dispatch(event({ name: 'session.start', source: 'compact' }), modules, context);
-		assert.match(compacted.context.join('\n'), new RegExp(`Continue the Task from its record \\(kalfa task show --handoff --task ${task}\\)`));
+		assert.match(compacted.context.join('\n'), new RegExp(`Continue the Task from its record \\(kalfa planner task show --handoff --task ${task}\\)`));
 		assert.match((await dispatch(event({ name: 'session.start', source: 'startup' }), modules, context)).notice.join('\n'), new RegExp(`Task ${task} open in this session`));
 	}
 
@@ -381,9 +381,9 @@ test('the session start gives an orchestrator its way of working and no list of 
 	const contextFor = async (env: NodeJS.ProcessEnv) => (await sessionStartHandler(() => host)(start, handlerContext(infra, env)))?.context ?? '';
 	const line = orchestratorSessionLine('infra');
 	assert.equal(await contextFor(own.env), line);
-	for (const says of [/changes no file itself/, /\(kalfa worker\)/, /\(kalfa request new\)/, /Ask the Operator in this session/, /The orchestrator skill says how/]) assert.match(line, says);
+	for (const says of [/changes no file itself/, /\(kalfa agents worker\)/, /\(kalfa agents request new\)/, /Ask the Operator in this session/, /The orchestrator skill says how/]) assert.match(line, says);
 	for (const env of [agentEnv(base, 'i1', 'main'), inSession(base, 'i2'), agentEnv(base, 'i3', 'request'), agentEnv(base, 'i4', 'worker')]) {
-		assert.doesNotMatch(await contextFor(env), /kalfa orchestrator|orchestrator session/, 'the session host may not know the role yet');
+		assert.doesNotMatch(await contextFor(env), /kalfa agents orchestrator|orchestrator session/, 'the session host may not know the role yet');
 	}
 	assert.equal(await contextFor(agentEnv(base, 'i1', 'main')), `${mainSessionLine('infra')}\n${DELEGATE_LINE}`);
 });

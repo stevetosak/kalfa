@@ -1,5 +1,5 @@
 // booster's command line, as kalfa calls it: the meter's Reset drives a session
-// through it (modules/meter/host.ts), and `kalfa doctor` reads its Project list
+// through it (modules/meter/host.ts), and `kalfa setup doctor` reads its Project list
 // to check that each repository has one owner (ADR 0005).
 import { execFileSync } from 'node:child_process';
 import { KalfaError } from './errors.ts';

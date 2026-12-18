@@ -1,11 +1,10 @@
-// `kalfa agent`: the Agents of the registry (ADR 0005), for the Operator and
+// `kalfa agents list`: the Agents of the registry (ADR 0005), for the Operator and
 // for programs such as booster. The registry is written by hand; this command
 // reads and checks it.
 import { type Agent, placementProblems, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { sessionContext } from '../../core/memory/session-layers.ts';
 import { loadProject } from '../../core/project.ts';
-import { type Command, parseCommandArgs, UsageError } from '../command.ts';
-import type { Io } from '../io.ts';
+import { type Command, parseCommandArgs } from '../command.ts';
 import { agentJson, jsonOption, printJson } from '../json.ts';
 
 function agentLines({ name, store, systems }: Agent): string[] {
@@ -15,8 +14,15 @@ function agentLines({ name, store, systems }: Agent): string[] {
 	];
 }
 
-const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
-	async list(args, io) {
+/** It runs with the Module agents off too: the memory layers and the session start read the registry there, and booster asks for it. */
+export const listAgents: Command = {
+	name: 'list',
+	audience: 'person',
+	summary: 'The Agents, what each owns, and the one of this session',
+	usage: '[--json]',
+	old: [{ name: 'agent list' }],
+	runsOff: true,
+	async run(args, io) {
 		const { values } = parseCommandArgs(args, jsonOption);
 		const { place, agent, notes } = sessionContext(io.env, loadProject(io.cwd));
 		const agents = readRegistries(place.reads);
@@ -30,16 +36,5 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		if (agent) io.out(`\nThis session: ${sessionAgentLine(agent)}`);
 		for (const problem of [...problems, ...notes]) io.err(`kalfa: ${problem}`);
 		return 0;
-	},
-};
-
-export const agentCommand: Command = {
-	summary: 'List the Agents of the registry, each with its Store (the repository it owns) and live systems',
-	usage: 'kalfa agent list [--json]',
-	async run(args, io) {
-		const [sub, ...rest] = args;
-		const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-		if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-		return run(rest, io);
 	},
 };

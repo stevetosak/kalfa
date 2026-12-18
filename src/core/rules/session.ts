@@ -1,5 +1,5 @@
 // The rules at session start (ADR 0003): no session loses a rule. The layers
-// are the Personal layer and the project's. Where kalfa install recorded the
+// are the Personal layer and the project's. Where kalfa setup install recorded the
 // Personal layer's Instruction files, the session start writes them again from
 // the Rule pack, so the next session has the current rules. A layer whose files
 // are not there for this harness (no install yet, a new worktree with no build,
@@ -53,7 +53,7 @@ const inNoFile = (layer: Layer, pack: readonly PackRule[], capabilities: Readonl
 	loadedRules(layer, pack, new Set([...capabilities].filter((capability) => capability !== 'skills')));
 
 /**
- * Writes the Personal layer's Instruction files again when `kalfa install`
+ * Writes the Personal layer's Instruction files again when `kalfa setup install`
  * recorded them for `harness`; `true` when they are current after it.
  */
 export function refreshUserRules(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): boolean {
@@ -96,18 +96,18 @@ function personalPart(env: NodeJS.ProcessEnv, harness: string, layout: RuleLayou
 	}
 	if (current || !pack.length) return { notice: notices.join('\n') || undefined, inReport: 0, elsewhere };
 	const rules = loadedRules(layer, pack, capabilities);
-	notices.push("kalfa: the Personal layer's rules are in the session report; kalfa install writes them as files");
-	return { context: rulesReport(rules, 'kalfa install writes them as files') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length, elsewhere };
+	notices.push("kalfa: the Personal layer's rules are in the session report; kalfa setup install writes them as files");
+	return { context: rulesReport(rules, 'kalfa setup install writes them as files') || undefined, notice: notices.join('\n'), inReport: rules.always.length + rules.scoped.length, elsewhere };
 }
 
-/** Whether the files of the project layer's pack are in the repository as `kalfa build` writes them. */
+/** Whether the files of the project layer's pack are in the repository as `kalfa setup build` writes them. */
 function filesCurrent(root: string, layer: Layer, pack: readonly PackRule[], layout: RuleLayout, capabilities: ReadonlySet<Capability>): boolean {
 	const planned = planProjectFiles(layer, pack, layout, capabilities);
 	const stale = staleFiles(root, planned.files);
 	return !stale.missing.length && !stale.changed.length && planned.skills.every((skill) => existsSync(join(root, skill.target, SKILL_FILE)));
 }
 
-/** The rules of the project's layer: `kalfa build` writes them into the repository, but for the ones that hold on this machine only, whose normal way is the report. */
+/** The rules of the project's layer: `kalfa setup build` writes them into the repository, but for the ones that hold on this machine only, whose normal way is the report. */
 function projectPart(env: NodeJS.ProcessEnv, layer: Layer, project: Project, layout: RuleLayout | undefined, capabilities: ReadonlySet<Capability>): RulesPart {
 	const { rules: pack, problems, elsewhere } = packHere(env, layer);
 	const notices = problems.map((p) => `kalfa: rules: left out: ${p}`);
@@ -117,8 +117,8 @@ function projectPart(env: NodeJS.ProcessEnv, layer: Layer, project: Project, lay
 	let inReport = thisMachine.always.length + thisMachine.scoped.length;
 	if (everywhere.length && !(layout && filesCurrent(project.root, layer, pack, layout, capabilities))) {
 		const rules = loadedRules(layer, everywhere, capabilities);
-		notices.push(`kalfa: the rules of ${layerTitle(layer)} are in the session report; kalfa build writes them as files here`);
-		reports.unshift(rulesReport(rules, 'kalfa build writes them as files in this repository'));
+		notices.push(`kalfa: the rules of ${layerTitle(layer)} are in the session report; kalfa setup build writes them as files here`);
+		reports.unshift(rulesReport(rules, 'kalfa setup build writes them as files in this repository'));
 		inReport += rules.always.length + rules.scoped.length;
 	}
 	return { context: reports.filter(Boolean).join('\n\n') || undefined, notice: notices.join('\n') || undefined, inReport, elsewhere };

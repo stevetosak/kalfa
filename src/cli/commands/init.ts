@@ -1,4 +1,4 @@
-// `kalfa init`: turns a repository into a kalfa project. It writes
+// `kalfa setup init`: turns a repository into a kalfa project. It writes
 // `kalfa.yaml`, makes git ignore `.kalfa/`, and imports `AGENTS.md` into each
 // harness's own instruction file that would otherwise hide it. It changes
 // committed files, so it prints each change, and --dry-run only prints.
@@ -31,14 +31,17 @@ function moduleChoiceLines(catalog: ModuleCatalog, chosen: readonly string[]): s
 	return [
 		`Modules on in every repository (machine settings): ${machine.length ? machine.join(', ') : 'none'}`,
 		...chosen.filter((name) => machine.includes(name)).map((name) => `note: the machine settings turn ${name} on already; name it in ${PROJECT_FILE} only to turn it on for everyone who works here`),
-		`Modules you can turn on here: ${others.length ? `${others.join(', ')} (kalfa module list says what each does)` : 'none'}`,
+		`Modules you can turn on here: ${others.length ? `${others.join(', ')} (kalfa setup modules says what each does)` : 'none'}`,
 	];
 }
 
 export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
-		summary: 'Make this repository a kalfa project: kalfa.yaml, the .kalfa/ ignore, the AGENTS.md import',
-		usage: 'kalfa init [--module <name>]... [--plans <glob>]... [--dry-run]',
+		name: 'init',
+		audience: 'person',
+		summary: 'Make this repository a kalfa project',
+		old: [{ name: 'init' }],
+		usage: '[--module <name>]... [--plans <glob>]... [--dry-run]',
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, {
 				module: { type: 'string', multiple: true },
@@ -46,7 +49,7 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 				'dry-run': { type: 'boolean' },
 			});
 			const { root, file } = requireProject(io);
-			if (file) throw new KalfaError(`${PROJECT_FILE} exists already; edit its modules: (kalfa module list shows them), then run kalfa build`);
+			if (file) throw new KalfaError(`${PROJECT_FILE} exists already; edit its modules: (kalfa setup modules shows them), then run kalfa setup build`);
 			const modules = values.module ?? [];
 			const dirs = moduleDirs(io.env);
 			const notice = listNotice([{ where: '--module', names: modules }], coreIn(dirs));
@@ -86,7 +89,7 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 				return 0;
 			}
 			for (const change of changes) change.apply();
-			io.out(modules.length ? 'next: kalfa build' : `next: name Modules in ${PROJECT_FILE}, then kalfa build`);
+			io.out(modules.length ? 'next: kalfa setup build' : `next: name Modules in ${PROJECT_FILE}, then kalfa setup build`);
 			return 0;
 		},
 	};

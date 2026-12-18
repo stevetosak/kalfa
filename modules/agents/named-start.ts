@@ -34,7 +34,7 @@ export interface NamedOrder extends Work {
 export interface NamedKind {
 	role: TaskRole;
 	source: WorkSource;
-	/** The command that starts it, up to the name: `kalfa worker`. */
+	/** The command that starts it, up to the name: `kalfa agents worker`. */
 	command: string;
 	/** Its first prompt, on one line, since the host types it into the session. */
 	prompt(task: string): string;

@@ -1,4 +1,4 @@
-// What a session start, `kalfa doctor` and `kalfa sync machines` say of the
+// What a session start, `kalfa setup doctor` and `kalfa sync machines` say of the
 // Operator's other machines (ADR 0004): the last sync of each, what is in work
 // there, who has a Task, and the Tasks that closed there since the last session
 // here. Nothing of it asks the remote, and a machine that knows no other one
@@ -47,7 +47,7 @@ async function kalfa({ env }: Machine, cwd: string, args: string[], { stdin = ''
 async function start(machine: Machine, cwd: string, { source = 'startup', session = {} }: { source?: string; session?: NodeJS.ProcessEnv } = {}): Promise<string> {
 	noteState(machine.home, { tried: new Date(Date.now() - 3 * 60_000).toISOString() });
 	const stdin = JSON.stringify({ session_id: 's', transcript_path: join(cwd, 'none.jsonl'), cwd, hook_event_name: 'SessionStart', source });
-	const { code, out, err } = await kalfa(machine, cwd, ['hook', 'claude', 'session.start'], { stdin, session });
+	const { code, out, err } = await kalfa(machine, cwd, ['setup', 'hook', 'claude', 'session.start'], { stdin, session });
 	assert.deepEqual([code, err], [0, '']);
 	return JSON.parse(out).hookSpecificOutput.additionalContext;
 }
@@ -72,7 +72,7 @@ test('a session start and doctor name each other machine with its last sync and 
 	const { one, two } = await twoMachines();
 	const [there, here] = [checkout(), checkout()];
 	assert.deepEqual(aboutOthers(await start(two, here)), []);
-	assert.deepEqual(aboutOthers((await kalfa(two, here, ['doctor'])).out), []);
+	assert.deepEqual(aboutOthers((await kalfa(two, here, ['setup', 'doctor'])).out), []);
 
 	task(one, there, 'feat-x');
 	writeLine(one.env, sessionHere('booster', 'w1', one.env), { task: 'feat-x', repo: there });
@@ -81,7 +81,7 @@ test('a session start and doctor name each other machine with its last sync and 
 	for (const source of ['startup', 'resume', 'clear']) assert.deepEqual(aboutOthers(await start(two, here, { source })), [line], source);
 	assert.deepEqual(aboutOthers(await start(two, here, { source: 'compact' })), [line]);
 	assert.deepEqual(aboutOthers(await start(two, checkout('github.com/me/mine'))), [line], 'a Local project may hear of a Shared one');
-	assert.deepEqual(aboutOthers((await kalfa(two, here, ['doctor'])).out), [line]);
+	assert.deepEqual(aboutOthers((await kalfa(two, here, ['setup', 'doctor'])).out), [line]);
 });
 
 test('the Tasks of workers and orchestrators that closed on the other machine are told once, at the next session that the Operator talks to', async () => {
@@ -102,7 +102,7 @@ test('the Tasks of workers and orchestrators that closed on the other machine ar
 	for (const name of ['worker', 'request', 'orchestrator']) assert.deepEqual(news(await start(two, here, { session: role(name) })), [], `not told to a session with the role ${name}, nor used up by it`);
 	const told = await start(two, here, { session: role('main') });
 	assert.deepEqual(news(told), ['- feat-done on one (Done when holds): The goal of feat-done', '- many-parts on one (Done when holds): The goal of many-parts']);
-	assert.match(told, /^Closed on another machine since the last session here \(kalfa task show --handoff --task <id>\):$/m);
+	assert.match(told, /^Closed on another machine since the last session here \(kalfa planner task show --handoff --task <id>\):$/m);
 	assert.deepEqual(news(await start(two, here)), [], 'once');
 
 	task(one, there, 'feat-done', { ...closed, starter: named('m1'), goal: 'Another word in a Task that was closed' });
@@ -130,7 +130,7 @@ test('an open Task that a session on the other machine has says so at the sessio
 
 	git(here, 'checkout', '-q', '-b', 'feat/x');
 	assert.ok((await start(two, here)).includes(`- feat-x: The goal of feat-x (0 Section(s))\n  ${own}\n`));
-	for (const text of [await start(two, here, { source: 'compact' }), (await kalfa(two, here, ['task', 'show', '--handoff', '--task', 'feat-x'])).out]) assert.ok(text.includes(`\n${own}. A task that is`.replace('A task', 'A Task')), text);
+	for (const text of [await start(two, here, { source: 'compact' }), (await kalfa(two, here, ['planner', 'task', 'show', '--handoff', '--task', 'feat-x'])).out]) assert.ok(text.includes(`\n${own}. A task that is`.replace('A task', 'A Task')), text);
 	assert.doesNotMatch(await start(one, there), /Held on|goes on here only/, 'and nothing there');
 });
 
@@ -194,7 +194,7 @@ test('kalfa sync forget shows what it takes away and does it with --yes; a machi
 	await two.synced();
 	const told = /^The remote has something under the name of this machine, one, that this machine did not write: .* Two machines need two names: machine: in the settings of one of them\. .*kalfa sync forget one --yes$/;
 	assert.match(aboutOthers(await start(two, here)).join('\n'), told);
-	assert.match(aboutOthers((await kalfa(two, here, ['doctor'])).out).join('\n'), told);
+	assert.match(aboutOthers((await kalfa(two, here, ['setup', 'doctor'])).out).join('\n'), told);
 	assert.equal(JSON.parse((await kalfa(two, here, ['sync', 'machines', '--json'])).out).problems.length, 1);
 });
 
@@ -206,6 +206,6 @@ test('without a sync list the command names this machine alone, in use, and no s
 	assert.match((await kalfa(one, there, ['sync', 'machines'])).out, /^Machine one, this one, does not sync, so it knows no other one and is the one in use/);
 	assert.deepEqual(JSON.parse((await kalfa(one, there, ['sync', 'machines', '--json'])).out), { schema: 2, syncs: false, machines: [{ name: 'one', here: true, 'in-use': true }], problems: [] });
 	const stdin = JSON.stringify({ session_id: 's', transcript_path: join(there, 'none.jsonl'), cwd: there, hook_event_name: 'SessionStart', source: 'startup' });
-	assert.doesNotMatch((await kalfa(one, there, ['hook', 'claude', 'session.start'], { stdin })).out, /Held on|Machine /);
-	assert.match((await kalfa(one, there, ['sync', 'forget', 'two'])).err, /this machine does not sync/);
+	assert.doesNotMatch((await kalfa(one, there, ['setup', 'hook', 'claude', 'session.start'], { stdin })).out, /Held on|Machine /);
+	assert.match((await kalfa(one, there, ['sync', 'forget', 'two'])).err, /the Module sync is off here/);
 });

@@ -120,7 +120,7 @@ test('a rule of another machine is in no file, no skill and no session report, a
 		assert.match(context, own('path'));
 		assert.match(context, new RegExp(`When the work is this: Use for the work of project-${here.name}\\. Read the procedure in .*project-${here.name}-skill/SKILL\\.md first`));
 		assert.doesNotMatch(context, /everywhere/, 'the files have those');
-		assert.doesNotMatch(notice, /kalfa build/, 'the report is their normal way');
+		assert.doesNotMatch(notice, /kalfa setup build/, 'the report is their normal way');
 		for (const text of [user, files, context, notice]) assert.ok(!text.includes(`-${other}`), `${here.name} has nothing of ${other}`);
 	}
 });
@@ -128,7 +128,7 @@ test('a rule of another machine is in no file, no skill and no session report, a
 test('until the files are written, the report has the rules of this machine and none of another', async () => {
 	const { desk, lap } = twoMachines();
 	await addRules(desk);
-	// `kalfa rule add` wrote the files of the repository it ran in.
+	// `kalfa rules add` wrote the files of the repository it ran in.
 	rmSync(join(desk.repo, '.claude'), { recursive: true });
 	for (const [here, other] of [
 		[desk, 'lap'],
@@ -156,7 +156,7 @@ test('a rule that gets another machine leaves the files of this one at once, and
 	assert.deepEqual(inFiles(), [true, true]);
 });
 
-test('a rule keeps its machine through a change of its text and of its form, and kalfa rule list names it', async () => {
+test('a rule keeps its machine through a change of its text and of its form, and kalfa rules list names it', async () => {
 	const { desk } = twoMachines();
 	await addRule(desk, 'personal', 'a-rule', '--machine', 'desk');
 	await desk.ok(['rule', 'change', 'a-rule', '--summary', 'Another text']);

@@ -35,7 +35,7 @@ function machine() {
 /** The instruction file an earlier kalfa wrote with the Personal layer's index; retired with ADR 0003. */
 const file = (home: string) => join(home, '.claude/rules/kalfa-memory.md');
 const statePath = (home: string) => join(home, '.config/kalfa/install.yaml');
-/** The machine as an earlier `kalfa install` left it: the instruction file, recorded in install.yaml, next to one of the Operator's rule files. */
+/** The machine as an earlier `kalfa setup install` left it: the instruction file, recorded in install.yaml, next to one of the Operator's rule files. */
 function earlierInstall(home: string) {
 	mkdirSync(join(home, '.claude/rules'), { recursive: true });
 	writeFileSync(file(home), '# Standing memory (kalfa)\n');
@@ -101,7 +101,7 @@ test('the session report holds the Personal layer, also where the harness loads 
 	assert.equal(without!.context, withFiles!.context, 'the Capability does not change the memory part');
 });
 
-test('the session start and kalfa doctor name a conflict that stops each write to the Memory home, and a format newer than this kalfa', async () => {
+test('the session start and kalfa setup doctor name a conflict that stops each write to the Memory home, and a format newer than this kalfa', async () => {
 	const { repo, env } = machine();
 	const home = memoryHome(env);
 	const doctor = async () => {
@@ -218,8 +218,8 @@ test('a session start with goals, finish lines and Next steps of 5,000 character
 	const cap = claudeAdapter.contextCap!;
 	const startup = await startOf('startup');
 	assert.ok(startup.context.length < cap, `${startup.context.length} characters`);
-	assert.match(startup.context, /^Open Tasks in this repository \(a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole\):\n- feat-own: goal feat-own .{500,}… \(1 Section\(s\)\)\n {2}Done when: finish feat-own .{500,}…\n {2}Next: next feat-own .{500,}…\n- other-\d: goal other-\d .{150,250}…\n {2}Next: next other-\d .{150,250}…\n/m);
-	assert.match(startup.context, /^- … and 1 more open \(kalfa task list\)$/m);
+	assert.match(startup.context, /^Open Tasks in this repository \(a text that ends in … is cut; kalfa planner task show --handoff --task <id> has it whole\):\n- feat-own: goal feat-own .{500,}… \(1 Section\(s\)\)\n {2}Done when: finish feat-own .{500,}…\n {2}Next: next feat-own .{500,}…\n- other-\d: goal other-\d .{150,250}…\n {2}Next: next other-\d .{150,250}…\n/m);
+	assert.match(startup.context, /^- … and 1 more open \(kalfa planner task list\)$/m);
 	assert.doesNotMatch(startup.context, /END\./);
 	const clear = await startOf('clear');
 	assert.ok(clear.context.length < cap && clear.notice.length < cap, `${clear.context.length} and ${clear.notice.length} characters`);
@@ -253,7 +253,7 @@ test('the session report shows the branch Task in full and only the three most r
 		{ project: { root, file: { schema: 1, modules: [], plans: [], settings: {} } }, settings: DEFAULT_SETTINGS, env, capabilities: new Set() } as never,
 	);
 	const context = report!.context!;
-	assert.match(context, /- feat-own: Own work \(0 Section\(s\)\)\n {2}Done when: it works\n- other-5: Other work 5\n- other-4: Other work 4\n- other-3: Other work 3\n- … and 2 more open \(kalfa task list\)/);
+	assert.match(context, /- feat-own: Own work \(0 Section\(s\)\)\n {2}Done when: it works\n- other-5: Other work 5\n- other-4: Other work 4\n- other-3: Other work 3\n- … and 2 more open \(kalfa planner task list\)/);
 	assert.doesNotMatch(context, /Done when: x/);
 	assert.match(report!.notice!, /5 other open Tasks/);
 });

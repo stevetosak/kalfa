@@ -30,9 +30,9 @@ interface PromptOptions {
 	delivered?: boolean;
 }
 
-/** A prompt in the session with `env`, as `kalfa hook` runs it: the Dispatcher, then, once the harness has the output, what `given` takes away. */
+/** A prompt in the session with `env`, as `kalfa setup hook` runs it: the Dispatcher, then, once the harness has the output, what `given` takes away. */
 async function promptIn(cwd: string, env: NodeJS.ProcessEnv, host: AgentHost | undefined, { prompt = 'What is open?', session = 'c1', cap, core, subagent, delivered = true }: PromptOptions = {}) {
-	const modules = registry({ name: 'core', handlers: { 'prompt.submit': () => core } }, { name: 'requests', handlers: { 'prompt.submit': promptHandler(() => host) } });
+	const modules = registry({ name: 'core', handlers: { 'prompt.submit': () => core } }, { name: 'agents', handlers: { 'prompt.submit': promptHandler(() => host) } });
 	const event = { harness: 'fake', cwd, name: 'prompt.submit', prompt, sessionId: session, subagent } as CoreEvent;
 	const result = await dispatch(event, modules, { ...handlerContext(cwd, env), contextCap: cap });
 	if (delivered) for (const given of result.given) given();
@@ -67,7 +67,7 @@ test("a worker's result is typed into the free session that started it, after it
 		assert.deepEqual(more, []);
 		assert.equal(
 			typed,
-			`kalfa worker result ${waitingResults(setup.base)[0]!.id}: Task feat-own closed, Done when ${verdict}: Make my change. Read its record (kalfa task show --handoff --task feat-own, in ${setup.repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
+			`kalfa worker result ${waitingResults(setup.base)[0]!.id}: Task feat-own closed, Done when ${verdict}: Make my change. Read its record (kalfa planner task show --handoff --task feat-own, in ${setup.repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. Start the next step only where the Operator already approved it; otherwise ask. Then end the turn: the Operator did not start it, and waits while it runs.`,
 		);
 		assert.ok(isAgentPrompt(typed!), 'the idle guard lets it pass');
 		assert.deepEqual(setup.told, [], 'what the host types needs no notice');
@@ -108,7 +108,7 @@ test("an Operator's prompt that comes before the queued one brings the result as
 	const first = await promptIn(setup.infra, setup.main, setup.host);
 	assert.equal(
 		first.context,
-		[RESULTS_LEAD, '- Task feat-own closed by its worker: Make my change', '  Done when: holds — merged as abc123', `  Its record: kalfa task show --handoff --task feat-own, in ${setup.repo.main}`].join('\n'),
+		[RESULTS_LEAD, '- Task feat-own closed by its worker: Make my change', '  Done when: holds — merged as abc123', `  Its record: kalfa planner task show --handoff --task feat-own, in ${setup.repo.main}`].join('\n'),
 		'the record is named in the main checkout, since the worktree can be gone',
 	);
 	assert.equal(first.notice, 'kalfa: requests: 1 result given with this prompt');
@@ -461,10 +461,10 @@ interface Ending {
 /** The two results besides a worker's, each of work that a session of Agent infra started. */
 const ENDINGS: Record<string, (setup: ReturnType<typeof ownMachine>) => Ending> = {
 	'the end of a request': () => ({
-		says: `Request a-field to Agent tools is done, its answer checked: A field. Its answer was checked already: read it (kalfa request show a-field) and tell the Operator the outcome in a few lines. ${GOES_ON}`,
+		says: `Request a-field to Agent tools is done, its answer checked: A field. Its answer was checked already: read it (kalfa agents request show a-field) and tell the Operator the outcome in a few lines. ${GOES_ON}`,
 		what: 'Request a-field to Agent tools is done',
 		line: 'Request a-field to Agent tools is done, its answer checked: A field',
-		background: ['- Request a-field of this Agent to Agent tools is done, its answer checked: A field', '  The thread: kalfa request show a-field'],
+		background: ['- Request a-field of this Agent to Agent tools is done, its answer checked: A field', '  The thread: kalfa agents request show a-field'],
 		async begin({ base, infra, tools, host }, starter) {
 			const receiver = { ...inSession(base, 't1'), KALFA_AGENT: 'tools', KALFA_AGENT_ROLE: 'request' };
 			for (const [cwd, env, args] of [[infra, starter, ['new', '--to', 'tools', '--summary', 'A field']], [tools, receiver, ['take', 'a-field']], [tools, receiver, ['answer', 'a-field']]] as const)
@@ -473,10 +473,10 @@ const ENDINGS: Record<string, (setup: ReturnType<typeof ownMachine>) => Ending> 
 		},
 	}),
 	"an orchestrator's result": ({ repo }) => ({
-		says: `Task both-tools closed, Done when holds: Change both tools. Read its record (kalfa task show --handoff --task both-tools, in ${repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. ${GOES_ON}`,
+		says: `Task both-tools closed, Done when holds: Change both tools. Read its record (kalfa planner task show --handoff --task both-tools, in ${repo.main}), check its proof once with a read-only command and tell the Operator in a few lines. ${GOES_ON}`,
 		what: 'Task both-tools closed',
 		line: 'Task both-tools closed, Done when holds: Change both tools',
-		background: ['- Task both-tools closed by its orchestrator: Change both tools', '  Done when: holds — tested together', `  Its record: kalfa task show --handoff --task both-tools, in ${repo.main}`],
+		background: ['- Task both-tools closed by its orchestrator: Change both tools', '  Done when: holds — tested together', `  Its record: kalfa planner task show --handoff --task both-tools, in ${repo.main}`],
 		async begin({ base, infra, host, sessions }, starter) {
 			assert.equal((await orchestrator(infra, starter, ['--name', 'both-tools', 'Change', 'both tools', '--done-when', 'they work together'], host)).error, undefined);
 			const own = { ...inSession(base, sessions.at(-1)!.id), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'orchestrator' };
@@ -586,7 +586,7 @@ test('a request of a main session goes on without it: a request session answers 
 		assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['prompt', 'w1'], ['close', 'new2'], ['close', 'new1']]);
 		assert.equal(
 			(await promptIn(app, asker, host)).context,
-			[RESULTS_LEAD, '- Request a-database of this Agent to Agent infra is done, its answer checked: A database', '  The thread: kalfa request show a-database'].join('\n'),
+			[RESULTS_LEAD, '- Request a-database of this Agent to Agent infra is done, its answer checked: A database', '  The thread: kalfa agents request show a-database'].join('\n'),
 		);
 		assert.equal((await promptIn(app, asker, host)).context, '');
 		assert.ok(sessions.some((s) => s.id === 'w1'));
@@ -611,7 +611,7 @@ test("a drop comes to the Agent's main session when the asking one has ended, wi
 	const dropped = await request(infra, inSession(base, 'new3'), ['drop', 'third', 'not ours'], '', host);
 	assert.match(dropped.out, /^the end of 'third' waits for session w2, the main session of Agent work \(no agent lives in session w1\): booster types it there as a prompt of its own once that session is free$/m);
 	const [typed] = typedInto(calls, 'w2');
-	assert.equal(typed, `kalfa request result ${waitingResults(base)[0]!.id}: Request third to Agent infra was dropped by Agent infra: Third. Read why (kalfa request show third) and tell the Operator the reason in a few lines. ${GOES_ON}`);
+	assert.equal(typed, `kalfa request result ${waitingResults(base)[0]!.id}: Request third to Agent infra was dropped by Agent infra: Third. Read why (kalfa agents request show third) and tell the Operator the reason in a few lines. ${GOES_ON}`);
 	assert.ok(!calls.some((c) => c[0] === 'start'), 'no session is started to read of a drop');
 	assert.deepEqual(told, []);
 	assert.match((await promptIn(app, main, host)).context, /^- Request third of this Agent to Agent infra was dropped by Agent infra: Third$/m);
@@ -644,7 +644,7 @@ test('a thread the main session took for the Operator goes on in a request sessi
 	const dropped = await request(app, asker, ['drop', 'by-hand', 'not needed'], '', host);
 	assert.match(dropped.out, /^the end of 'by-hand' waits for session i1: booster types it there as a prompt of its own once that session is free$/m);
 	assert.deepEqual(typedInto(calls, 'i1').map((text) => text.replace(/result \w+/, 'result <id>')), [
-		`kalfa request result <id>: Request by-hand from Agent work was dropped by Agent work, so its work stops: By hand. Stop its work, read why (kalfa request show by-hand) and tell the Operator the reason in a few lines. ${GOES_ON}`,
+		`kalfa request result <id>: Request by-hand from Agent work was dropped by Agent work, so its work stops: By hand. Stop its work, read why (kalfa agents request show by-hand) and tell the Operator the reason in a few lines. ${GOES_ON}`,
 	]);
 	assert.deepEqual(told, []);
 	assert.match((await promptIn(infra, main, host)).context, /^- Request by-hand from Agent work, which this session took, was dropped by Agent work, so its work stops: By hand$/m);

@@ -12,7 +12,7 @@ import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred }
 import { type CodeBundle, codeBundleFormat, manifestText } from '../modules/sync/code-bundle.ts';
 import { BUNDLES, CODE_FILE, HELD_FILE, type HeldCode, heldFormat, heldText, machineFormat, MACHINES, type MachineState, machineText, MANIFEST_FILE, STATE_FILE, type WorkSession } from '../modules/sync/machines.ts';
 import { codeRef } from '../modules/sync/sent-refs.ts';
-import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
+import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/agents/threads.ts';
 import { daysIn, daysText, layerDaysDir } from '../src/core/active-days.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
 import type { HostSession } from '../src/core/host-session.ts';

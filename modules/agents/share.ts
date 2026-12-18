@@ -25,7 +25,7 @@ export function threadsToShare({ shared, local, list }: TwoHomes, keys: readonly
 	const stays = (name: string) => !sharedNames.has(name);
 	const parted = threads.filter((t) => isLive(t) && [t.from.agent, t.to].some((name) => own.includes(name)) && (stays(t.from.agent) || stays(t.to)));
 	if (parted.length) {
-		throw new KalfaError(`nothing was moved: a live request thread cannot lie between a Shared and a Local project: ${parted.map((t) => `${t.id} (${t.from.agent} → ${t.to})`).join(', ')}; end each one first (kalfa request done or drop)`);
+		throw new KalfaError(`nothing was moved: a live request thread cannot lie between a Shared and a Local project: ${parted.map((t) => `${t.id} (${t.from.agent} → ${t.to})`).join(', ')}; end each one first (kalfa agents request done or drop)`);
 	}
 	return threads.filter((t) => !stays(t.from.agent) && !stays(t.to)).map((t) => relative(local, threadPath(local, t.id)));
 }

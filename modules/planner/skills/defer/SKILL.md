@@ -47,7 +47,7 @@ settles the text with the Operator here, writes it to a file outside the
 repository and gives the steps below to a worker, whose goal names that file.
 
 1. Find where Plans live: the `plans:` globs in `kalfa.yaml`, and the paths
-   that `kalfa plan list --all` shows. Put the new page next to the others.
+   that `kalfa planner plan list --all` shows. Put the new page next to the others.
 2. If the repository publishes its docs through a docs-writing skill (its
    rules or an enabled Module name one), load it first: its rules decide the
    front matter and the style.
@@ -71,10 +71,10 @@ repository and gives the steps below to a worker, whose goal names that file.
    ```
 
    - Every part has a **Done when:** line above its steps. A proposed Plan
-     is open, so `kalfa plan check` requires it.
+     is open, so `kalfa planner plan check` requires it.
    - Steps are what is known now. Do not invent detail: a step can be
      "Decide X in a grill" when the design is still open.
-4. Run `kalfa plan check`. It must report nothing for the new page.
+4. Run `kalfa planner plan check`. It must report nothing for the new page.
 5. Commit on a branch. Pushing and the PR follow the repository's rules.
 
 ## 3. Report

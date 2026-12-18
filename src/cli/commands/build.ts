@@ -1,4 +1,4 @@
-// `kalfa build`: writes the files of the core Modules and of those that `kalfa.yaml` turns on, and
+// `kalfa setup build`: writes the files of the core Modules and of those that `kalfa.yaml` turns on, and
 // the rules of the project layer from its Rule pack, for every harness whose
 // Adapter has a project layout. It writes no other layer's rules: those of an
 // Agent the session host names for a folder it does not own (ADR 0005) load from
@@ -66,7 +66,7 @@ export function buildProject(
 	env: NodeJS.ProcessEnv,
 	options: BuildOptions & { offline?: boolean } = {},
 ): BuildRun {
-	if (!project.file) throw new KalfaError(`no ${PROJECT_FILE} in ${project.root}; run kalfa init`);
+	if (!project.file) throw new KalfaError(`no ${PROJECT_FILE} in ${project.root}; run kalfa setup init`);
 	if (!isPrivateDirIgnored(project.root)) throw new KalfaError(`git does not ignore ${PRIVATE_DIR}/, where kalfa records what it wrote; add \`${PRIVATE_DIR}/\` to .gitignore`);
 
 	const sources = modulesOn(moduleDirs, project.file.modules).map((name) => loadModuleSource(moduleDirs, name));
@@ -104,8 +104,11 @@ export function buildProject(
 
 export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
-		summary: "Write the enabled Modules' skills, rules and approvals, and the rules of the project's layer, into this repository",
-		usage: 'kalfa build [--dry-run] [--force]',
+		name: 'build',
+		audience: 'person',
+		summary: 'Write the files of the Modules and rules of this repository',
+		usage: '[--dry-run] [--force]',
+		old: [{ name: 'build' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' }, force: { type: 'boolean' } });
 			const project = requireProject(io);

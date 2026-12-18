@@ -123,11 +123,11 @@ test('the Recap shows the Decisions of the last three Sections only', async () =
 	assert.match(view, /s2:\n {6}choice 2\.\n {4}s3:\n {6}choice 3\.\n {4}s4:\n {6}choice 4\./);
 });
 
-test('kalfa recap without Task Records says how to start one', async () => {
+test('kalfa planner recap without Task Records says how to start one', async () => {
 	const root = repo();
 	const io = captureIo(root, env);
 	assert.equal(await main(['recap'], io), 0);
-	assert.match(io.stdout.join('\n'), /Open Plans:[\s\S]*No Task Records; start one with: kalfa task start/);
+	assert.match(io.stdout.join('\n'), /Open Plans:[\s\S]*No Task Records; start one with: kalfa planner task start/);
 });
 
 test('a Section without Decisions gets a warning; one with Decisions does not', async () => {
@@ -157,7 +157,7 @@ const start = (root: string, afterDays?: number, source: 'startup' | 'resume' = 
 test('a new session after 3 idle days starts with the Recap, once', async () => {
 	const root = await idleRepo(3);
 	const first = await start(root);
-	assert.match(first!.context!, /^The Operator comes back to this repository after 3 days without activity\. Before other work, tell the Operator .* The Recap \(kalfa recap\):\n\nRecap of/);
+	assert.match(first!.context!, /^The Operator comes back to this repository after 3 days without activity\. Before other work, tell the Operator .* The Recap \(kalfa planner recap\):\n\nRecap of/);
 	assert.match(first!.context!, /Decisions \(the last Sections\):\n {4}view:\n {6}plain text\./);
 	assert.match(first!.notice!, /Recap after 3 days away/);
 	assert.match(first!.notice!, /kalfa: 3 days since the last activity here\.\nTask feat-recap: Plan part 2: the recap\n[\s\S]*Next: the session start\.\n\/where-was-i/);

@@ -1,4 +1,4 @@
-// `kalfa hook <harness> <event>`: the Dispatcher's entry point. A harness hook
+// `kalfa setup hook <harness> <event>`: the Dispatcher's entry point. A harness hook
 // (through the `kalfa-hook` shim) pipes its payload in; the Adapter translates
 // both ways. It never exits 2 on its own error, because some harnesses read 2
 // as "block".
@@ -18,7 +18,7 @@ import { DEFAULT_SETTINGS, loadSettings, type Settings, settingsPath } from '../
 import type { Command } from '../command.ts';
 import type { Io } from '../io.ts';
 
-const USAGE = 'kalfa hook <harness> <event>   (the hook payload is read from stdin)';
+const USAGE = '<harness> <event>   (the hook payload is read from stdin)';
 
 /** Runs `load`; a KalfaError becomes a notice and the fallback is used. */
 function orNotice<T>(load: () => T, fallback: T, notices: string[]): T {
@@ -51,11 +51,11 @@ function refreshEventTables(force: boolean, context: HandlerContext, registry: R
 	}
 }
 
-/** Tells the Operator what the context lost to the harness's cap, or that it nears it, and records the session start's size for `kalfa doctor`. */
+/** Tells the Operator what the context lost to the harness's cap, or that it nears it, and records the session start's size for `kalfa setup doctor`. */
 function checkContextSize(event: CoreEventName, adapter: Adapter, root: string | undefined, result: DispatchResult, env: NodeJS.ProcessEnv): void {
 	const chars = contextText(result.context).length;
 	const cap = adapter.contextCap;
-	const upkeep = 'close finished Tasks and Plans, or run the memory upkeep (kalfa doctor)';
+	const upkeep = 'close finished Tasks and Plans, or run the memory upkeep (kalfa setup doctor)';
 	if (result.cut) result.notice.push(`kalfa: the context for ${event} was too long for ${adapter.name}. ${result.cut} To have it whole, ${upkeep}`);
 	else if (cap !== undefined && chars > cap * NEAR_CAP) result.notice.push(`kalfa: the context for ${event} is ${chars} characters, near the ${adapter.name} cap of ${cap}; ${upkeep}`);
 	if (event === 'session.start') recordContextSize(env, root, adapter.name, { chars, cap, at: new Date().toISOString() });
@@ -63,7 +63,7 @@ function checkContextSize(event: CoreEventName, adapter: Adapter, root: string |
 
 async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, homeSyncOf: HomeSyncOf | undefined): Promise<number> {
 	const [harness, name, ...rest] = args;
-	if (!harness || !name || rest.length) throw new KalfaError(`usage: ${USAGE}`);
+	if (!harness || !name || rest.length) throw new KalfaError(`usage: kalfa setup hook ${USAGE}`);
 	const adapter = adapters.get(harness);
 	if (!adapter) throw new KalfaError(`no Adapter for harness '${harness}' (known: ${[...adapters.keys()].join(', ') || 'none'})`);
 	if (!isCoreEventName(name)) throw new KalfaError(`'${name}' is not a Core event`);
@@ -106,13 +106,16 @@ async function runHook(args: string[], io: Io, adapters: ReadonlyMap<string, Ada
 
 export function hookCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, homeSyncOf?: HomeSyncOf): Command {
 	return {
-		summary: 'Run the handlers for one Core event (called by a harness hook)',
+		name: 'hook',
+		audience: 'program',
+		summary: 'Run the handlers of one event of a harness',
 		usage: USAGE,
+		old: [{ name: 'hook' }],
 		async run(args, io) {
 			try {
 				return await runHook(args, io, adapters, registry, homeSyncOf);
 			} catch (error) {
-				io.err(`kalfa hook: ${(error as Error).message}`);
+				io.err(`kalfa setup hook: ${(error as Error).message}`);
 				return 1;
 			}
 		},

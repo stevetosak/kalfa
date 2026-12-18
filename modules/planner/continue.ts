@@ -82,7 +82,7 @@ export function firstPromptWake(project: Project, env: NodeJS.ProcessEnv, source
 const ASK_WHAT_WAITS = 'When the Next waits for the Operator (a question, a yes, a test), ask it in a few lines, with what the Operator needs to answer, and end your turn.';
 
 /** How a session that gives its work away goes on: a worker does the next work. */
-const GO_ON_BY_WORKER = 'Go on with the work its Next names, but keep this session free: give that work, whatever its kind, to a worker session (kalfa worker; the worker skill says how, also for an open Task of this session), then end your turn.';
+const GO_ON_BY_WORKER = 'Go on with the work its Next names, but keep this session free: give that work, whatever its kind, to a worker session (kalfa agents worker; the worker skill says how, also for an open Task of this session), then end your turn.';
 
 /** What the agent does with the Task a continue word names: go on with it, or after a closed one with the work its Next names. */
 function continueContext(record: TaskRecord, repo: string, root: string, delegates: boolean, env: NodeJS.ProcessEnv): { context: string; gives: ContextPart[] } {
@@ -95,7 +95,7 @@ function continueContext(record: TaskRecord, repo: string, root: string, delegat
 	const handoff = handoffPart(record, repo, env);
 	const context = [
 		open ? `The Operator continues Task ${record.id}.${elsewhere}` : `The Operator continues after Task ${record.id}, which is closed.${elsewhere}`,
-		`${delegates ? GO_ON_BY_WORKER : 'Go on with the work its Next names; when that is new work, start its Task (kalfa task start).'} ${ASK_WHAT_WAITS}`,
+		`${delegates ? GO_ON_BY_WORKER : 'Go on with the work its Next names; when that is new work, start its Task (kalfa planner task start).'} ${ASK_WHAT_WAITS}`,
 		`Its record (${handoff.show}):\n\n${handoff.text}`,
 	].join(' ');
 	return { context, gives: [handoff] };
@@ -107,12 +107,12 @@ function linesContext(project: Project, env: NodeJS.ProcessEnv, delegates: boole
 		const record = lineRecord(line, env);
 		return record ? [`- ${basename(line.repo)}: Task ${record.id} (${record.header.status}), written ${ago(new Date(line.at), now)} by session ${line.session}; Next: ${taskInShort(record, LISTED_MAX).next ?? 'not recorded'}`] : [];
 	});
-	const byWorker = delegates ? ' Keep this session free: give what its Next names to a worker session (kalfa worker), unless a live session works on it.' : '';
+	const byWorker = delegates ? ' Keep this session free: give what its Next names to a worker session (kalfa agents worker), unless a live session works on it.' : '';
 	// The Operator allows the transcripts as a fallback (2026-12-10); the lines come first.
 	const fallback = 'When no line fits, the last session transcripts are a fallback: read them, and confirm the work with the Operator before you go on.';
-	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. Do not guess it: ask the Operator what to continue (kalfa task list shows this repository's Tasks). ${fallback}`;
+	if (!shown.length) return `The Operator typed "continue", and no session on this machine has a line of work. Do not guess it: ask the Operator what to continue (kalfa planner task list shows this repository's Tasks). ${fallback}`;
 	return [
-		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). Do not guess it: show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa task show --handoff --task <id>, in its repository).${byWorker} ${fallback}`,
+		`The Operator typed "continue" in a session with no line of work of its own (a new session, or one that has worked on no Task). Do not guess it: show the Operator these lines of work of the sessions on this machine, the newest first, and ask which one to continue; then read its Handoff (kalfa planner task show --handoff --task <id>, in its repository).${byWorker} ${fallback}`,
 		...shown,
 	].join('\n');
 }

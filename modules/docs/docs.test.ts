@@ -213,9 +213,6 @@ test('kalfa docs draft writes into a folder, never over a page; kalfa docs check
 	io = captureIo(root, env);
 	assert.equal(await command.run(['check'], io), 0);
 	assert.deepEqual(io.stdout, ['Definition of Done met (main...HEAD): Log docs/logs/2026-10-27-build-the-docs-module.md.']);
-
-	const off = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
-	await assert.rejects(command.run(['check'], captureIo(off, env)), /the docs Module is not on/);
 });
 
 test('at a Task close the agent is told the Log is due, and how to draft it', async () => {

@@ -1,11 +1,11 @@
 // An orchestrator session (ADR 0005): it holds one piece of the Operator's work
 // with several parts together, so the main session stays free. `kalfa
-// orchestrator` starts it from a session the Operator talks to: a Task in the
+// agents orchestrator` starts it from a session the Operator talks to: a Task in the
 // main checkout of the Agent's repository, with that session as its starter,
 // and a session there with the Task as its first prompt (named-start.ts). The
 // Task has a name of its own and no branch, since an orchestrator changes no
-// file. Its parts are the Tasks of the workers it starts (`kalfa worker`) and
-// the request threads it sends (`kalfa request new`): both commands add the part
+// file. Its parts are the Tasks of the workers it starts (`kalfa agents worker`) and
+// the request threads it sends (`kalfa agents request new`): both commands add the part
 // to the Task Record, and the part's own record keeps the state
 // (src/modules/parts.ts). It lives on the results and the answers, so they come
 // as plain prompts. The close of its Task reports and ends the session as a
@@ -25,8 +25,8 @@ import type { StartDeps, Started } from './start.ts';
 export const orchestratorPrompt = (agent: string, starter: HostSession, task: string): string =>
 	[
 		`kalfa orchestrator: Agent ${agent} gives this session work with several parts, which the Operator asked for in session ${starter.id}, as Task ${task}.`,
-		`Read the Task: kalfa task show --handoff --task ${task}.`,
-		"Give each part to a worker (kalfa worker, this Agent's repository) or to another Agent (kalfa request new), and change no file yourself; the orchestrator skill says how. Record each logical Section with kalfa section close. Test the whole against the Done when line, then close the Task with kalfa task close when it holds or cannot hold.",
+		`Read the Task: kalfa planner task show --handoff --task ${task}.`,
+		"Give each part to a worker (kalfa agents worker, this Agent's repository) or to another Agent (kalfa agents request new), and change no file yourself; the orchestrator skill says how. Record each logical Section with kalfa planner section close. Test the whole against the Done when line, then close the Task with kalfa planner task close when it holds or cannot hold.",
 		'The close reports to that session.',
 	].join(' ');
 
@@ -36,9 +36,9 @@ export const startOrchestrator = (starter: HostSession, agent: Agent, order: Nam
 		{
 			role: 'orchestrator',
 			source: { starter },
-			command: 'kalfa orchestrator',
+			command: 'kalfa agents orchestrator',
 			prompt: (task) => orchestratorPrompt(agent.name, starter, task),
-			meanwhile: 'Until then this session starts the parts itself, with kalfa worker and kalfa request new',
+			meanwhile: 'Until then this session starts the parts itself, with kalfa agents worker and kalfa agents request new',
 		},
 		agent,
 		order,
@@ -49,7 +49,7 @@ export const startOrchestrator = (starter: HostSession, agent: Agent, order: Nam
 export function partsList(env: NodeJS.ProcessEnv): NamedTask | undefined {
 	if (!isOrchestrator(env)) return undefined;
 	const own = namedTask(env);
-	if (!own) throw new KalfaError('this orchestrator session has no Task to list the part in; record a Section in it first, which makes it the session\'s own again: kalfa section close "<title>" --task <id>');
+	if (!own) throw new KalfaError('this orchestrator session has no Task to list the part in; record a Section in it first, which makes it the session\'s own again: kalfa planner section close "<title>" --task <id>');
 	if (own.record.header.status !== 'open') throw new KalfaError(`Task ${own.record.id} of this orchestrator session is closed, so it starts no new part`);
 	return own;
 }

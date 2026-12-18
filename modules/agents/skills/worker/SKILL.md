@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Gives the Operator's work to worker sessions with kalfa worker, says what a main session does itself, checks the results, and says how a worker session works its one Task and talks with the Operator (ADR 0005). Use when the Operator asks a main session (or one with no role) for any work beyond a short answer, such as code, research, a diagnosis, a plan, a design or an install, or for a report on the work that goes on - or when a prompt starts with "kalfa worker:", "kalfa worker result" or "kalfa orchestrator result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa orchestrator).
+description: Gives the Operator's work to worker sessions with kalfa agents worker, says what a main session does itself, checks the results, and says how a worker session works its one Task and talks with the Operator (ADR 0005). Use when the Operator asks a main session (or one with no role) for any work beyond a short answer, such as code, research, a diagnosis, a plan, a design or an install, or for a report on the work that goes on - or when a prompt starts with "kalfa worker:", "kalfa worker result" or "kalfa orchestrator result", or the result of a worker or an orchestrator comes as background with a prompt. Also says when work with several parts gets an orchestrator session (kalfa agents orchestrator).
 ---
 
 # Worker sessions
@@ -27,12 +27,12 @@ it away. Work in a repository of another Agent is a request to that Agent, never
 a worker (the request skill).
 
 A report rests on cheap commands: `booster overview` (the sessions, and which
-one waits for the Operator), `booster list`, and `kalfa task list` (the open
-Tasks of this repository, with their Next). For one Task: `kalfa task show
+one waits for the Operator), `booster list`, and `kalfa planner task list` (the open
+Tasks of this repository, with their Next). For one Task: `kalfa planner task show
 --handoff --task <id>`. The sessions are booster's; another session host has its
 own commands.
 
-Where `kalfa worker` cannot run (no booster session, so the session start does
+Where `kalfa agents worker` cannot run (no booster session, so the session start does
 not name workers), this session does the work itself.
 
 ## Start a worker
@@ -47,19 +47,19 @@ When a file of the repository is the result (code, an ADR, a Plan page, a
 mockup), the worker gets a branch:
 
 ```sh
-kalfa worker --branch <type>/<name> "<goal>" \
+kalfa agents worker --branch <type>/<name> "<goal>" \
   --done-when "<what is true when the Task is done, and its proof>"
 ```
 
 The command makes a worktree next to the main checkout on the new branch (from
 origin's default branch; `--base <ref>` for another start) and runs `kalfa
-build` there, so the worker has the repository's rules and skills as files.
+setup build` there, so the worker has the repository's rules and skills as files.
 
 When there is no such file (research, a diagnosis, a measurement, an install),
 the worker gets a name:
 
 ```sh
-kalfa worker --name <name> "<goal>" \
+kalfa agents worker --name <name> "<goal>" \
   --done-when "<which question is answered, or what is live, and its proof>"
 ```
 
@@ -89,13 +89,13 @@ when is "not met", and its Next names the worker's Task.
 ## Work that a session on another machine holds
 
 On machines that share their memory, an open Task can be in work on another one;
-the session start says "Held on …". `kalfa worker` and `kalfa orchestrator` then
+the session start says "Held on …". `kalfa agents worker` and `kalfa agents orchestrator` then
 start nothing and say what is known of the other side: when that machine synced
 last, whether a session was in work on it, and whether its code is here. Tell the
 Operator these lines and ask. Only after their yes run the command again with
 `--here`; the goal and the Done when line can be left out, since the Task has
 them. Code that is not here has to come first, or the work goes on without it:
-where a line names `kalfa pickup <branch>`, that command brings the unfinished
+where a line names `kalfa sync pickup <branch>`, that command brings the unfinished
 code of the other machine into a worktree here.
 
 ## Work with several parts: an orchestrator
@@ -108,7 +108,7 @@ other's result. This session does not hold it: the turn of a result here is a
 short check, and the session stays free for the Operator.
 
 ```sh
-kalfa orchestrator --name <short name> [--plan <Plan page>] "<goal>" \
+kalfa agents orchestrator --name <short name> [--plan <Plan page>] "<goal>" \
   --done-when "<what is true when the whole is done, and its proof>"
 ```
 
@@ -162,8 +162,8 @@ not hold stays open, so the Operator can look at it.
 A first prompt "kalfa worker: …" gives this session one Task, for a request
 thread or for the session that started it. Work only on that Task, under the
 repository's rules; a step that needs the Operator's yes still waits for it
-here. Record each logical Section with `kalfa section close`, and close the Task
-with `kalfa task close` when its Done when holds or cannot hold. The close
+here. Record each logical Section with `kalfa planner section close`, and close the Task
+with `kalfa planner task close` when its Done when holds or cannot hold. The close
 reports the result; do the Cleanup in the same turn, then end it. A worker
 starts no workers.
 

@@ -1,4 +1,4 @@
-// `kalfa space new`: the guided form over `kalfa space open`. The form has no
+// `kalfa herdr space new`: the guided form over `kalfa herdr space open`. The form has no
 // logic of its own: it asks the Operator for each value, offers a default for
 // every value that can have one, and builds the same `SpaceRequest` the
 // `space open` flags build. `spaceOpenCommand` renders that request as the
@@ -72,7 +72,7 @@ export function repoChoices(ctx: FormContext): Choice<string>[] {
 			if (main) add(main);
 		}
 	}
-	if (!found.size) throw new KalfaError('no repository to offer: this folder is in none and settings.herdr.space-dirs names none; run kalfa space new inside a repository, or add space-dirs to the machine settings');
+	if (!found.size) throw new KalfaError('no repository to offer: this folder is in none and settings.herdr.space-dirs names none; run kalfa herdr space new inside a repository, or add space-dirs to the machine settings');
 	return [...found.values()];
 }
 
@@ -203,9 +203,9 @@ export async function askSpace(prompter: Prompter, ctx: FormContext, start?: For
 /** A shell word: quoted only when it holds more than plain path characters. */
 const word = (text: string) => (/^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`);
 
-/** The `kalfa space open` command that makes the same request. */
+/** The `kalfa herdr space open` command that makes the same request. */
 export function spaceOpenCommand(request: SpaceRequest, env: NodeJS.ProcessEnv): string {
-	const parts = ['kalfa', 'space', 'open', shortHome(request.main, env)];
+	const parts = ['kalfa', 'herdr', 'space', 'open', shortHome(request.main, env)];
 	const { task, models, firstPrompt } = request;
 	if (task) {
 		parts.push('--task', task.branch);

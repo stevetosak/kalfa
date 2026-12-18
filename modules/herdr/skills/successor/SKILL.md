@@ -6,13 +6,13 @@ description: Starts the next session on the open kalfa Task, so the work goes on
 # Start a successor session
 
 The Task Record is the handoff: a new session reads it with
-`kalfa task show --handoff`. This skill only makes sure the record is up to
+`kalfa planner task show --handoff`. This skill only makes sure the record is up to
 date, then starts the session that reads it. Start a successor at the end of
 a logical Section, never in the middle of a change.
 
 1. **Stop the watchers.** Stop each background task and monitor this session
    started that still runs. Their notices would wake this session later.
-2. **Record the Section** with `kalfa section close "<title>"`. Its **Next**
+2. **Record the Section** with `kalfa planner section close "<title>"`. Its **Next**
    part is the first thing the new session does: one step first, then the
    Task's other Sections, numbered. Put what the new session would get wrong
    in **Found**, and write "Operator chooses:" with the options when the

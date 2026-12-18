@@ -1,7 +1,7 @@
 // Command approvals that kalfa shares with the Operator in one harness file.
 // kalfa adds what the Modules want and removes only what it added before, so
-// an entry the Operator wrote is never taken away. `kalfa build` uses it for a
-// repository, `kalfa install` for the user settings.
+// an entry the Operator wrote is never taken away. `kalfa setup build` uses it for a
+// repository, `kalfa setup install` for the user settings.
 import type { ApprovalLayout } from '../adapters/adapter.ts';
 import { APPROVAL_KINDS, type Approvals, type ModuleSource } from './module-source.ts';
 

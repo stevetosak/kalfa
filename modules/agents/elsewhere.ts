@@ -119,7 +119,7 @@ export function elsewhereWords(thread: Thread, env: NodeJS.ProcessEnv): string |
 export function waitsElsewhere(env: NodeJS.ProcessEnv): string | undefined {
 	const machines = machinesOf(env);
 	if (!machines || machines.inUse === machines.here) return undefined;
-	return `${inUseWords(machines)}, so its request session starts there, and the thread waits for that. Once the Operator types a prompt here, kalfa request nudge starts it on this machine`;
+	return `${inUseWords(machines)}, so its request session starts there, and the thread waits for that. Once the Operator types a prompt here, kalfa agents request nudge starts it on this machine`;
 }
 
 /** Whether this machine knows another one, so a thread can have come here that was never nudged. */

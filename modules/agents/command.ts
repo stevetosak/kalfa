@@ -1,4 +1,4 @@
-// `kalfa request`: the request threads between Agents (ADR 0005; threads.ts).
+// `kalfa agents request`: the request threads between Agents (ADR 0005; threads.ts).
 // A session acts as its Agent: the receiving Agent takes a thread, asks and
 // answers; the asking Agent replies and marks it done; either side drops it.
 // Each write is one commit in the Memory home, then a nudge to the other side
@@ -6,9 +6,9 @@
 // drop closes the thread's request sessions and brings the end of the thread
 // to the session the Operator talks to (results.ts). `release` is the
 // Operator's: the Module refuses it in an agent's shell (handlers.ts). `kalfa
-// request worker` gives a taken thread's work to a worker session, and `kalfa
-// worker` gives one the work the Operator asked of this session (worker.ts).
-// `kalfa orchestrator` gives work with several parts to an orchestrator session
+// agents worker --for` gives a taken thread's work to a worker session, and `kalfa
+// agents worker` gives one the work the Operator asked of this session (worker.ts).
+// `kalfa agents orchestrator` gives work with several parts to an orchestrator session
 // (orchestrator.ts); in such a session a new request and a new worker become
 // parts of its Task.
 import type { Adapter } from '../../src/adapters/adapter.ts';
@@ -23,10 +23,10 @@ import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
-import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type Command, type CommandGroup, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { listAgents } from '../../src/cli/commands/agent.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
-import { requireModule } from '../../src/cli/project.ts';
 import { goOnHere, heldSide, heldThread, knowsOthers, moveSide } from './elsewhere.ts';
 import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, goOnNudge, leaveEnds, nudgesOf, recordDeliveries, renudgeDue, takeNudge } from './nudge.ts';
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
@@ -56,7 +56,6 @@ interface Context {
 
 function contextOf(io: Io, hostOf: HostOf): Context {
 	const project = loadProject(io.cwd);
-	requireModule(project, 'requests', io.env);
 	let host: AgentHost | undefined | null = null;
 	const { agent, place } = sessionContext(io.env, project);
 	const agents = readRegistries(place.reads);
@@ -106,7 +105,7 @@ function parentOf(ctx: Context, agent: string, named: string | undefined, thread
 
 /** Refuses a request to an Agent that does not exist, and one whose text would cross the boundary between the two homes (ADR 0004). */
 function refuseCrossing({ agents, agent, agentHome, place }: Context, to: string): void {
-	if (!agentNamed(agents, to)) throw new KalfaError(`no Agent ${to} in the registry (kalfa agent list)`);
+	if (!agentNamed(agents, to)) throw new KalfaError(`no Agent ${to} in the registry (kalfa agents list)`);
 	if (!agentNamed(agents, to, agentHome)) {
 		throw new KalfaError(`a request thread lies in the home of both its Agents, and one of ${agent} and ${to} has a Shared project, the other a Local one: no request goes between them (ADR 0004); tell the Operator, who carries it by hand`);
 	}
@@ -150,7 +149,7 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 	return async (args: string[], io: Io): Promise<number> => {
 		const { positionals } = parseCommandArgs(args, {}, true);
 		const [id, ...words] = positionals;
-		if (!id) throw new UsageError(`give the thread's id: kalfa request ${verb} <id>`);
+		if (!id) throw new UsageError(`give the thread's id: kalfa agents request ${verb} <id>`);
 		if (words.length && verb !== 'drop') throw new UsageError(`${verb} takes the id only; a text goes on stdin`);
 		const ctx = contextOf(io, hostOf);
 		const text = words.join(' ').trim() || (verb === 'take' || verb === 'release' ? undefined : await textOf(io));
@@ -174,6 +173,12 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 /** The Operator said to go on here with work that a session on another machine holds (elsewhere.ts). */
 const hereOption = { here: { type: 'boolean' } } as const;
 const workerOptions = { ...hereOption, branch: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'done-when': { type: 'string' }, repo: { type: 'string' } } as const;
+
+/** The options and the goal's words of a worker's start. */
+interface WorkerArgs {
+	values: { branch?: string; base?: string; name?: string; 'done-when'?: string; repo?: string; here?: boolean };
+	words: string[];
+}
 
 /** What a worker's start takes after the command and the thread. */
 const ORDER = '--branch <name> (or --name <name>, for work with no file of the repository as its result) "<goal>" --done-when "<finish line>"';
@@ -204,7 +209,7 @@ function orderOf({ branch, base, name, ...values }: { branch?: string; base?: st
 function checkOldRepo(repo: string | undefined, agent: Agent, io: Io): void {
 	if (repo === undefined || !agent.store) return;
 	if (repo !== agent.store) {
-		throw new KalfaError(`a worker of Agent ${agent.name} works in the Agent's repository, ${agent.store}, not in ${repo}; work in another Agent's repository is a request to that Agent (kalfa request new)`);
+		throw new KalfaError(`a worker of Agent ${agent.name} works in the Agent's repository, ${agent.store}, not in ${repo}; work in another Agent's repository is a request to that Agent (kalfa agents request new)`);
 	}
 	io.out("--repo is not needed any more: a worker works in the repository of this session's Agent.");
 }
@@ -230,11 +235,9 @@ function printStart(io: Io, agent: Agent, started: Started, noted: string, repor
 }
 
 /** Gives the work of a taken thread to a worker session in the Agent's repository. */
-async function threadWorker(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
-	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
-	const [id, ...words] = positionals;
+async function threadWorker(id: string, { values, words }: WorkerArgs, io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
 	const order = orderOf(values, words);
-	if (!id || !order) throw new UsageError(`give kalfa request worker <id> ${ORDER}`);
+	if (!order) throw new UsageError(`give kalfa agents worker --for ${id} ${ORDER}`);
 	const ctx = contextOf(io, hostOf);
 	const thread = readThread(ctx.place.reads, id);
 	if (sideOf(thread, ctx, false) !== 'receiver') throw new KalfaError(`only the receiving Agent, ${thread.to}, gives '${id}' to a worker`);
@@ -257,13 +260,12 @@ async function threadWorker(args: string[], io: Io, adapters: ReadonlyMap<string
 }
 
 /** Gives work the Operator asked of this session to a worker session, with no request thread. */
-async function ownWorker(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
-	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
-	const order = orderOf(values, positionals);
+async function ownWorker({ values, words }: WorkerArgs, io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
+	const order = orderOf(values, words);
 	if (!order) throw new UsageError(`give ${ORDER}`);
 	const ctx = contextOf(io, hostOf);
 	if (!ctx.agent) throw new KalfaError(noAgent);
-	if (ctx.role === 'request') throw new KalfaError("a request session gives its thread's work to a worker: kalfa request worker <id>");
+	if (ctx.role === 'request') throw new KalfaError("a request session gives its thread's work to a worker: kalfa agents worker --for <id>");
 	const deps = workerDeps(ctx, io, adapters);
 	if (!ctx.session) throw new KalfaError(`run it in a session of ${deps.host.name}: the result of the worker's Task is for the session that starts it`);
 	const agent = agentNamed(ctx.agents, ctx.agent, ctx.agentHome)!;
@@ -273,6 +275,21 @@ async function ownWorker(args: string[], io: Io, adapters: ReadonlyMap<string, A
 	printStart(io, agent, started, '', 'Its Task close tells this session the result, as a later prompt');
 	if (own) io.out(listPart(own, taskPart(own, started.task, mainCheckout(started.dir)), io.env));
 	return 0;
+}
+
+/** `kalfa agents worker`: with `--for`, the work of that request, else what the Operator asked of this session. */
+async function giveWork(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
+	const { values, positionals: words } = parseCommandArgs(args, { ...workerOptions, for: { type: 'string' } }, true);
+	const { for: id, ...order } = values;
+	return id === undefined ? ownWorker({ values: order, words }, io, adapters, hostOf) : threadWorker(id, { values: order, words }, io, adapters, hostOf);
+}
+
+/** The form of the old name `kalfa request worker <id>`, with the id as the first word. */
+async function threadWorkerOnce(args: string[], io: Io, adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf): Promise<number> {
+	const { values, positionals } = parseCommandArgs(args, workerOptions, true);
+	const [id, ...words] = positionals;
+	if (!id) throw new UsageError(`give the request's id, and ${ORDER}`);
+	return threadWorker(id, { values, words }, io, adapters, hostOf);
 }
 
 const FOR_THE_OPERATOR = "only a session the Operator talks to starts an orchestrator: an Agent's main session, or one with no role in the Agent's repository";
@@ -328,7 +345,7 @@ function nudgeOne(thread: Thread, here: boolean, ctx: Context, io: Io): number {
 	if (thread.waits) throw new KalfaError(`'${thread.id}': ${waitLine(thread)}`);
 	const held = heldSide(thread, io.env);
 	if (!held && thread.status !== 'open') throw new KalfaError(`no session on another machine holds '${thread.id}', and the next step of each side nudges the other one by itself`);
-	const notes = held ? goOnHere(heldThread(thread, held.by, `kalfa request nudge ${thread.id} --here`), here, io.env) : [];
+	const notes = held ? goOnHere(heldThread(thread, held.by, `kalfa agents request nudge ${thread.id} --here`), here, io.env) : [];
 	checkWritable(thread);
 	for (const line of notes) io.out(line);
 	const deliveries = deliverAll([held ? goOnNudge(thread, held.side) : takeNudge(thread, here)], ctx.delivery());
@@ -365,59 +382,69 @@ async function show(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	return 0;
 }
 
-export function requestCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf = agentHostOf): Command {
-	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
-		new: (args, io) => create(args, io, hostOf),
-		take: act('take', hostOf),
-		ask: act('ask', hostOf),
-		reply: act('reply', hostOf),
-		note: act('note', hostOf),
-		answer: act('answer', hostOf),
-		done: act('done', hostOf),
-		drop: act('drop', hostOf),
-		release: act('release', hostOf),
-		worker: (args, io) => threadWorker(args, io, adapters, hostOf),
-		nudge: (args, io) => nudge(args, io, hostOf),
-		list: (args, io) => list(args, io, hostOf),
-		show: (args, io) => show(args, io, hostOf),
-	};
-	return {
-		summary: 'requests Module: request threads between Agents - ask another Agent, take, ask back, give the work to a worker, answer with proof, mark done',
-		usage: [
-			'kalfa request new --to <agent> --summary "<one line>" [--for <thread>]   (the request on stdin: what, why, which commit, the proof wanted)',
-			'       kalfa request take <id>   (the receiving Agent, at once: the proof of delivery)',
-			'       kalfa request ask|note|answer <id>   (the receiving Agent; the text on stdin: a question, a step of the work, the answer with its proof)',
-			'       kalfa request reply|done <id>   (the asking Agent; reply on stdin, done after the proof is checked)',
-			'       kalfa request worker <id> --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (the receiving Agent: a worker session does the work as a Task in its own worktree of the Agent\'s repository, or with --name <name> in place of --branch as one with no branch, for work with no file as its result; its close reports in the thread; with --here, after the Operator\'s yes, also for a thread that a session on another machine holds)',
-			'       kalfa request drop <id> "<why>"   (either side)',
-			'       kalfa request release <id>   (the Operator only: a request that waits past its chain\'s hops goes on)',
-			'       kalfa request nudge [<id> [--here]]   (nudge again each receiver that has not taken its thread for 5 minutes, or the one of <id> at once; --here, after the Operator\'s yes: a request session on this machine goes on with a thread that one on another machine holds)',
-			'       kalfa request list [--all] [--json]',
-			'       kalfa request show <id> [--json]',
-		].join('\n'),
-		async run(args, io) {
-			const [sub, ...rest] = args;
-			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			return run(rest, io);
-		},
-	};
+/** The branch of the agents Module: the registry's list, the request threads, the workers and the orchestrators. */
+export const agentsCommands = (adapters: ReadonlyMap<string, Adapter>): ModuleCommands =>
+	commandGroup({
+		name: 'agents',
+		summary: 'Who owns which repository, and the requests between them',
+		commands: [listAgents, requestCommand(), workerCommand(adapters), orchestratorCommand()],
+	});
+
+export function requestCommand(hostOf: HostOf = agentHostOf): CommandGroup {
+	return commandGroup({
+		name: 'request',
+		old: 'request',
+		commands: [
+			{ name: 'list', audience: 'person', summary: 'The requests between Agents that go on', usage: '[--all] [--json]', run: (args, io) => list(args, io, hostOf) },
+			{ name: 'show', audience: 'person', summary: 'One request, with what each side wrote', usage: '<id> [--json]', run: (args, io) => show(args, io, hostOf) },
+			{ name: 'release', audience: 'person', summary: 'Let a request go on that waits for you', usage: "<id>   (the Operator only: a request that waits past its chain's hops goes on)", run: act('release', hostOf) },
+			{ name: 'new', audience: 'agent', summary: 'Ask another Agent for work that it owns', usage: '--to <agent> --summary "<one line>" [--for <thread>]   (the request on stdin: what, why, which commit, the proof wanted)', run: (args, io) => create(args, io, hostOf) },
+			{ name: 'take', audience: 'agent', summary: 'Take a request: the proof of delivery', usage: '<id>   (the receiving Agent, at once)', run: act('take', hostOf) },
+			{ name: 'ask', audience: 'agent', summary: 'Ask the Agent back', usage: '<id>   (the receiving Agent; the question on stdin)', run: act('ask', hostOf) },
+			{ name: 'note', audience: 'agent', summary: 'Note a step of the work', usage: '<id>   (the receiving Agent; the step on stdin)', run: act('note', hostOf) },
+			{ name: 'answer', audience: 'agent', summary: 'Answer a request, with the proof', usage: '<id>   (the receiving Agent; the answer with its proof on stdin)', run: act('answer', hostOf) },
+			{ name: 'reply', audience: 'agent', summary: 'Reply to a question', usage: '<id>   (the asking Agent; the reply on stdin)', run: act('reply', hostOf) },
+			{ name: 'done', audience: 'agent', summary: 'Close a request once its proof is checked', usage: '<id>   (the asking Agent)', run: act('done', hostOf) },
+			{ name: 'drop', audience: 'agent', summary: 'Drop a request, with the reason', usage: '<id> "<why>"   (either side)', run: act('drop', hostOf) },
+			{
+				name: 'nudge',
+				audience: 'program',
+				summary: 'Nudge each Agent that has not taken its request',
+				usage: "[<id> [--here]]   (each receiver that has not taken its thread for 5 minutes, or the one of <id> at once; --here, after the Operator's yes: a request session on this machine goes on with a thread that one on another machine holds)",
+				run: (args, io) => nudge(args, io, hostOf),
+			},
+		],
+	});
 }
 
-/** `kalfa worker`: a worker session for work the Operator asked of this session. */
+/** A worker session for work the Operator asked of this session, or with `--for` for that of a taken thread. */
 export function workerCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start a worker session for the Operator's own work - a Task in the repository of this session's Agent, on a branch in its own worktree, or with a name and no branch for work that has no file as its result (research, a diagnosis, an install); its result comes to this session as a prompt of its own",
-		usage: 'kalfa worker --branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (in this Agent\'s repository, from origin\'s default branch; a worker whose Done when holds closes its session)\n       kalfa worker --name <name> "<goal>" --done-when "<finish line>"   (work with no file of the repository as its result: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record)\n       kalfa worker --branch <name> | --name <name> --here   (after the Operator\'s yes: go on here with the open Task of a worker on another machine)',
-		run: (args, io) => ownWorker(args, io, adapters, hostOf),
+		name: 'worker',
+		audience: 'agent',
+		summary: 'Give work to a worker session, as a Task',
+		usage: [
+			'--branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (in this Agent\'s repository, from origin\'s default branch, in a worktree of its own; its result comes to this session as a prompt of its own, and a worker whose Done when holds closes its session)',
+			'--name <name> "<goal>" --done-when "<finish line>"   (work with no file of the repository as its result, such as research, a diagnosis or an install: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record)',
+			'--for <request> …   (the receiving Agent: the work of a request it took, with --branch or --name as above; its close reports in the thread)',
+			"--branch <name> | --name <name> --here   (after the Operator's yes: go on here with the open Task of a worker on another machine; with --for, also with a request that a session there holds)",
+		],
+		old: [{ name: 'worker' }, { name: 'request worker', run: (args, io) => threadWorkerOnce(args, io, adapters, hostOf) }],
+		run: (args, io) => giveWork(args, io, adapters, hostOf),
 	};
 }
 
-/** `kalfa orchestrator`: an orchestrator session for work with several parts that the Operator asked of this session. */
+/** An orchestrator session for work with several parts that the Operator asked of this session. */
 export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
 	return {
-		summary: "requests Module: start an orchestrator session for the Operator's work with several parts - a Task with a name of its own in this Agent's repository, whose parts are workers and requests; its result comes to this session as a prompt of its own",
-		usage: 'kalfa orchestrator --name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; after a start the host refused, the same command runs again with the same Task)\n       kalfa orchestrator --name <name> --here   (after the Operator\'s yes: go on here with the open Task of an orchestrator on another machine)',
+		name: 'orchestrator',
+		audience: 'agent',
+		summary: 'Give work with several parts to an orchestrator session',
+		usage: [
+			'--name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; its parts are workers and requests, and its result comes to this session as a prompt of its own; after a start the host refused, the same command runs again with the same Task)',
+			"--name <name> --here   (after the Operator's yes: go on here with the open Task of an orchestrator on another machine)",
+		],
+		old: [{ name: 'orchestrator' }],
 		run: (args, io) => orchestrate(args, io, hostOf),
 	};
 }

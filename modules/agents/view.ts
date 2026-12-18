@@ -1,10 +1,10 @@
 // How a request thread reads: one line in a list and at the session start,
-// the whole thread for `kalfa request show`, and its JSON for other programs.
+// the whole thread for `kalfa agents request show`, and its JSON for other programs.
 import type { RequestDetailJson, RequestJson } from '../../src/cli/json.ts';
 import { elsewhereWords } from './elsewhere.ts';
 import type { Thread } from './threads.ts';
 
-export const waitLine = (t: Thread): string => `it waits for the Operator (hop ${t.hops} of a chain): the Operator runs kalfa request release ${t.id}, or a side drops it`;
+export const waitLine = (t: Thread): string => `it waits for the Operator (hop ${t.hops} of a chain): the Operator runs kalfa agents request release ${t.id}, or a side drops it`;
 
 /** One line: id, status, the two Agents, the hop when past the first, the machine it is in work on when that is another one, and the summary. */
 export function threadLine(t: Thread, env: NodeJS.ProcessEnv): string {

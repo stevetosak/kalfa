@@ -59,7 +59,7 @@ async function twoPlaces(): Promise<{ one: Place; two: Place; bare: string }> {
 	}
 	const placeOf = (machine: Machine): Place => {
 		const config = join(machine.env.HOME!, '.config', 'kalfa', 'config.yaml');
-		writeFileSync(config, readFileSync(config, 'utf8').replace('modules: [sync]', 'modules: [sync, requests]'));
+		writeFileSync(config, readFileSync(config, 'utf8').replace('modules: [sync]', 'modules: [sync, agents]'));
 		const [app, infra] = ['app', 'infra'].map((name) => {
 			const dir = join(world.root, machine.name, 'repos', name);
 			git(world.root, 'clone', '-q', `git@github.com:o/${name}.git`, dir);
@@ -106,7 +106,7 @@ const renudge = (place: Place, ...args: string[]) => {
 	return request(outsideRepos(place), place.env, ['nudge', ...args], '', place.host);
 };
 
-test('a new thread gets its request session on the machine in use only, also when the hosts of both run kalfa request nudge; a prompt that moves the mark moves that too', async () => {
+test('a new thread gets its request session on the machine in use only, also when the hosts of both run kalfa agents request nudge; a prompt that moves the mark moves that too', async () => {
 	const { one, two } = await twoPlaces();
 	two.types(10);
 	one.types();
@@ -114,7 +114,7 @@ test('a new thread gets its request session on the machine in use only, also whe
 	await two.sync();
 	const asked = await request(two.app, inSession(two.env, 'w1'), ['new', '--to', 'infra', '--summary', 'A database'], 'Please.', two.host);
 	assert.equal(asked.error, undefined);
-	assert.match(asked.out, /no nudge to Agent infra: one is the machine in use \(the Operator typed there last, .*\), so its request session starts there, and the thread waits for that\. Once the Operator types a prompt here, kalfa request nudge starts it on this machine/);
+	assert.match(asked.out, /no nudge to Agent infra: one is the machine in use \(the Operator typed there last, .*\), so its request session starts there, and the thread waits for that\. Once the Operator types a prompt here, kalfa agents request nudge starts it on this machine/);
 	assert.deepEqual(two.calls, []);
 	assert.equal(two.thread('a-database').nudged, undefined);
 	await two.sync();
@@ -161,9 +161,9 @@ test('the mark refuses nothing: on the machine that is not in use sessions start
 		const io = captureIo(cwd, env, stdin);
 		assert.equal(await main(args, io), 0, `kalfa ${args.join(' ')}: ${io.stderr.join('\n')}`);
 	};
-	await ok(two.app, ['rule', 'add', '--layer', 'project', '--summary', 'A rule']);
-	await ok(two.app, ['task', 'start', '--task', 'by-hand', '--done-when', 'it is done', 'A goal']);
-	await ok(two.app, ['section', 'close', 'One', '--task', 'by-hand'], '**Done:** half\n\n**Next:** more');
+	await ok(two.app, ['rules', 'add', '--layer', 'project', '--summary', 'A rule']);
+	await ok(two.app, ['planner', 'task', 'start', '--task', 'by-hand', '--done-when', 'it is done', 'A goal']);
+	await ok(two.app, ['planner', 'section', 'close', 'One', '--task', 'by-hand'], '**Done:** half\n\n**Next:** more');
 	two.sessions.push({ id: 'm2', dir: two.app, agent: 'work', role: 'main' });
 	const main2 = { ...inSession(two.env, 'm2'), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: 'main' };
 	for (const started of [await worker(two.app, main2, START, two.host), await orchestrator(two.app, main2, ['--name', 'both', 'Both', '--done-when', 'it works'], two.host)]) assert.equal(started.error, undefined);
@@ -191,7 +191,7 @@ test('a thread that a session on the other machine holds starts nothing here unt
 	const listed = sessionStartHandler(() => two.host)({ name: 'session.start', harness: 'claude', sessionId: 's', cwd: two.infra, source: 'startup' }, handlerContext(two.infra, { ...two.env, KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'main' }));
 	assert.match(listed?.context ?? '', /- a-database \(taken, work → infra\) \[taken on one, asked on one\]: A database/);
 	const refused = await renudge(two, 'a-database');
-	assert.match(refused.error!, /^Thread 'a-database' is held by booster session new0 on one, another machine, so nothing starts for it here\.\nMachine one: last synced this minute; booster session new0 was in work on it then\.\nTell the Operator\. To go on with it on this machine, after their yes: kalfa request nudge a-database --here$/);
+	assert.match(refused.error!, /^Thread 'a-database' is held by booster session new0 on one, another machine, so nothing starts for it here\.\nMachine one: last synced this minute; booster session new0 was in work on it then\.\nTell the Operator\. To go on with it on this machine, after their yes: kalfa agents request nudge a-database --here$/);
 	assert.equal(two.calls.length, 0);
 
 	assert.match((await renudge(two, 'a-database', '--here')).error!, /nothing is written there from a Local project or from outside every repository/);
@@ -234,7 +234,7 @@ test("a worker's Task goes on here with --here, after what is known of the other
 
 	const m2 = inSession(two.env, 'm2');
 	const refused = await worker(two.app, m2, START, two.host);
-	assert.match(refused.error!, /^Task 'feat-own' is held by booster session m1 on one, another machine, so nothing starts for it here\.\nMachine one: last synced this minute; booster session new0 was in work on it then\.\nIts code: the branch feat\/own is not on this machine, nor on origin as of the last fetch\.\nThe last Section closed on one, another machine, at commit [0-9a-f]{12} with 1 commit not pushed\. That commit is NOT in this repository: push it on one.*\nTell the Operator\. To go on with it on this machine, after their yes: kalfa worker --branch feat\/own --here$/);
+	assert.match(refused.error!, /^Task 'feat-own' is held by booster session m1 on one, another machine, so nothing starts for it here\.\nMachine one: last synced this minute; booster session new0 was in work on it then\.\nIts code: the branch feat\/own is not on this machine, nor on origin as of the last fetch\.\nThe last Section closed on one, another machine, at commit [0-9a-f]{12} with 1 commit not pushed\. That commit is NOT in this repository: push it on one.*\nTell the Operator\. To go on with it on this machine, after their yes: kalfa agents worker --branch feat\/own --here$/);
 	assert.equal(two.calls.length, 0);
 	assert.match((await worker(two.app, m2, ['--branch', 'feat/other', '--here'], two.host)).error!, /there is no open Task 'feat-other' to go on with/);
 
@@ -267,7 +267,7 @@ test("an orchestrator's Task goes on here with --here, and its record names both
 	await two.sync();
 	const m2 = asMain(two, 'm2');
 	const refused = await orchestrator(two.app, m2, order, two.host);
-	assert.match(refused.error!, /^Task 'both' is held by booster session new0 on one, another machine[^]*booster session new0 was in work on it then[^]*kalfa orchestrator --name both --here$/);
+	assert.match(refused.error!, /^Task 'both' is held by booster session new0 on one, another machine[^]*booster session new0 was in work on it then[^]*kalfa agents orchestrator --name both --here$/);
 	const here = await orchestrator(two.app, m2, ['--name', 'both', '--here'], two.host);
 	assert.equal(here.error, undefined);
 	assert.match(here.out, /it goes on here\.[^]*Task both exists from an earlier start/);
@@ -289,7 +289,7 @@ test('a worker of a thread that went on here is not started twice without a word
 	two.calls.length = 0;
 	const session = { ...inSession(two.env, 'new0'), KALFA_AGENT: 'infra', KALFA_AGENT_ROLE: 'request' };
 	const refused = await request(two.infra, session, order, '', two.host);
-	assert.match(refused.error!, /^Task 'feat-db' is held by booster session new1 on one, another machine[^]*kalfa request worker a-database --branch feat\/db --here$/);
+	assert.match(refused.error!, /^Task 'feat-db' is held by booster session new1 on one, another machine[^]*kalfa agents worker --for a-database --branch feat\/db --here$/);
 	assert.deepEqual(two.calls, []);
 	const here = await request(two.infra, session, ['worker', 'a-database', '--branch', 'feat/db', '--here'], '', two.host);
 	assert.equal(here.error, undefined);

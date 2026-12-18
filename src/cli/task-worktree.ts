@@ -1,5 +1,5 @@
 // The worktree of a Task, ready for its session: made or found by
-// src/core/worktree.ts, then built as `kalfa build` does, so the harness finds
+// src/core/worktree.ts, then built as `kalfa setup build` does, so the harness finds
 // the rules and skills of the repository as files at the start of the session and
 // the session report has no need to carry them. Every command that starts a
 // session in a Task's worktree gets it here. The build writes only files git
@@ -24,10 +24,10 @@ export function buildNote(root: string, { adapters, env }: TaskWorktreeDeps): st
 		const project = loadProject(root);
 		if (!project?.file) return undefined;
 		const { changes } = buildProject(project, adapters, moduleDirs(env), env);
-		return `kalfa build there: ${changes ? `${changes} change(s)` : 'nothing to change'}`;
+		return `kalfa setup build there: ${changes ? `${changes} change(s)` : 'nothing to change'}`;
 	} catch (error) {
 		// Whatever stops the build, the work can start without its files.
-		return `kalfa build failed there, so the session start text carries the repository's rules: ${(error as Error).message}`;
+		return `kalfa setup build failed there, so the session start text carries the repository's rules: ${(error as Error).message}`;
 	}
 }
 

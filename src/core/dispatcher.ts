@@ -40,7 +40,7 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 	const contexts: ModuleContext[] = [];
 	const backgrounds: ModuleBackground[] = [];
 	const { modules, unknown } = activeModules(registry, context);
-	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa doctor\``);
+	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa setup doctor\``);
 	// At each session start, not with every event: the list is the Operator's to change when it suits them.
 	if (event.name === 'session.start' && !event.subagent) {
 		const notice = listNotice([machineList(context.settings), projectList(context.project)], (name) => registry.get(name)?.kind === 'core');

@@ -140,7 +140,7 @@ export function scanThreads(homes: readonly string[]): ThreadScan {
 export function readThread(homes: readonly string[], id: string): Thread {
 	if (!recordId.safeParse(id).success) throw new KalfaError(`'${id}' is not a thread id`);
 	const home = homes.findLast((home) => existsSync(threadPath(home, id)));
-	if (!home) throw new KalfaError(`no request thread '${id}' (kalfa request list --all)`);
+	if (!home) throw new KalfaError(`no request thread '${id}' (kalfa agents request list --all)`);
 	return readThreadFile(homes, home, id);
 }
 

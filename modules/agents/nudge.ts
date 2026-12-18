@@ -13,9 +13,9 @@
 // 0004): nothing starts for it here, and the thread, which travels, tells it
 // what happened. A request session for a thread that nobody took starts on the
 // machine in use alone (elsewhere.ts): where the Operator is not, the thread waits,
-// and `kalfa request nudge`, which booster runs on every machine, starts it on
+// and `kalfa agents request nudge`, which booster runs on every machine, starts it on
 // the one where the Operator types next. A nudge that reaches no one loses nothing: the session start of the
-// Agent lists its threads, and `kalfa request nudge` sends again to a receiver
+// Agent lists its threads, and `kalfa agents request nudge` sends again to a receiver
 // that has not taken its thread. When the thread is done or dropped, its request
 // sessions close once their turn has ended.
 import { type Agent, agentNamed } from '../../src/core/agents.ts';
@@ -28,7 +28,7 @@ import { waitsElsewhere } from './elsewhere.ts';
 import { isActor, leaveFor, liveSession, receiverOf, takesPrompts } from './results.ts';
 import { readThread, type SessionRef, type Thread, type Verb, writeThread } from './threads.ts';
 
-/** How long a receiver may leave its thread untaken before `kalfa request nudge` sends again. */
+/** How long a receiver may leave its thread untaken before `kalfa agents request nudge` sends again. */
 export const RENUDGE_MS = 5 * 60_000;
 /** The same for a thread that no nudge reached yet, where another machine is known: it can wait for the Operator to come to this one. Long enough that the nudge of the command that wrote it is over. */
 const FIRST_NUDGE_MS = 60_000;
@@ -60,17 +60,17 @@ export const nudgeTo = (thread: Thread, side: NudgeSide, text: string, start = t
 	text,
 });
 
-const show = (id: string) => `kalfa request show ${id}`;
+const show = (id: string) => `kalfa agents request show ${id}`;
 
 /** The prompt that tells the receiver of a new (or released) thread to take it. */
-export const takeText = (t: Thread): string => `kalfa request ${t.id}: Agent ${t.from.agent} asks Agent ${t.to}: "${t.summary}". Read it (${show(t.id)}), then take it at once: kalfa request take ${t.id}.`;
+export const takeText = (t: Thread): string => `kalfa request ${t.id}: Agent ${t.from.agent} asks Agent ${t.to}: "${t.summary}". Read it (${show(t.id)}), then take it at once: kalfa agents request take ${t.id}.`;
 
 /** The nudge that asks the receiver of `thread` to take it; also where the Operator is not, when they ask for it there (`here`). */
 export const takeNudge = (thread: Thread, here = false): Nudge => ({ ...nudgeTo(thread, 'receiver', takeText(thread)), take: !here });
 
 /** The nudge that starts a request session here for the side of `thread` that a session on another machine held, after the Operator's yes: no session of this machine is on it. */
 export function goOnNudge(thread: Thread, side: NudgeSide): Nudge {
-	const work = side === 'asker' ? `as the asking Agent ${thread.from.agent}: answer the question, or check the answer's proof` : thread.taker ? `as the receiving Agent ${thread.to}: go on with its work` : `as the receiving Agent ${thread.to}: take it at once (kalfa request take ${thread.id})`;
+	const work = side === 'asker' ? `as the asking Agent ${thread.from.agent}: answer the question, or check the answer's proof` : thread.taker ? `as the receiving Agent ${thread.to}: go on with its work` : `as the receiving Agent ${thread.to}: take it at once (kalfa agents request take ${thread.id})`;
 	const text = `kalfa request ${thread.id}: this session goes on here with the thread "${thread.summary}", which a session on another machine had. Read it (${show(thread.id)}), then work it ${work}.`;
 	return { ...nudgeTo(thread, side, text), sessions: [] };
 }
@@ -78,9 +78,9 @@ export function goOnNudge(thread: Thread, side: NudgeSide): Nudge {
 const TEXTS: Partial<Record<Verb, (t: Thread, by: string) => string>> = {
 	request: takeText,
 	release: takeText,
-	ask: (t) => `kalfa request ${t.id}: Agent ${t.to} asks a question about "${t.summary}". Read it (${show(t.id)}), then answer it: kalfa request reply ${t.id}.`,
+	ask: (t) => `kalfa request ${t.id}: Agent ${t.to} asks a question about "${t.summary}". Read it (${show(t.id)}), then answer it: kalfa agents request reply ${t.id}.`,
 	reply: (t) => `kalfa request ${t.id}: Agent ${t.from.agent} replied about "${t.summary}". Read it: ${show(t.id)}.`,
-	answer: (t) => `kalfa request ${t.id}: Agent ${t.to} answered "${t.summary}". Check its proof (${show(t.id)}), then kalfa request done ${t.id}, or reply.`,
+	answer: (t) => `kalfa request ${t.id}: Agent ${t.to} answered "${t.summary}". Check its proof (${show(t.id)}), then kalfa agents request done ${t.id}, or reply.`,
 	drop: (t, by) => `kalfa request ${t.id}: ${by === 'operator' ? 'the Operator' : `Agent ${by}`} dropped "${t.summary}"; stop its work. Why: ${show(t.id)}.`,
 };
 
@@ -183,7 +183,7 @@ export function deliveryLine(d: Delivery): string {
  * refused write is one line more and no error, since the nudges are sent.
  *
  * It is the one write that a session outside every repository makes in the
- * Shared home: the session host runs `kalfa request nudge` there for the
+ * Shared home: the session host runs `kalfa agents request nudge` there for the
  * threads of every home, and the two marks hold no text.
  */
 export function recordDeliveries(thread: Thread, deliveries: readonly Delivery[], take: boolean, at: string): { thread: Thread; lines: string[] } {

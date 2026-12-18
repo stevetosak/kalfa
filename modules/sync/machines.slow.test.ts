@@ -18,7 +18,7 @@ import { fakeHost } from '../../test/request-fixtures.ts';
 import { gets } from '../../test/shim-fixtures.ts';
 import { putRecord } from '../../test/task-fixtures.ts';
 import { sendWaiting } from './background.ts';
-import { openThread, writeThread } from '../requests/threads.ts';
+import { openThread, writeThread } from '../agents/threads.ts';
 import { forgetMachine, type MachineSend, sendMachine } from './machine-ref.ts';
 import { KNOWN_MACHINES, lastPrompt, MACHINES, machinesOf, openPromptNote, STATE_FILE, workWords } from './machines.ts';
 import { git, KEY, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';

@@ -1,4 +1,4 @@
-// A Module's own part of `kalfa install` / `uninstall`: something on the
+// A Module's own part of `kalfa setup install` / `uninstall`: something on the
 // machine outside the harnesses' user settings, such as the herdr Module's
 // Herdr plugin. Install runs the step of each machine Module that is on;
 // uninstall runs every step, because a Module switched off after the install
