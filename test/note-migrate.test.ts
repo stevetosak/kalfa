@@ -335,3 +335,17 @@ test('a card that an older booster adds to a moved home is moved by the next run
 	putFiles(world.outside, late);
 	assert.deepEqual(filesOf(home), { ...files, [at('notes/ee05.json')]: readFileSync(join(world.outside, at('notes/ee05.json')), 'utf8') });
 });
+
+test('a Note that came into a home before its move, with a project that was shared, stays as it is there and back again as a card', async () => {
+	const world = unmoved();
+	const { home } = world;
+	const early = `${JSON.stringify({ schema: 2, id: 'ab12', state: 'inbox', words: [{ text: 'Early', written: NINE }], made: { at: NINE, machine: 'laptop' } }, undefined, 2)}\n`;
+	putFiles(home, { [at('notes/ab12.json')]: early });
+	const now = await all(world);
+	await ok(world, '--yes');
+	assert.equal(filesOf(home)[at('notes/ab12.json')], early);
+	assert.equal((await all(world)).notes.length, now.notes.length);
+	await ok(world, '--back');
+	assert.equal(JSON.parse(filesOf(home)[at('notes/ab12.json')]!).column, 'inbox');
+	assert.deepEqual(await all(world), now);
+});
