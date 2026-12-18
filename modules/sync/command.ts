@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
-import { plural, say } from '../../src/cli/output.ts';
+import { plural, printText, say } from '../../src/cli/output.ts';
 import type { Prompter } from '../../src/cli/prompter.ts';
 import type { HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -395,7 +395,10 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 		}
 		if (stops) say(io, 'Nothing was changed, and kalfa sync init moves nothing before that is put right or its project is off the list');
 		else if (missing.length) say(io, ['Still missing:', ...missing].join('\n'));
-		else say(io, `Nothing was changed yet.${second ? '' : ' What is in the Shared home goes to every machine that syncs and stays in its history. To read it whole first, add --copy-to <folder>.'} To do it:\n  ${yesCommand(list, target!)}`);
+		else {
+			say(io, `Nothing was changed yet.${second ? '' : ' What is in the Shared home goes to every machine that syncs and stays in its history. To read it whole first, add --copy-to <folder>.'} To do it:`);
+			printText(io, `  ${yesCommand(list, target!)}`);
+		}
 		return 0;
 	}
 

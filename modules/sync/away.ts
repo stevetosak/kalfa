@@ -61,11 +61,11 @@ export const away: Run = async (args, io, { sharedCheckouts, writeRules, hostOf,
 	// When nothing went out, every Task with unfinished code is named as one that stays.
 	const looked = isSent ? storedCheckouts(twoHomes(io.env)!.shared).filter(({ state }) => state && state.code !== 'done') : [];
 	const goes = looked.filter(({ state }) => state!.code === 'bundle');
-	if (goes.length) say(io, ...['', 'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:', ...goes.map(goesLine)]);
+	if (goes.length) say(io, '', 'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:', ...goes.map(goesLine));
 	const stopped = looked.filter(({ state }) => state!.code === 'stopped');
-	if (stopped.length) say(io, ...['', 'This unfinished code could not go along:', ...stopped.map(stoppedLine)]);
+	if (stopped.length) say(io, '', 'This unfinished code could not go along:', ...stopped.map(stoppedLine));
 	const lines = mains.flatMap((main) => stays(io.env, main, looked));
-	if (lines.length) say(io, ...['', 'This code stays on this machine. Commit and push it where the work is to go on elsewhere:', ...lines]);
+	if (lines.length) say(io, '', 'This code stays on this machine. Commit and push it where the work is to go on elsewhere:', ...lines);
 	else if (!stopped.length) say(io, 'No open Task of a Shared project here has code that is on this machine alone');
 	return code;
 };

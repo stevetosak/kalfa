@@ -254,6 +254,7 @@ of real data in a pipe (2026-12-18):
 | `agents request list --all` | 3,531 (287) | 2,899 (160) |
 | `sync machines` | 1,324 (1,199) | 1,360 (130) |
 | `agents list` | 612 (102) | 604 (102) |
+| `meter usage --days 1` | 4,067 (206) | 4,090 (160) |
 
 `memory list` shows the 50 of 368 active records that were confirmed last.
 
