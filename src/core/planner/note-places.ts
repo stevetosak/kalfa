@@ -50,7 +50,7 @@ export function machinePlace(env: NodeJS.ProcessEnv): NotePlace {
 
 /** Every place of one home, whoever reads it: for the move of all that it holds. */
 export const placesOfHome = (env: NodeJS.ProcessEnv, home: string): NotePlace[] => [
-	...allLayers(home).map((layer) => inLayer(env, layer)),
+	...allLayers(home).map((layer) => placeInLayer(env, layer)),
 	{ layer: 'machine', home, dir: join(home, NOTES_FOLDER), shared: home === twoHomes(env)?.shared, label: 'no project' },
 ];
 
