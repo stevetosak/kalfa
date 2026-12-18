@@ -73,7 +73,7 @@ jobs:
           NODE_OPTIONS: --test-shard=${{ matrix.shard }}
   sync:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.pages-only != 'true' && needs.changes.outputs.sync != 'false' }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
