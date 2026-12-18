@@ -36,14 +36,14 @@ since nobody could turn it off. `kalfa module list` shows the kind.
 **The core Module `planner` holds the work data** (decided): Tasks, Sections,
 Plans, the Recap and Notes; the skills `/defer`, `/kalfa-status` and
 `/where-was-i`; the line at session start; and the permission list. Its commands
-are `kalfa task`, `section`, `plan`, `recap`, `defer` and the new `note`. The
+are `kalfa planner task`, `section`, `plan`, `recap` and the new `note`. The
 optional Module `plans` goes away. Settings that still name it get one notice,
 which says that `planner` is always on and that the name can go. The same holds
 for a list that names `planner`. Neither is an error, because settings are edited
 by hand on each machine and a hook must not break on an old one.
 
 **Its code goes to two places** (proposed). `modules/planner/` gets what the Module
-does: `module.yaml`, the skills, the handlers and the six commands. The handlers
+does: `module.yaml`, the skills, the handlers and the commands. The handlers
 are today's count of deferred items and the parts of `src/modules/core.ts` that
 report Plans, Tasks and the Recap, load a Handoff for a continue word, and write
 Checkpoints. `src/core/planner/` gets the file forms and their stores: Task
@@ -86,11 +86,13 @@ goes into `body`, so that words are always the Operator's.
 of the Operator only with the flag `--operator`: for `ready`, for a change of
 `words` or of what is in `yours`, for a removal, and for a move into the Shared
 home. Without it the command refuses, on every harness. The Module then refuses
-`--operator` and `kalfa note apply` in an agent's shell, as the Module `requests`
+`--operator` and `kalfa planner note apply` in an agent's shell, as the Module `requests`
 refuses `kalfa request release`. An environment variable of the harness was
 rejected as the test, because booster can have been started from an agent's shell
 and would inherit it. This is a guard against a mistake and no wall: an agent that
-hides the command from the hook gets through.
+hides the command from the hook gets through. It is about rights and not about
+audience: the design of the CLI (ADR 0007) refuses no command because of who it is
+meant for, and neither does this.
 
 ### The file
 
@@ -189,27 +191,26 @@ while one that was sent cannot be called back.
 
 | Command | What it does |
 |---|---|
-| `kalfa note add` | adds a Note in `inbox`, or with `--state deferred [--when …]`; the body on stdin |
-| `kalfa note change <id>` | sets the fields it names; `--state done` and `dropped` need `--result` |
-| `kalfa note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere` |
-| `kalfa note show <id>` | one Note whole |
-| `kalfa note apply` | several changes from a JSON document on stdin, for booster |
-| `kalfa note migrate` | the move of the old files |
+| `kalfa planner note add` | adds a Note in `inbox`, or with `--state deferred [--when …]`; the body on stdin |
+| `kalfa planner note change <id>` | sets the fields it names; `--state done` and `dropped` need `--result` |
+| `kalfa planner note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere` |
+| `kalfa planner note show <id>` | one Note whole |
+| `kalfa planner note apply` | several changes from a JSON document on stdin, for booster |
+| `kalfa planner note migrate` | the move of the old files |
 
-The table and this page use the short names. On the same day the Operator decided
-for the whole CLI that a command is `kalfa <module> <command>`, also in a core
-Module, with the old names as aliases that end later. `note` has no old name and no
-caller yet, so it gets the lasting one from its first release (proposed): `kalfa
-planner note add`, and booster builds on that. The commands that exist keep their
-names here and change with the rest of the CLI, in that design's own steps.
+The names follow the Operator's decision for the whole CLI (decided, ADR 0007): a
+command is `kalfa <module> <command>` for people and agents alike, with no short
+form, and an old name is an alias for a while. The step that gives the older
+commands their names is built before this design, so `note` has its lasting name
+from its first release and booster never changes the call.
 
-**`kalfa defer` stays as the short form for the state `deferred`** (proposed):
-`add`, `list` and `show` work on Notes in it, `take` sets `done` with what the Note
-became as the result, and `drop` sets `dropped`. The Operator and the skill know
-these words, and it is a thin layer over the same store. Its JSON keeps its shape
-until no booster reads it. **`kalfa notes` goes away** once no booster writes files
-itself (proposed). It only names folders, which `kalfa note list` then does, and
-two commands that differ in one letter would be mixed up.
+**`kalfa defer` ends** (proposed). It would be a second name for Notes in one
+state, and the Operator decided against short names. `kalfa planner note add --state
+deferred` takes the place of its `add`, and a change to `done` or `dropped` that of
+`take` and `drop`; the skill `/defer` stays and runs these. Until the last step the
+old command works on Notes, and its JSON keeps its shape, since booster reads it.
+**`kalfa notes` ends** as well, once no booster writes files itself (proposed). It
+only names folders, which the list of Notes then does.
 
 The session start has one line in place of the count of deferred items: how many
 Notes are in the inbox, deferred and ready, per layer, and how many have a
@@ -224,7 +225,7 @@ These documents have the number that all of kalfa's have, `schema: 2`. New
 documents do not raise it, and a booster that reads 2 today goes on reading the
 others. An absent value has no key.
 
-`kalfa note list --json` prints one document with everything the board needs, so
+`kalfa planner note list --json` prints one document with everything the board needs, so
 that one run fills it. booster runs it outside every repository with `--everywhere
 --all`, where it sees both homes:
 
@@ -263,11 +264,11 @@ repository and of every layer with Notes. booster watches them for a sign that
 something changed and then asks again; it reads no file in them. `form` is the form
 that is written there: 1 before the move, 2 after it.
 
-`kalfa note show <id> --json` prints `{ schema, note }`. `kalfa note add --json`
+`kalfa planner note show <id> --json` prints `{ schema, note }`. `kalfa planner note add --json`
 and `change --json` print the same with the Note as it is now, its new version
 included.
 
-`kalfa note apply --operator --json` reads
+`kalfa planner note apply --operator --json` reads
 
 ```json
 {
@@ -308,7 +309,7 @@ file. booster names the version it has read as `base`, and kalfa compares it und
 the lock. When it differs nothing is written, and booster gets the current Note and
 makes the Operator's change on it, or shows both texts where the same one changed
 on both sides. booster does this today with the times of the files and up to five
-tries. `kalfa note change` without `--base` sets its fields on the Note as it is at
+tries. `kalfa planner note change` without `--base` sets its fields on the Note as it is at
 that moment, so an agent that sets a title and an Operator who changes the goal
 both keep what they wrote.
 
@@ -354,14 +355,14 @@ is written.** Today the first write of a newer kalfa raises the number of its ho
 (6 now). That would lock out the other machine on the day of the upgrade, before
 anybody moved anything. So kalfa tells two numbers apart: the one it knows (7) and
 the one the home has. In a home with 6 everything goes on as before: booster writes
-cards, `kalfa defer` writes its items, and `kalfa note` reads both as Notes but
+cards, `kalfa defer` writes its items, and `kalfa planner note` reads both as Notes but
 refuses to write, with the reason. Only the move raises the number to 7, and from
 then on every write is a Note. A home with no card, topic or deferred item in it is
 raised by its first write, since nothing there can be lost; for a Shared home only
 when every machine's kalfa knows 7, as for the move. Another change of a
 file form that is due in that time waits for the move.
 
-`kalfa note migrate` shows what would move and changes nothing. With `--yes` it
+`kalfa planner note migrate` shows what would move and changes nothing. With `--yes` it
 does this for each home, under its lock:
 
 1. It stops when a file cannot be read, an id would be there twice, a merge is
@@ -386,7 +387,7 @@ So the move reads the histories of both homes and puts it into `closed.result`.
 With the counts of 2026-12-18, 55 cards and 30 items become 85 Notes: 26 in the
 inbox, 33 deferred, 2 ready, 24 done and none dropped, with 5 topics.
 
-**The way back** is `kalfa note migrate --back`, until the last step of the Plan.
+**The way back** is `kalfa planner note migrate --back`, until the last step of the Plan.
 A Note that nobody changed since returns from the backup byte for byte. A changed
 or a new one is written in the old form: with words it becomes a card, without
 words a deferred item. What the old form has no field for goes into the card under
@@ -414,9 +415,9 @@ versions before it:
 1. kalfa reads both forms and knows 7. It is installed on both machines, and
    nothing looks different.
 2. booster works by the `form` of a place: with 1 it reads and writes files as
-   today, with 2 it uses `kalfa note`. It is installed on both machines.
+   today, with 2 it uses `kalfa planner note`. It is installed on both machines.
 3. The move runs on the machine in use, and the sync brings it to the other.
-4. kalfa and booster drop the old forms, `kalfa notes`, the JSON of `kalfa defer`,
+4. kalfa and booster drop the old forms, `kalfa notes`, `kalfa defer`,
    the rules for a second writer, and `--back`.
 
 Moving on the first start of a new version was rejected, as it was for the Task
