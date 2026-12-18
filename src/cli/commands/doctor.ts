@@ -6,8 +6,8 @@
 // Capabilities each harness lacks with what the Core and the Modules do
 // without them, the size of the last session start's context against the
 // harness's cap, each layer's Rule pack against its Instruction files, and
-// whether the build is up to date, the Memory home with its format number and
-// what stops a write there, where the Task Records are and what stands wrong
+// whether the build is up to date, the Memory home with its format number,
+// what stops a write there and the files there in an older form than it has, where the Task Records are and what stands wrong
 // there, and the Agents: the registry, each project of
 // booster's Project list with no owner, and this session's Agent (ADR 0005).
 // A broken part is reported and the next part still runs; only a broken project
@@ -23,7 +23,7 @@ import { KalfaError } from '../../core/errors.ts';
 import type { HomeSyncOf } from '../../core/home-sync.ts';
 import { hookNodeLine } from '../../core/hook-node.ts';
 import { readInstallState } from '../../core/install.ts';
-import { allLayers, homeProblems, type Layer, projectKey, scanLayer } from '../../core/memory/home.ts';
+import { allLayers, homeProblems, type Layer, oldFormFiles, projectKey, scanLayer } from '../../core/memory/home.ts';
 import { isShared, type Place, placeOfProject, readsProjectAt, twoHomes } from '../../core/memory/homes.ts';
 import { isLeftBehind, isPersonalLeftBehind, PERSONAL_LEFT_BEHIND } from '../../core/memory/share.ts';
 import { machineName } from '../../core/machine-name.ts';
@@ -296,7 +296,13 @@ function homeLines(home: string): string[] {
 	if (!existsSync(home)) return [`${home} (none yet; the first write makes it)`];
 	const problems = homeProblems(home);
 	if (problems.length) return [home, ...problems.map((p) => `problem: ${p}`)];
-	return [`${home} (format: ${homeFormat(home) ?? 'none yet; the next write adds it'})`];
+	return [`${home} (format: ${homeFormat(home) ?? 'none yet; the next write adds it'})`, ...oldFormLines(home)];
+}
+
+/** The cards and deferred items in a home with Notes that are in their old form, from an older booster or a sync; they are read as Notes. */
+function oldFormLines(home: string): string[] {
+	const old = oldFormFiles(home);
+	return old.length ? [`${plural(old.length, 'file')} in the form from before the Notes; the first change of one writes it as a Note:`, ...old.map((path) => `  ${path}`)] : [];
 }
 
 /** The registry, its problems, the projects of booster's list that no Agent owns, and this session's Agent. */

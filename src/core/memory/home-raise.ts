@@ -2,10 +2,11 @@
 // kalfa knows and the one of a home are two things. With 7 the cards of booster
 // and the deferred items become Notes, and only their move (`kalfa planner note
 // migrate`) does that to a home that has some. So the first write of a newer
-// kalfa raises a home only where nothing is in the old form, and one that other
-// machines share only when each of them says in its ref that it knows the number.
+// kalfa raises a home only where nothing is in the old form. Another machine that
+// shares the home holds nothing up: one with an older kalfa keeps its last state,
+// works on there, and joins when it is upgraded.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { filesBelow } from '../files-below.ts';
 import { BEFORE_NOTES, HOME_FORMAT, homeFormat, parseKnown } from './home-format.ts';
@@ -45,47 +46,51 @@ const isHidden = (path: string): boolean => basename(path).startsWith('.');
 
 const isOldIn = ({ holds }: WorkFolder, path: string, read: () => string): boolean => !isHidden(path) && (holds === 'notes' ? isOldNote(read()) : path.endsWith('.md'));
 
-/** Reads a file that booster can take away at any time, since it holds no lock: one that is gone is no work. */
-function holdsOld(folder: WorkFolder): boolean {
-	return filesBelow(folder.dir).some((name) => {
+/** The files of a folder in the old form, by their paths. booster can take one away at any time, since it holds no lock: one that is gone is no work. */
+function* oldIn(folder: WorkFolder): Generator<string> {
+	for (const name of filesBelow(folder.dir)) {
+		const path = join(folder.dir, name);
 		try {
-			return isOldIn(folder, name, () => readFileSync(join(folder.dir, name), 'utf8'));
+			if (isOldIn(folder, name, () => readFileSync(path, 'utf8'))) yield path;
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-			throw error;
+			if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 		}
-	});
+	}
 }
+
+const holdsOld = (folder: WorkFolder): boolean => !oldIn(folder).next().done;
+
+/** The files in the old form in a home where Notes are written: an older booster can add a card, and a sync can bring one. None where the old form is the one in use. */
+export const strayOldFiles = (home: string, folders: readonly WorkFolder[]): string[] => ((homeFormat(home) ?? 0) < HOME_FORMAT ? [] : folders.flatMap((folder) => [...oldIn(folder)]));
 
 const bringsOld = ({ path, read }: Brought): boolean => isOldIn({ dir: dirname(path), holds: basename(dirname(path)) === 'deferred' ? 'deferred' : 'notes' }, path, read);
 
 const git = (home: string, ...args: string[]) => spawnSync('git', args, { cwd: home, encoding: 'utf8' });
 
-/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT. This one counts too, with what it said last. */
-function machinesBehind(home: string): string[] {
+/** The names of the machines that share this home, this one too, as they were at the last fetch; none in a home that is not there. */
+export function knownMachineNames(home: string): string[] {
+	if (!existsSync(home)) return [];
 	const refs = git(home, 'for-each-ref', '--format=%(refname)', KNOWN_MACHINES);
-	if (refs.status !== 0) return [];
-	const isBehind = (ref: string): boolean => {
-		const file = git(home, 'cat-file', 'blob', `${ref}:${FORMAT_FILE}`);
+	return refs.status === 0 ? refs.stdout.split('\n').filter(Boolean).map((ref) => ref.slice(KNOWN_MACHINES.length)) : [];
+}
+
+/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT, this one too: for a notice, since none of them holds work up. */
+export function machinesBehind(home: string): string[] {
+	const isBehind = (name: string): boolean => {
+		const file = git(home, 'cat-file', 'blob', `${KNOWN_MACHINES}${name}:${FORMAT_FILE}`);
 		try {
 			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? 0) < HOME_FORMAT;
 		} catch {
 			return true;
 		}
 	};
-	return refs.stdout.split('\n').filter((ref) => ref && isBehind(ref)).map((ref) => ref.slice(KNOWN_MACHINES.length));
+	return knownMachineNames(home).filter(isBehind);
 }
 
-/** Why a home stays at its number; none when a write gives it HOME_FORMAT. */
-export type Held = { by: 'old work' } | { by: 'machines'; names: string[] };
-
-/** What holds the number of `home` where it is. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into such folders. */
-export function heldBy(home: string, folders: readonly WorkFolder[], brings: readonly Brought[] = []): Held | undefined {
-	if ((homeFormat(home) ?? 0) >= HOME_FORMAT) return undefined;
-	if (folders.some(holdsOld) || brings.some(bringsOld)) return { by: 'old work' };
-	const names = machinesBehind(home);
-	return names.length ? { by: 'machines', names } : undefined;
+/** Whether work in the old form keeps `home` at its number. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into such folders. */
+export function isHeld(home: string, folders: readonly WorkFolder[], brings: readonly Brought[] = []): boolean {
+	return (homeFormat(home) ?? 0) < HOME_FORMAT && (folders.some(holdsOld) || brings.some(bringsOld));
 }
 
-/** The number that a write gives a home which `held` holds, or nothing. */
-export const raisedTo = (held: Held | undefined): number => (held ? BEFORE_NOTES : HOME_FORMAT);
+/** The number that a write gives a home. */
+export const raisedTo = (held: boolean): number => (held ? BEFORE_NOTES : HOME_FORMAT);

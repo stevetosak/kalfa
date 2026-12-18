@@ -13,7 +13,7 @@ import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
 import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
-import { type Brought, type Held, heldBy, raisedTo, type WorkFolder } from './home-raise.ts';
+import { type Brought, isHeld, raisedTo, strayOldFiles, type WorkFolder } from './home-raise.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
 export type LayerName = 'personal' | 'project';
@@ -146,8 +146,11 @@ const workFolders = (home: string): WorkFolder[] => [
 	...allLayers(home).flatMap((layer): WorkFolder[] => [{ dir: join(layer.dir, NOTES_FOLDER), holds: 'notes' }, { dir: deferredDir(layer), holds: 'deferred' }]),
 ];
 
-/** Why the next write leaves the home at a number from before the Notes; none when Notes can be written there. */
-export const heldBeforeNotes = (home: string): Held | undefined => heldBy(home, workFolders(home));
+/** Whether the next write leaves the home at a number from before the Notes, so no Note can be written there. */
+export const heldBeforeNotes = (home: string): boolean => isHeld(home, workFolders(home));
+
+/** The cards, topics and deferred items that are in the form from before the Notes in a home that has Notes. */
+export const oldFormFiles = (home: string): string[] => strayOldFiles(home, workFolders(home));
 
 export function recordPath(layer: Layer, id: string): string {
 	return join(layer.dir, `${id}.md`);
@@ -364,7 +367,7 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		return rel;
 	};
 	const changed = handEdits(home);
-	const format = formatWrites(home, raisedTo(heldBy(home, workFolders(home), workBroughtBy(home, change))));
+	const format = formatWrites(home, raisedTo(isHeld(home, workFolders(home), workBroughtBy(home, change))));
 	commitEdits(home, changed);
 	const made = [
 		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),

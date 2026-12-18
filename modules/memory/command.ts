@@ -33,20 +33,23 @@ function markHitsUsed(hits: readonly Hit[], project: Project | undefined, env: N
 	}
 }
 
-/** The title of a record or a deferred item starts with its type and its marks: `fact (closed): …`. */
+/** The id in the command that shows a Note or a deferred item. */
+const SHOWN_ID = /\bshow (\S+)/;
+/** The title of a record, a Note or a deferred item starts with its type and its marks: `fact (closed): …`. */
 const TYPED_TITLE = /^(\w+)(?: \(([^)]*)\))?: (.*)$/s;
 
 /** A hit in the list: what names it, and for a Task the place in its Task Record, which names no command. */
 function hitItem({ kind, title, ref, task, record }: Hit): Item {
 	if (task) return { state: kind, id: task, text: title.replace(`Task ${task} `, ''), more: [['in', ref]] };
-	const [, type, marks, summary] = (record || kind === 'deferred') ? (TYPED_TITLE.exec(title) ?? []) : [];
+	const [, type, marks, summary] = (record || kind === 'note' || kind === 'deferred') ? (TYPED_TITLE.exec(title) ?? []) : [];
 	if (!type) return { state: kind, id: ref, text: title };
-	return { state: type, id: record?.id ?? ref.split(' ')[3]!, text: `${marks ? `(${marks}) ` : ''}${summary}` };
+	return { state: type, id: record?.id ?? SHOWN_ID.exec(ref)![1]!, text: `${marks ? `(${marks}) ` : ''}${summary}` };
 }
 
 /** How the hits are read in full. */
 const readLines = (hits: readonly Hit[]): string[] => [
 	...(hits.some(({ record }) => record) ? ['Read a record: kalfa memory show <id>'] : []),
+	...(hits.some(({ kind }) => kind === 'note') ? ['Read a Note: kalfa planner note show <id>'] : []),
 	...(hits.some(({ kind }) => kind === 'deferred') ? ['Read a deferred item: kalfa defer show <id>'] : []),
 ];
 

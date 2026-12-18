@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { waitingMergeDir } from '../../src/core/memory/home-conflict.ts';
 
 const folder = (home: string): string => `${home}.sync`;
 
@@ -21,7 +22,7 @@ export const machineLockPath = (home: string): string => join(folder(home), 'mac
 export const typedPath = (home: string): string => join(folder(home), 'typed');
 export const knownHostsPath = (home: string): string => join(folder(home), 'known_hosts');
 /** The worktree a merge is made in. It is there after a sync only when that merge waits for a person. */
-export const mergeDir = (home: string): string => join(folder(home), 'merge');
+export const mergeDir = waitingMergeDir;
 /** The worktree that `kalfa sync export` bundles from; it has no files. */
 export const exportDir = (home: string): string => join(folder(home), 'export');
 /** Where `kalfa sync init` makes a home before it is the live one. */

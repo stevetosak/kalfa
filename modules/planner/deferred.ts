@@ -4,13 +4,22 @@
 // layer is. A YAML header between `---` lines, then the body: why it waits and
 // where it came from. An item is never deleted: taken or dropped, it leaves the
 // list, and its file and history stay.
+//
+// This is the form of a home that was not moved to the Notes (ADR 0006). In one
+// that was, the items are its Notes that are deferred, done or dropped, shown in
+// the same form, since booster reads the JSON of `kalfa defer`; what is written
+// there is a Note. Both end with part 8 of the Plan.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
+import { localDay } from '../../src/core/active-days.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { commitHome, deferredDir, homeToWrite, type Layer } from '../../src/core/memory/home.ts';
 import { recordId } from '../../src/core/memory/record.ts';
+import { nameOfNote, type Note, type NoteState } from '../../src/core/planner/note.ts';
+import { formOf, scanNotes } from '../../src/core/planner/note-files.ts';
+import { placeInLayer } from '../../src/core/planner/note-places.ts';
 import { parseVersioned, type VersionedFormat } from '../../src/core/versioned-file.ts';
 
 /** `open` is on the list; `taken` the Operator took on (a Plan or a Task); `dropped` will not be done. */
@@ -78,7 +87,9 @@ export interface DeferredScan {
 	problems: string[];
 }
 
-/** Every item of the layer, oldest first; a file that is not a valid item is reported and left out. */
+const oldestFirst = (a: DeferredItem, b: DeferredItem): number => a.header.created.localeCompare(b.header.created) || a.id.localeCompare(b.id);
+
+/** Every item of the layer in its own form, oldest first; a file that is not a valid item is reported and left out. */
 export function scanDeferred(layer: Layer): DeferredScan {
 	const scan: DeferredScan = { items: [], problems: [] };
 	const dir = deferredDir(layer);
@@ -91,8 +102,28 @@ export function scanDeferred(layer: Layer): DeferredScan {
 			scan.problems.push((error as Error).message);
 		}
 	}
-	scan.items.sort((a, b) => a.header.created.localeCompare(b.header.created) || a.id.localeCompare(b.id));
+	scan.items.sort(oldestFirst);
 	return scan;
+}
+
+const STATUS: Partial<Record<NoteState, DeferredStatus>> = { deferred: 'open', done: 'taken', dropped: 'dropped' };
+
+/** A day stays one; a time gives its day here. */
+const dayOf = (at: string): string => (at.includes('T') ? localDay(new Date(at)) : at);
+
+/** A Note as a deferred item; none for one that is in the inbox or ready. */
+function itemOfNote(note: Note): DeferredItem[] {
+	const status = STATUS[note.state];
+	if (!status) return [];
+	const { id, body = '', condition, closed, made } = note;
+	return [{ id, header: { schema: 1, status, summary: nameOfNote(note), created: dayOf(made.at), ...(condition && { condition }), ...(closed && { closed: dayOf(closed.at) }) }, body }];
+}
+
+/** The deferred work of the layer, in whichever form its home has. */
+export function deferredWork(env: NodeJS.ProcessEnv, layer: Layer): DeferredScan {
+	if (formOf(layer.home) === 1) return scanDeferred(layer);
+	const { notes, faults } = scanNotes([placeInLayer(env, layer)]);
+	return { items: notes.flatMap(({ value }) => itemOfNote(value)).sort(oldestFirst), problems: faults.map(({ why }) => why) };
 }
 
 /** Writes one item and commits it in the layer's Memory home with `message`. */

@@ -1,9 +1,11 @@
 schema: 1
 kind: core
-description: The work data of every repository. Tasks with their Sections, Plans and the Recap at session start, the continue word and the Checkpoints; the view of the open work (active and proposed Plans, open Tasks, deferred items, Plan faults), the account of where the work stood (/where-was-i, from kalfa planner recap) and the capture of deferred work as a deferred item (kalfa defer, private in the Memory home) or a proposed Plan.
+description: The work data of every repository. Tasks with their Sections, Plans and the Recap at session start, the continue word and the Checkpoints; the view of the open work (active and proposed Plans, open Tasks, Notes by state, Plan faults), the account of where the work stood (/where-was-i, from kalfa planner recap) and the capture of deferred work as a Note in the state deferred (kalfa planner note, private in the Memory home; kalfa defer in a home from before the Notes) or a proposed Plan; and the refusal, in an agent's shell, of the Operator's rights over a Note (--operator) and of kalfa planner note apply.
 needs:
   - capability: context-injection
-    without: no Plans, Tasks, Recap or count of deferred items at session start; the agent runs kalfa planner plan list, kalfa planner task list and kalfa defer list itself
+    without: no Plans, Tasks, Recap or count of the Notes at session start; the agent runs kalfa planner plan list, kalfa planner task list and kalfa planner note list itself
+  - capability: command-block
+    without: kalfa still refuses a Note's ready, its words and what the Operator gave it without --operator, but nothing stops an agent that gives the flag
   - capability: task-list
     without: a closed Section stays in the Task Record only
   - capability: compaction
@@ -18,6 +20,8 @@ commands:
     - kalfa planner recap*
     - kalfa planner note list*
     - kalfa planner note show *
+    # It can set nothing that is the Operator's: the Module refuses --operator in an agent's shell.
+    - kalfa planner note add *
     # The old names (ADR 0007), until no caller has one.
     - kalfa plan list*
     - kalfa plan show *

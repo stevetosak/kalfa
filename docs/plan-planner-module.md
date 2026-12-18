@@ -71,18 +71,18 @@ This part changes no file of the Memory home.
 - [x] **kalfa: the number that is known and the number of the home** are two things in `src/core/memory/home-format.ts`. The first write raises an empty home only, and a machine's ref says which number its kalfa knows.
 - [x] **kalfa: the form of the Note and of the topic** in `src/core/planner/`, with the readers of the two card files and of the deferred item beside it. Times and the block `booster` go through unchanged; the tests have times with nine digits.
 - [x] **kalfa: `kalfa planner note`** with `add`, `change`, `list`, `show` and `apply`, the versions, and the JSON shapes in `src/cli/json.ts`. An `add` that is repeated with its id adds nothing.
-- [ ] **kalfa: the rights.** `--operator` in the command, which is built, and the Module's refusal of it and of `apply` in an agent's shell.
-- [ ] **kalfa: what read deferred items reads Notes**: `kalfa defer`, the line at the session start, the memory search, the check of a merge in the sync, the preview of `kalfa sync add`, and `kalfa doctor`, which names files in the old form in a home with 7.
-- [ ] **kalfa: the skills.** `/defer` writes a Note in the state `deferred`, `/kalfa-status` shows the Notes by state, and both say what an agent may do alone.
+- [x] **kalfa: the rights.** `--operator` in the command, and the Module's refusal of it and of `apply` in an agent's shell. The shim has the filter of a core Module built in, so no other command starts Node.
+- [x] **kalfa: what read deferred items reads Notes**: `kalfa defer`, the line at the session start, the memory search, the check of a merge in the sync, the preview of `kalfa sync add`, and `kalfa doctor`, which names files in the old form in a home with 7.
+- [x] **kalfa: the skills.** `/defer` writes a Note in the state `deferred`, `/kalfa-status` shows the Notes by state, and both say what an agent may do alone.
 
 ## 4. The move as a command
 
-**Done when:** on a copy of both homes of the machine in use, `kalfa planner note migrate` shows the counts and changes nothing, `--yes` gives equal ids, states, words and times, `--back` gives every file back byte for byte, a second `--yes` works after changes in between, and a run that is killed at any step is finished or taken back by the next one; with a machine that does not know the number, with a file that cannot be read and with one id twice it changes nothing and says why.
+**Done when:** on a copy of both homes of the machine in use, `kalfa planner note migrate` shows the counts and changes nothing, `--yes` gives equal ids, states, words and times, `--back` gives every file back byte for byte, a second `--yes` works after changes in between, and a run that is killed at any step is finished or taken back by the next one; with a file that cannot be read and with one id twice it changes nothing and says why; a machine that does not know the number is named and keeps nothing from running (the Operator, 2026-12-18).
 
-- [ ] **kalfa: `kalfa planner note migrate`**, with the dry run, the backup, the proof by converting back, the one commit and the count after it.
-- [ ] **kalfa: what a taken item became** comes from the messages of the commits that took it, in both homes. For the 4 items of today they are in the Local home, from before the projects were shared.
-- [ ] **kalfa: `--back`**, with the changed and the new Notes in the old form.
-- [ ] **kalfa: the test of two machines** with a kalfa from before this Plan on the second one, through its upgrade and the join of both histories.
+- [x] **kalfa: `kalfa planner note migrate`**, with the dry run, the backup, the proof by converting back, the one commit and the count after it. It turns booster's name of a machine into kalfa's, and names each one that it does not know.
+- [x] **kalfa: what a taken item became** comes from the messages of the commits that took it, in both homes. For the 4 items of today they are in the Local home, from before the projects were shared.
+- [x] **kalfa: `--back`**, with the changed and the new Notes in the old form.
+- [x] **kalfa: the test of two machines** with a kalfa from before this Plan on the second one, through its upgrade and the join of both histories.
 
 ## 5. booster works with both
 
@@ -101,14 +101,17 @@ start once the JSON shapes of part 3 are merged.
 The order is fixed: each step works with everything that was installed before it.
 Nothing here starts without the Operator's yes to that step.
 
-**Done when:** both machines run the kalfa of parts 2 to 4 and the booster of part 5; the counts after the move equal those before it on the machine in use and on the other one; no card was given to an agent a second time.
+The second machine holds none of it up (the Operator, 2026-12-18): it is upgraded and
+syncs when it is next used.
+
+**Done when:** the machine in use runs the kalfa of parts 2 to 4 and the booster of part 5; the counts after the move equal those before it; no card was given to an agent a second time; and the second machine, once it is used again, shows the same Notes.
 
 - [ ] **The request on the cards that lost their topic is done** (booster, from the memory sync), so the move does not carry an open fault along.
-- [ ] **Operator: kalfa on both machines**, then a sync on each, so each one's ref says that it knows the number.
-- [ ] **Operator: booster on both machines**, with its core restarted.
+- [ ] **Operator: kalfa on the machine in use.**
+- [ ] **Operator: booster on the machine in use**, with its core restarted.
 - [ ] **Session with the Operator: the dry run on the live homes.** It counts again, since the 55 cards, 5 topics and 30 items of 2026-12-18 will have changed. The Operator looks at the list by id and title on their own screen.
 - [ ] **Session with the Operator: the move** with `--yes`, while nobody uses the board and no sort runs. Then the count, and a look at the board.
-- [ ] **Operator: the second machine syncs**, and `kalfa planner note list --everywhere --all` gives the same ids and states there.
+- [ ] **Operator, when the second machine is next used: kalfa and booster there, then a sync**, and `kalfa planner note list --everywhere --all` gives the same ids and states there.
 
 ## 7. The proof
 

@@ -14,7 +14,8 @@ import type { Command } from '../src/cli/command.ts';
 import { installCommand } from '../src/cli/commands/install.ts';
 import { main } from '../src/cli/main.ts';
 import { registryPath } from '../src/core/agents.ts';
-import { commitHome } from '../src/core/memory/home.ts';
+import { itemPath, renderItem } from '../modules/planner/deferred.ts';
+import { commitHome, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { memoryHome, twoHomes } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
 import { loadSettings } from '../src/core/settings.ts';
@@ -173,10 +174,9 @@ export async function boosterNote({ ok, outside }: Machine, folder: string, id: 
 	return path;
 }
 
-/** Fills one side from its first project: a note of booster, records, a rule and a deferred item in its Personal and its Project layer, a request to the other Agent of that side, and an open Task. */
+/** Fills one side from its first project: records, a rule and a deferred item in its Personal and its Project layer, a request to the other Agent of that side, and an open Task. */
 async function fill(world: Machine, word: string, repo: string): Promise<void> {
 	const { ok } = world;
-	await boosterNote(world, repo, `${word}-note`);
 	const session = as(word, 'main');
 	const text = (what: string) => `The ${word} ${COMMON} ${what}`;
 	for (const layer of ['personal', 'project']) {
@@ -211,6 +211,8 @@ async function fillTemplate(): Promise<string> {
 		[homes.shared, SHARED],
 		[homes.local, LOCAL],
 	] as const) {
+		// Before the first write, so the home is one that was not moved to the Notes and stays at the number before them.
+		await boosterNote(world, word === SHARED ? world.shared : world.local, `${word}-note`);
 		commitHome(home, { write: [{ path: registryPath(home), text: registry({ [word]: word, [`${word}-two`]: `${word}-two` }) }] }, 'the Agents');
 	}
 	await fill(world, SHARED, world.shared);
@@ -237,13 +239,18 @@ export async function filledOneHome(): Promise<Machine & { memory: string }> {
 async function fillOneHome(): Promise<string> {
 	const world = machine('');
 	const home = memoryHome(world.env);
+	// In the old form before the first write, so the home is one that was not moved to the Notes.
+	for (const word of [SHARED, LOCAL]) {
+		const item = itemPath(projectLayerOfKey(home, `github.com/o/${word}`), `${word}-item`);
+		mkdirSync(dirname(item), { recursive: true });
+		writeFileSync(item, renderItem({ header: { schema: 1, status: 'open', summary: `Later in ${word}`, created: '2026-01-02' }, body: '' }));
+	}
 	commitHome(home, { write: [{ path: registryPath(home), text: registry(Object.fromEntries([SHARED, LOCAL].flatMap((word) => [word, `${word}-two`].map((name) => [name, name])))) }] }, `the Agents of ${SHARED} and ${LOCAL}`);
 	for (const [word, repo] of [[SHARED, world.shared], [LOCAL, world.local]] as const) {
 		const session = as(word, 'main');
 		const add = (id: string, body: string, layer = 'project') => world.ok(repo, ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', id, '--summary', `The ${id}`], { stdin: body, session });
 		await add(`${word}-fact`, `What ${word} knows`);
 		await world.ok(repo, ['rules', 'add', '--layer', 'project', '--id', `${word}-rule`, '--summary', `A rule of ${word}`], { session });
-		await world.ok(repo, ['defer', 'add', '--layer', 'project', '--id', `${word}-item`, '--summary', `Later in ${word}`], { session });
 		await world.ok(repo, ['agents', 'request', 'new', '--to', `${word}-two`, '--summary', `A request of ${word}`], { stdin: 'Please.', session });
 		if (word === SHARED) await add('personal-fact', 'What holds everywhere', 'personal');
 	}

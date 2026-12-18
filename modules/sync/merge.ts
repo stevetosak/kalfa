@@ -25,15 +25,29 @@ export function faultsIn(git: Git, to: string, changes: readonly Change[]): Faul
 	const plain = written.filter(({ path }) => !bad.has(path));
 	const content = readBlobs(git, plain.map(({ blob }) => blob!));
 	const paths = git.run(['ls-tree', '-r', '-z', '--name-only', to]).split('\0').filter(Boolean);
-	return [...odd, ...faultsOf(paths, plain.map(({ path, blob }) => ({ path, content: content.get(blob!)! })))];
+	return [...odd, ...faultsOf(paths, plain.map(({ path, blob }) => ({ path, content: content.get(blob!)! })), readableFormat(git, to))];
+}
+
+/** The number of the home at `tree`; a format file that cannot be read is a fault of its own. */
+function readableFormat(git: Git, tree: string): number | undefined {
+	try {
+		return formatAt(git, tree);
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return undefined;
+	}
 }
 
 const isPlain = (mode: string | undefined): boolean => mode === '100644' || mode === '100755';
 
+/** The number of the home at a commit or a tree; none when it has none. */
+function formatAt(git: Git, tree: string, path = 'format.yaml'): number | undefined {
+	return git.ok(['cat-file', '-e', `${tree}:format.yaml`]) ? parseFormat(git.run(['cat-file', 'blob', `${tree}:format.yaml`]), path) : undefined;
+}
+
 /** Why the home at `commit` is not for this kalfa: it is in a newer format. `where` it came from. */
 export function newerAt(git: Git, commit: string, where = 'on the remote'): string | undefined {
-	if (!git.ok(['cat-file', '-e', `${commit}:format.yaml`])) return undefined;
-	const problem = newerFormat(parseFormat(git.run(['cat-file', 'blob', `${commit}:format.yaml`]), `format.yaml ${where}`));
+	const problem = newerFormat(formatAt(git, commit, `format.yaml ${where}`));
 	return problem && `the Shared home ${where}: ${problem}`;
 }
 

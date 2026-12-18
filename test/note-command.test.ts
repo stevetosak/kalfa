@@ -2,13 +2,15 @@
 // subcommand does and prints, and each refusal. The JSON is a contract with
 // booster, so the documents are pinned whole.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
+import { notesCommand } from '../src/cli/commands/notes.ts';
+import { captureIo, machineNamed } from './helpers.ts';
 import { git, stateOf } from './homes-fixtures.ts';
-import { card, document, homeWith, inProject, item, NINE, NINE_LATER, noteMachine, oldTopic, putFiles, rawCard } from './note-fixtures.ts';
+import { card, document, homeWith, inProject, item, NINE, NINE_LATER, noteMachine, oldTopic, putFiles, rawCard, runNote } from './note-fixtures.ts';
 
 const KEY = 'github.com/o/shop';
 const OTHER = 'github.com/o/other';
@@ -111,6 +113,48 @@ test('list gives what the session sees, and with --everywhere all that it may re
 	]);
 	assert.deepEqual(Object.keys(all), ['machine', 'notes', 'topics', 'places', 'problems']);
 	assert.equal((await run(repos[1]!, ['list'])).out, 'no open Notes here (--all shows the closed ones)');
+});
+
+test('list --folder adds the place of each folder and says which folders belong to it, also for a project with no Note and no Agent', async () => {
+	const { json, env, repos, shop, outside, home } = await moved();
+	const gone = join(outside, 'gone');
+	const inside = join(shop, 'src');
+	mkdirSync(inside);
+	const { places, notes } = await json(outside, ['list', '--everywhere', ...[shop, inside, repos[1]!, outside, gone, shop].flatMap((folder) => ['--folder', folder])]);
+	assert.deepEqual(places, [
+		{ layer: 'personal', shared: false, dir: join(home, 'personal', 'notes'), form: 2 },
+		{ layer: 'project', key: KEY, shared: false, dir: join(home, inProject(KEY, 'notes')), form: 2, folders: [shop, inside] },
+		{ layer: 'machine', shared: false, dir: join(home, 'notes'), form: 2, folders: [outside, gone] },
+		{ layer: 'project', key: OTHER, shared: false, dir: join(home, inProject(OTHER, 'notes')), form: 2, folders: [repos[1]] },
+	]);
+	assert.equal(notes.length, 2, 'a place that was there already is read once');
+	const near = await json(outside, ['list', '--folder', shop]);
+	assert.deepEqual([near.notes.length, near.places.map(({ folders }) => folders)], [2, [undefined, undefined, [shop]]]);
+	const asked = captureIo(outside, env);
+	await notesCommand.run([shop, inside, repos[1]!, outside, gone, '--json'], asked);
+	const dirOf = (folder: string) => places.find(({ folders }) => folders?.includes(folder))?.dir;
+	for (const { folder, dir } of JSON.parse(asked.stdout[0]!).places) assert.equal(dirOf(folder), dir, 'the same as kalfa notes says');
+});
+
+test('a ready Note gets the yes of another machine anew, and that of its own only once', async () => {
+	const { apply, get, env, outside, home } = await moved();
+	const ready = async (by: typeof env, ...args: string[]) => {
+		const { code, out, err } = await runNote(outside, by, ['apply', '--json', ...args], document([{ change: '3f9a01bc', base: (await get('3f9a01bc')).version, set: { state: 'ready' } }]));
+		return { code, err, note: code === 0 ? JSON.parse(out).notes[0] : undefined };
+	};
+	await apply([{ change: '3f9a01bc', base: (await get('3f9a01bc')).version, set: { state: 'ready' } }]);
+	const first = await get('3f9a01bc');
+	const before = stateOf(home);
+	assert.deepEqual((await ready(env, '--operator')).note, first, 'the same machine changes nothing');
+	const desk = machineNamed('desk', env.HOME);
+	assert.match((await ready(desk)).err, /3f9a01bc: ready is the Operator's alone/);
+	assert.equal(stateOf(home), before);
+	const { note } = await ready(desk, '--operator');
+	assert.equal(note.ready.machine, 'desk');
+	assert.ok(Date.parse(note.ready.at) > Date.parse(first.ready!.at));
+	assert.deepEqual({ ...note, ready: first.ready, version: first.version }, first, 'all else stays');
+	await apply([{ change: '3f9a01bc', base: note.version, set: { goal: 'G' } }]);
+	assert.deepEqual((await get('3f9a01bc')).ready, note.ready, 'a change that sets no state leaves it');
 });
 
 test('show prints the whole Note for a person and names what is for the board alone', async () => {

@@ -143,6 +143,8 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 		{ step: note('list', '--all', '--everywhere', '--json'), shows: 'both' },
 	],
 	'planner note show': [{ step: note('show', 'SIDE-personal-item'), shows: 'own' }],
+	// What it writes, and that it does so only outside every repository: note-migrate.test.ts.
+	'planner note migrate': [{ step: note('migrate'), shows: 'nothing' }],
 	'planner recap': [{ step: { args: ['planner', 'recap'] }, shows: 'own' }],
 	'herdr board': [{ step: { args: ['herdr', 'board'] }, shows: 'nothing' }],
 	'setup doctor': [{ step: { args: ['setup', 'doctor'] }, shows: 'both' }],

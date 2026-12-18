@@ -8,6 +8,7 @@ import { readRegistries } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
 import { allLayers, deferredDir, type Layer, NOTES_FOLDER, projectLayerOfKey } from '../memory/home.ts';
 import { homeOfKey, personalLayers, type Place, placeOf, twoHomes } from '../memory/homes.ts';
+import { keyOfFolder } from '../memory/notes.ts';
 import { sessionContext } from '../memory/session-layers.ts';
 import type { Project } from '../project.ts';
 
@@ -30,7 +31,8 @@ export interface NotePlace {
 	label: string;
 }
 
-const inLayer = (env: NodeJS.ProcessEnv, layer: Layer): NotePlace => ({
+/** The place of the Notes of a layer. */
+export const placeInLayer = (env: NodeJS.ProcessEnv, layer: Layer): NotePlace => ({
 	layer: layer.name,
 	...(layer.name === 'project' && { key: layer.label }),
 	home: layer.home,
@@ -46,12 +48,18 @@ export function machinePlace(env: NodeJS.ProcessEnv): NotePlace {
 	return { layer: 'machine', home, dir: join(home, NOTES_FOLDER), shared: false, label: 'this machine' };
 }
 
+/** Every place of one home, whoever reads it: for the move of all that it holds. */
+export const placesOfHome = (env: NodeJS.ProcessEnv, home: string): NotePlace[] => [
+	...allLayers(home).map((layer) => placeInLayer(env, layer)),
+	{ layer: 'machine', home, dir: join(home, NOTES_FOLDER), shared: home === twoHomes(env)?.shared, label: 'no project' },
+];
+
 const readsMachine = (here: Place): boolean => here.kind !== 'shared';
 
 /** The places that a session in `project` sees: its layers, and what is of no project where it may read that. */
 export function sessionPlaces(env: NodeJS.ProcessEnv, project: Project | undefined): NotePlace[] {
 	const { layers, place } = sessionContext(env, project);
-	return [...layers.map((layer) => inLayer(env, layer)), ...(readsMachine(place) ? [machinePlace(env)] : [])];
+	return [...layers.map((layer) => placeInLayer(env, layer)), ...(readsMachine(place) ? [machinePlace(env)] : [])];
 }
 
 const holdsFiles = (dir: string | undefined): boolean => dir !== undefined && existsSync(dir) && readdirSync(dir).some((name) => !name.startsWith('.'));
@@ -59,21 +67,29 @@ const holdsFiles = (dir: string | undefined): boolean => dir !== undefined && ex
 /** Every place in the homes that a session at `here` reads: the Personal layers, the repository of each Agent, each other project with Notes, and what is of no project. */
 export function everyPlace(env: NodeJS.ProcessEnv, here: Place): NotePlace[] {
 	const stores = readRegistries(here.reads).flatMap(({ store }) => (store !== undefined && here.reads.includes(homeOfKey(env, store)) ? [store] : []));
-	const agents = [...new Set(stores)].map((key) => inLayer(env, projectLayerOfKey(homeOfKey(env, key), key)));
+	const agents = [...new Set(stores)].map((key) => placeInLayer(env, projectLayerOfKey(homeOfKey(env, key), key)));
 	const known = new Set(agents.map(({ dir }) => dir));
 	const others = here.reads
-		.flatMap((home) => allLayers(home).filter(({ name }) => name === 'project').map((layer) => inLayer(env, layer)))
+		.flatMap((home) => allLayers(home).filter(({ name }) => name === 'project').map((layer) => placeInLayer(env, layer)))
 		.filter(({ dir, deferred }) => !known.has(dir) && (holdsFiles(dir) || holdsFiles(deferred)));
 	const projects = [...agents, ...others].sort((a, b) => a.label.localeCompare(b.label));
-	return [...personalLayers(here).map((layer) => inLayer(env, layer)), ...projects, ...(readsMachine(here) ? [machinePlace(env)] : [])];
+	return [...personalLayers(here).map((layer) => placeInLayer(env, layer)), ...projects, ...(readsMachine(here) ? [machinePlace(env)] : [])];
 }
 
 /** The place of the project `key`, in the home of that project; refused where the session may not name it. */
 export function projectPlace(env: NodeJS.ProcessEnv, here: Place, key: string): NotePlace {
 	const home = homeOfKey(env, key);
 	if (!here.reads.includes(home)) throw new KalfaError(`${key} is no Shared project, and a session in one reads nothing of the Local home (ADR 0004): run this in that project, or outside every repository`);
-	return inLayer(env, projectLayerOfKey(home, key));
+	return placeInLayer(env, projectLayerOfKey(home, key));
+}
+
+/** The place for what belongs to the project in `folder`, also with no Note and no Agent; for a folder of no repository, or one that is gone, this machine's. */
+export function folderPlace(env: NodeJS.ProcessEnv, here: Place, folder: string): NotePlace {
+	const key = keyOfFolder(folder);
+	if (key !== undefined) return projectPlace(env, here, key);
+	if (!readsMachine(here)) throw new KalfaError(`${folder} is in no Shared project, and a session in one reads nothing of the Local home (ADR 0004): run this in that folder, or outside every repository`);
+	return machinePlace(env);
 }
 
 /** The Personal layer that a session at `here` writes to. */
-export const personalPlace = (env: NodeJS.ProcessEnv, here: Place): NotePlace => inLayer(env, personalLayers(here).at(-1)!);
+export const personalPlace = (env: NodeJS.ProcessEnv, here: Place): NotePlace => placeInLayer(env, personalLayers(here).at(-1)!);

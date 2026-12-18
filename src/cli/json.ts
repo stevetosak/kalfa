@@ -270,6 +270,8 @@ export interface NoteFolderJson {
 	dir: string;
 	/** What is written there: 1 the cards and deferred items from before the Note, 2 Notes. */
 	form: 1 | 2;
+	/** The folders given with `--folder` whose Notes lie there, as absolute paths; absent when there is none. */
+	folders?: string[];
 }
 
 /** With the exit code 3: `{ schema, conflicts: NoteConflictJson[] }`. Nothing was written. */
@@ -294,7 +296,7 @@ export function topicJson(kept: Kept<Topic>): TopicJson {
 	return { ...keptJson(kept), name, about, yours, made, booster };
 }
 
-export const noteFolderJson = ({ layer, key, shared, dir }: NotePlace, form: 1 | 2): NoteFolderJson => ({ layer, key, shared, dir, form });
+export const noteFolderJson = ({ layer, key, shared, dir }: NotePlace, form: 1 | 2, folders?: string[]): NoteFolderJson => ({ layer, key, shared, dir, form, folders });
 
 export const noteConflictJson = ({ id, why, note, topic }: Conflict): NoteConflictJson => ({ id, why, note: note && noteJson(note), topic: topic && topicJson(topic) });
 
