@@ -13,7 +13,7 @@
 // machine and out of the home, because a clone on another machine can still
 // have records of its own.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
@@ -258,7 +258,6 @@ function write({ main, layer, tasks }: TaskStore, record: NewText, what: string)
 		return written;
 	}
 	stateDir(main);
-	mkdirSync(tasks, { recursive: true });
-	writeFileSync(path, renderRecord(record));
+	writeWholeLocked(path, renderRecord(record));
 	return { ...record, path };
 }
