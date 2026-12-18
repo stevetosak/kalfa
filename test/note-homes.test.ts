@@ -33,7 +33,8 @@ test('each Note is in the home of its project, and from outside every repository
 });
 
 test('a session in a Shared project gets and names nothing of the Local home', async () => {
-	const { run, json, inShared, local, get } = await twoSides();
+	const world = await twoSides();
+	const { run, json, inShared, local, get } = world;
 	const before = stateOf(local);
 	const { version } = await get('bb01');
 	const { notes, places } = await json(inShared, ['list', '--everywhere', '--all']);
@@ -41,6 +42,8 @@ test('a session in a Shared project gets and names nothing of the Local home', a
 	const runs: [string[], string?][] = [
 		[['list', '--everywhere', '--all']],
 		[['show', 'bb01']],
+		[['list', '--folder', world.outside]],
+		[['list', '--folder', world.repos[1]!]],
 		[['change', 'bb01', '--title', 'x', '--operator']],
 		[['add', '--title', 'x', '--layer', 'machine']],
 		[['add', '--title', 'x', '--topic', 'b1']],
@@ -50,7 +53,7 @@ test('a session in a Shared project gets and names nothing of the Local home', a
 	];
 	for (const [args, stdin] of runs) {
 		const { code, out, err } = await run(inShared, args, stdin);
-		assert.equal(code === 0, args[0] === 'list', args.join(' '));
+		assert.equal(code === 0, args[0] === 'list' && !args.includes('--folder'), args.join(' '));
 		assert.ok(!/A quokka|Feed it|Quokka topic|no project/.test(out + err) && !`${out}${err}`.includes(local + '/'), `${args.join(' ')}: ${out}${err}`);
 	}
 	assert.equal(stateOf(local), before);

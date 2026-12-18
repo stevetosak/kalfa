@@ -194,7 +194,7 @@ while one that was sent cannot be called back.
 |---|---|
 | `kalfa planner note add` | adds a Note in `inbox`, or with `--state deferred [--when …]`; the body on stdin |
 | `kalfa planner note change <id>` | sets the fields it names; `--state done` and `dropped` need `--result` |
-| `kalfa planner note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere` |
+| `kalfa planner note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere`, `--folder` |
 | `kalfa planner note show <id>` | one Note whole |
 | `kalfa planner note apply` | several changes from a JSON document on stdin, for booster |
 | `kalfa planner note migrate` | the move of the old files |
@@ -270,6 +270,13 @@ what is of no project. booster watches them for a sign that
 something changed and then asks again; it reads no file in them. `form` is the form
 that is written there: 1 before the move, 2 after it.
 
+`kalfa planner note list --folder <path>`, which can be given several times, adds
+the place of the project in each folder, also of one with no Note and no Agent. A
+place then has `folders`, the absolute paths of those that belong to it. A folder
+in no repository, or one that is gone, belongs to the place of this machine. With
+this booster learns where the Notes of each of its Projects lie, which
+`kalfa notes` tells until it ends.
+
 `kalfa planner note show <id> --json` prints `{ schema, note }`. `kalfa planner note add --json`
 and `change --json` print the same with the Note as it is now, its new version
 included.
@@ -316,6 +323,12 @@ only change of its document, since no commit spans both.
   `personal` and `machine`; a `key` beside it goes into the file, since the folder
   does not say it. A Personal layer named from outside every repository is the one
   of the Local home.
+- **A yes from another machine.** A `set` of `ready` on a Note that is ready
+  already changes nothing on the machine that `ready.machine` names. On another
+  one it needs `--operator` too, and gives `ready` anew with this machine and the
+  time of now, since only the machine named there starts the work. A yes that names
+  no machine stays as it is: it can be of this one, and a new time would start the
+  work twice.
 - **What follows from the state.** The condition goes when a Note goes to the inbox
   or to ready, and the yes when it leaves ready for the inbox or is deferred. A
   closed Note keeps both.

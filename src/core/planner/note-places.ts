@@ -8,6 +8,7 @@ import { readRegistries } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
 import { allLayers, deferredDir, type Layer, NOTES_FOLDER, projectLayerOfKey } from '../memory/home.ts';
 import { homeOfKey, personalLayers, type Place, placeOf, twoHomes } from '../memory/homes.ts';
+import { keyOfFolder } from '../memory/notes.ts';
 import { sessionContext } from '../memory/session-layers.ts';
 import type { Project } from '../project.ts';
 
@@ -73,6 +74,14 @@ export function projectPlace(env: NodeJS.ProcessEnv, here: Place, key: string): 
 	const home = homeOfKey(env, key);
 	if (!here.reads.includes(home)) throw new KalfaError(`${key} is no Shared project, and a session in one reads nothing of the Local home (ADR 0004): run this in that project, or outside every repository`);
 	return inLayer(env, projectLayerOfKey(home, key));
+}
+
+/** The place for what belongs to the project in `folder`, also with no Note and no Agent; for a folder of no repository, or one that is gone, this machine's. */
+export function folderPlace(env: NodeJS.ProcessEnv, here: Place, folder: string): NotePlace {
+	const key = keyOfFolder(folder);
+	if (key !== undefined) return projectPlace(env, here, key);
+	if (!readsMachine(here)) throw new KalfaError(`${folder} is in no Shared project, and a session in one reads nothing of the Local home (ADR 0004): run this in that folder, or outside every repository`);
+	return machinePlace(env);
 }
 
 /** The Personal layer that a session at `here` writes to. */
