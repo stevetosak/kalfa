@@ -1,7 +1,7 @@
 // The tree of commands (ADR 0007): the names, the help for each audience, a
 // Module that is off, a wrong name, and the count of the old names.
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { commands, main } from '../src/cli/main.ts';
@@ -125,6 +125,12 @@ test('each use of an old name is counted by name and day, and kalfa setup doctor
 	assert.deepEqual(oldNamesUsed(env).map(({ name, count }) => [name, count]), [['task list', 2]]);
 	assert.match((await run(['setup', 'doctor'], env, cwd)).out, /\nold command names: 1 in use in the last 14 days.*\n {2}kalfa task list: 2 times, last on \d{4}-\d\d-\d\d\n/);
 	assert.doesNotMatch((await run(['setup', 'doctor'], undefined, cwd)).out, /old command names/);
+});
+
+test('an uninstall by its old name leaves no count behind', async () => {
+	const env = { HOME: tempDir() };
+	assert.equal((await run(['uninstall'], env)).code, 0);
+	assert.equal(existsSync(join(env.HOME, '.cache', 'kalfa')), false);
 });
 
 test('a use older than 14 days is neither shown nor kept, and a count that cannot be written stops nothing', () => {

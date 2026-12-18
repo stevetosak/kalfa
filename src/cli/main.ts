@@ -63,11 +63,9 @@ async function runCommand(called: Called, io: Io): Promise<number> {
 	}
 }
 
-/** Counts the use of an old name, and says the new one where somebody reads it. It comes last, since booster takes the first line of stderr as the reason of a failure. */
+/** Says the new name where somebody reads it. It comes last, since booster takes the first line of stderr as the reason of a failure. */
 function noteOldName({ entry, args, old }: Called, io: Io): void {
-	if (!old) return;
-	countOldName(io.env, old.name);
-	if (entry.command.audience !== 'program' && !args.includes('--json')) io.err(`kalfa ${old.name} is now kalfa ${entry.name}`);
+	if (old && entry.command.audience !== 'program' && !args.includes('--json')) io.err(`kalfa ${old.name} is now kalfa ${entry.name}`);
 }
 
 function findCalled(argv: readonly string[], asksHelp: boolean): Found {
@@ -119,6 +117,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
 		io.out(commandHelp(found.entry));
 		return 0;
 	}
+	// Before the run, since an uninstall takes the count away with the rest of the cache.
+	if (found.old) countOldName(io.env, found.old.name);
 	const code = await runCommand(found, io);
 	noteOldName(found, io);
 	return code;
