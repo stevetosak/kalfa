@@ -316,6 +316,21 @@ only change of its document, since no commit spans both.
   with `topic` in place of `note`. An `add` whose id another Note has is refused
   with the exit code 1, and so is a change of a file that cannot be read, which is
   never reported as `gone`.
+- **The expected home.** An `add`, a `change` and a `topic` can say beside the
+  `base` in which home the caller expects the text to land, `shared` or `local`:
+
+  ```json
+  { "change": "3f9a01bc", "base": "b1946ac92492d234", "expectedHome": "local", "set": { "goal": "…" } }
+  ```
+
+  Between the list and the `apply` a `kalfa sync add` can make the project Shared,
+  and the text would then go to the other machines without the question to the
+  Operator. The `base` does not show it, since the file moves with the same text.
+  So kalfa compares the home under the same lock, for the place where it would
+  write the file, also when the change names none. Without the field nothing is
+  compared, and neither is a change that writes nothing, such as a repeated `add`.
+  The field names what the Operator was shown: after a conflict it becomes another
+  one only with their yes, never from the Note in the answer.
 - **Words.** An entry of `words` can bring its `written`, which then stays as it is:
   words that are merged, or were written while kalfa did not answer, keep their
   time. Two new entries of one Note never get the same time.
@@ -346,6 +361,8 @@ kalfa then refuses what an agent may not change.
 
 A stale `base` gives the exit code 3 and `{ schema, conflicts: [{ id, why, note }] }`
 on stdout, where `why` is `changed` or `gone` and `note` is the Note as it is now.
+A home other than the expected one gives the same with the `why` `home`, without a
+`note` for what is new. It is looked at once no `base` of the document is stale.
 Any other refusal has the exit code 1 and one line on stderr, as every command
 does. The commit messages and the error lines name ids and fields, never a text.
 

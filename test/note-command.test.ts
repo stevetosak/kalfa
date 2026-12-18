@@ -279,6 +279,8 @@ test('a document or a field that is wrong is refused whole, with its name and ne
 		[on({ condition: 'secret' }), /3f9a01bc: only a deferred Note has a condition/],
 		[on({ result: 'secret' }), /only a Note that is done or dropped has a result/],
 		[on({ topic: 'none' }), /3f9a01bc: no topic none in the home/],
+		[document([{ change: '3f9a01bc', base: version, expectedHome: 'secret', set: { goal: 'x' } }]), /changes\.0: expectedHome/],
+		[document([{ remove: '3f9a01bc', base: version, expectedHome: 'local' }]), /Unrecognized key: "expectedHome"/],
 		[add({ id: 'topic-1' }), /an id does not start with topic-/],
 		[add({ id: '../x' }), /an id is letters, digits and dashes/],
 		[add({ key: '../../x' }), /a project is named by its key/],
@@ -296,6 +298,17 @@ test('a document or a field that is wrong is refused whole, with its name and ne
 	assert.match(await refusal(shop, ['add', '--title', 'x', '--state', 'done']), /close it with change/);
 	assert.equal((await run(outside, ['change', 'none', '--title', 'x'])).code, 1);
 	assert.equal(stateOf(home), before);
+});
+
+test('on a machine with one home every text is expected in the Local one', async () => {
+	const { apply, run, get, outside, home } = await moved();
+	const { version } = await get('3f9a01bc');
+	const change = (expectedHome: string) => ({ change: '3f9a01bc', base: version, expectedHome, set: { goal: 'G' } });
+	const before = stateOf(home);
+	const { code, out } = await run(outside, ['apply', '--operator', '--json'], document([change('shared')]));
+	assert.deepEqual([code, JSON.parse(out)], [3, { schema: 2, conflicts: [{ id: '3f9a01bc', why: 'home', note: await get('3f9a01bc') }] }]);
+	assert.equal(stateOf(home), before);
+	assert.equal((await apply([change('local')])).notes[0]!.goal, 'G');
 });
 
 test('a key moves a Note to that project, and no key to this machine', async () => {

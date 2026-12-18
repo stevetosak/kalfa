@@ -37,21 +37,31 @@ const topicSet = z.strictObject({ ...placeFields, name: line.optional(), about: 
 export type TopicSet = z.infer<typeof topicSet>;
 
 const version = z.string().min(1);
+/** A word and no boolean: a program that leaves out an empty value would leave out `false`, and with it the guard. */
+const homeName = z.enum(['shared', 'local']);
+export type HomeName = z.infer<typeof homeName>;
+
+/** The home that the caller expects the text to land in; without it nothing is compared. */
+const expectation = { expectedHome: homeName.optional() };
+interface Expectation {
+	expectedHome?: HomeName;
+}
+
 const changeSchemas = {
-	add: z.strictObject({ add: z.strictObject({ ...noteFields, id: noteId }) }),
-	change: z.strictObject({ change: z.string().min(1), base: version.optional(), set: noteSet }),
+	add: z.strictObject({ add: z.strictObject({ ...noteFields, id: noteId }), ...expectation }),
+	change: z.strictObject({ change: z.string().min(1), base: version.optional(), ...expectation, set: noteSet }),
 	/** A topic by `topic-<id>`, since a Note can have the same id. */
 	remove: z.strictObject({ remove: z.string().min(1), base: version }),
 	/** Without a base it makes the topic. */
-	topic: z.strictObject({ topic: topicId, base: version.optional(), set: topicSet }),
+	topic: z.strictObject({ topic: topicId, base: version.optional(), ...expectation, set: topicSet }),
 };
 
 export type NoteChange =
-	| { add: NoteSet & { id: string } }
+	| ({ add: NoteSet & { id: string } } & Expectation)
 	/** Without a base it is made on the Note as it is now. */
-	| { change: string; base?: string; set: NoteSet }
+	| ({ change: string; base?: string; set: NoteSet } & Expectation)
 	| { remove: string; base: string }
-	| { topic: string; base?: string; set: TopicSet };
+	| ({ topic: string; base?: string; set: TopicSet } & Expectation);
 
 /** Checks one change, which `where` names in a message. A block `booster` comes back as it was given. */
 export function checkChange(change: Record<string, unknown>, where = ''): NoteChange {
@@ -76,7 +86,7 @@ export function parseChanges(data: unknown, schemaNumber: number): NoteChange[] 
 /** A check gives an object with its known keys first; the block stays in the order that booster wrote. */
 function withRawBooster(checked: NoteChange, raw: Record<string, unknown>): NoteChange {
 	const blockIn = (fields: unknown) => (fields as { booster?: NoteSet['booster'] }).booster;
-	if ('add' in checked) return checked.add.booster ? { add: { ...checked.add, booster: blockIn(raw.add) } } : checked;
+	if ('add' in checked) return checked.add.booster ? { ...checked, add: { ...checked.add, booster: blockIn(raw.add) } } : checked;
 	if ('remove' in checked || !checked.set.booster) return checked;
 	return { ...checked, set: { ...checked.set, booster: blockIn(raw.set) } } as NoteChange;
 }

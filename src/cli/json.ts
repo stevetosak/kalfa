@@ -278,8 +278,9 @@ export interface NoteFolderJson {
 export interface NoteConflictJson {
 	/** `topic-<id>` for a topic. */
 	id: string;
-	why: 'changed' | 'gone';
-	/** The Note, or the topic, as it is now; absent when it is gone. */
+	/** `home`: its text would land in another home than `expectedHome` names. */
+	why: 'changed' | 'gone' | 'home';
+	/** The Note, or the topic, as it is now; absent when there is none. */
 	note?: NoteJson;
 	topic?: TopicJson;
 }

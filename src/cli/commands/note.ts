@@ -122,10 +122,17 @@ function noteText(kept: Kept<Note>): string {
 	].join('\n\n');
 }
 
+/** A conflict, for a person. */
+function conflictText({ why, note, topic }: Conflict): string {
+	if (why === 'gone') return 'is gone';
+	if (why === 'home') return 'would land in another Memory home than the change expects';
+	return `changed since that version (now ${(note ?? topic)!.version})`;
+}
+
 /** Says what the changes conflict with, and gives the exit code. */
 function printConflicts(io: Io, conflicts: readonly Conflict[], json: boolean | undefined): number {
 	if (json) printJson(io, { conflicts: conflicts.map(noteConflictJson) });
-	else for (const { id, why, note, topic } of conflicts) io.err(`${NAME}: ${id} ${why === 'gone' ? 'is gone' : `changed since that version (now ${(note ?? topic)!.version})`}; nothing was written`);
+	else for (const conflict of conflicts) io.err(`${NAME}: ${conflict.id} ${conflictText(conflict)}; nothing was written`);
 	return CONFLICT;
 }
 
