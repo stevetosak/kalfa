@@ -27,11 +27,12 @@ import { type Command, type CommandGroup, commandGroup, type ModuleCommands, par
 import { listAgents } from '../../src/cli/commands/agent.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
+import { firstOf, plural, printDetail, printList, say } from '../../src/cli/output.ts';
 import { goOnHere, heldSide, heldThread, knowsOthers, moveSide } from './elsewhere.ts';
 import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, goOnNudge, leaveEnds, nudgesOf, recordDeliveries, renudgeDue, takeNudge } from './nudge.ts';
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
 import { applyVerb, checkWritable, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
-import { requestDetailJson, requestJson, threadLine, threadText, waitLine } from './view.ts';
+import { requestDetailJson, requestJson, threadDetail, threadItem, waitLine } from './view.ts';
 import type { StartDeps, Started, Work } from './start.ts';
 import { startThreadWorker, startWorker, type WorkerDeps, type WorkerOrder } from './worker.ts';
 
@@ -105,7 +106,7 @@ function parentOf(ctx: Context, agent: string, named: string | undefined, thread
 
 /** Refuses a request to an Agent that does not exist, and one whose text would cross the boundary between the two homes (ADR 0004). */
 function refuseCrossing({ agents, agent, agentHome, place }: Context, to: string): void {
-	if (!agentNamed(agents, to)) throw new KalfaError(`no Agent ${to} in the registry (kalfa agents list)`);
+	if (!agentNamed(agents, to)) throw new KalfaError(`no Agent ${to} in the registry\nAll of them: kalfa agents list`);
 	if (!agentNamed(agents, to, agentHome)) {
 		throw new KalfaError(`a request thread lies in the home of both its Agents, and one of ${agent} and ${to} has a Shared project, the other a Local one: no request goes between them (ADR 0004); tell the Operator, who carries it by hand`);
 	}
@@ -160,12 +161,15 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 			writeThread(next, `request ${verb} ${id} (${side === 'operator' ? 'the Operator' : ctx.agent})`);
 			return { thread, side, next };
 		});
-		io.out(`'${id}' is ${next.status} now.`);
+		say(io, `'${id}' is ${next.status} now.`);
 		const deliveries = deliverAll(nudgesOf(next, verb, side, thread), ctx.delivery());
 		const { thread: written, lines } = recordDeliveries(next, deliveries, verb === 'release', now());
-		for (const line of lines) io.out(line);
-		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host(), io.env)]) io.out(line);
-		if (verb === 'take') io.out(`\n${threadText(next)}`);
+		for (const line of lines) say(io, line);
+		if (verb === 'done' || verb === 'drop') for (const line of [...leaveEnds(written, ctx.session, ctx.delivery()), ...closeSessions(written, ctx.host(), io.env)]) say(io, line);
+		if (verb === 'take') {
+			say(io, '');
+			printDetail(io, threadDetail(next));
+		}
 		return 0;
 	};
 }
@@ -366,8 +370,13 @@ async function list(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		printJson(io, { requests: threads.map(requestJson), problems: scan.problems });
 		return 0;
 	}
-	if (!threads.length) io.out(values.all ? 'no request threads' : 'no live request threads (--all shows the finished ones)');
-	for (const thread of threads) io.out(threadLine(thread, io.env));
+	const ended = scan.threads.filter((thread) => !isLive(thread)).length;
+	const { shown, left } = firstOf(threads, values.all, 'live requests');
+	printList(io, {
+		title: ['Requests', `${scan.threads.length - ended} live, ${ended} ended`],
+		groups: [{ items: shown.map((thread) => threadItem(thread, io.env)) }],
+		left: [...left, ...(ended && !values.all ? [`${plural(ended, 'ended request')} left out: --all`] : [])],
+	});
 	for (const problem of scan.problems) io.err(`kalfa: thread left out: ${problem}`);
 	return 0;
 }
@@ -378,7 +387,7 @@ async function show(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	if (!id || positionals.length > 1) throw new UsageError("give one thread's id");
 	const thread = readThread(contextOf(io, hostOf).place.reads, id);
 	if (values.json) printJson(io, { request: requestDetailJson(thread) });
-	else io.out(threadText(thread));
+	else printDetail(io, threadDetail(thread));
 	return 0;
 }
 
@@ -395,22 +404,24 @@ export function requestCommand(hostOf: HostOf = agentHostOf): CommandGroup {
 		name: 'request',
 		old: 'request',
 		commands: [
-			{ name: 'list', audience: 'person', summary: 'The requests between Agents that go on', usage: '[--all] [--json]', run: (args, io) => list(args, io, hostOf) },
+			{ name: 'list', audience: 'person', summary: 'The requests between Agents that go on', usage: '[--all] [--json]', options: [['--all', 'those that ended too']], run: (args, io) => list(args, io, hostOf) },
 			{ name: 'show', audience: 'person', summary: 'One request, with what each side wrote', usage: '<id> [--json]', run: (args, io) => show(args, io, hostOf) },
-			{ name: 'release', audience: 'person', summary: 'Let a request go on that waits for you', usage: "<id>   (the Operator only: a request that waits past its chain's hops goes on)", run: act('release', hostOf) },
-			{ name: 'new', audience: 'agent', summary: 'Ask another Agent for work that it owns', usage: '--to <agent> --summary "<one line>" [--for <thread>]   (the request on stdin: what, why, which commit, the proof wanted)', run: (args, io) => create(args, io, hostOf) },
-			{ name: 'take', audience: 'agent', summary: 'Take a request: the proof of delivery', usage: '<id>   (the receiving Agent, at once)', run: act('take', hostOf) },
-			{ name: 'ask', audience: 'agent', summary: 'Ask the Agent back', usage: '<id>   (the receiving Agent; the question on stdin)', run: act('ask', hostOf) },
-			{ name: 'note', audience: 'agent', summary: 'Note a step of the work', usage: '<id>   (the receiving Agent; the step on stdin)', run: act('note', hostOf) },
-			{ name: 'answer', audience: 'agent', summary: 'Answer a request, with the proof', usage: '<id>   (the receiving Agent; the answer with its proof on stdin)', run: act('answer', hostOf) },
-			{ name: 'reply', audience: 'agent', summary: 'Reply to a question', usage: '<id>   (the asking Agent; the reply on stdin)', run: act('reply', hostOf) },
-			{ name: 'done', audience: 'agent', summary: 'Close a request once its proof is checked', usage: '<id>   (the asking Agent)', run: act('done', hostOf) },
-			{ name: 'drop', audience: 'agent', summary: 'Drop a request, with the reason', usage: '<id> "<why>"   (either side)', run: act('drop', hostOf) },
+			{ name: 'release', audience: 'person', summary: 'Let a request go on that waits for you', usage: '<id>', about: 'Yours alone: an agent is refused it. A request past the third one of its chain waits for it.', run: act('release', hostOf) },
+			{ name: 'new', audience: 'agent', summary: 'Ask another Agent for work that it owns', usage: '--to <agent> --summary "<one line>" [--for <thread>]', about: 'The request comes on stdin: what, why, which commit, the proof wanted.', run: (args, io) => create(args, io, hostOf) },
+			{ name: 'take', audience: 'agent', summary: 'Take a request: the proof of delivery', usage: '<id>', about: 'For the receiving Agent, at once.', run: act('take', hostOf) },
+			{ name: 'ask', audience: 'agent', summary: 'Ask the Agent back', usage: '<id>', about: 'For the receiving Agent; the question comes on stdin.', run: act('ask', hostOf) },
+			{ name: 'note', audience: 'agent', summary: 'Note a step of the work', usage: '<id>', about: 'For the receiving Agent; the step comes on stdin.', run: act('note', hostOf) },
+			{ name: 'answer', audience: 'agent', summary: 'Answer a request, with the proof', usage: '<id>', about: 'For the receiving Agent; the answer with its proof comes on stdin.', run: act('answer', hostOf) },
+			{ name: 'reply', audience: 'agent', summary: 'Reply to a question', usage: '<id>', about: 'For the asking Agent; the reply comes on stdin.', run: act('reply', hostOf) },
+			{ name: 'done', audience: 'agent', summary: 'Close a request once its proof is checked', usage: '<id>', about: 'For the asking Agent.', run: act('done', hostOf) },
+			{ name: 'drop', audience: 'agent', summary: 'Drop a request, with the reason', usage: '<id> "<why>"', about: 'For either side.', run: act('drop', hostOf) },
 			{
 				name: 'nudge',
 				audience: 'program',
 				summary: 'Nudge each Agent that has not taken its request',
-				usage: "[<id> [--here]]   (each receiver that has not taken its thread for 5 minutes, or the one of <id> at once; --here, after the Operator's yes: a request session on this machine goes on with a thread that one on another machine holds)",
+				usage: '[<id> [--here]]',
+				about: 'It nudges each receiver that has not taken its thread for 5 minutes, or the one of <id> at once.',
+				options: [['--here', "after the Operator's yes: a request session on this machine goes on with a thread that one on another machine holds"]],
 				run: (args, io) => nudge(args, io, hostOf),
 			},
 		],
@@ -424,10 +435,17 @@ export function workerCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: Ho
 		audience: 'agent',
 		summary: 'Give work to a worker session, as a Task',
 		usage: [
-			'--branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"   (in this Agent\'s repository, from origin\'s default branch, in a worktree of its own; its result comes to this session as a prompt of its own, and a worker whose Done when holds closes its session)',
-			'--name <name> "<goal>" --done-when "<finish line>"   (work with no file of the repository as its result, such as research, a diagnosis or an install: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record)',
-			'--for <request> …   (the receiving Agent: the work of a request it took, with --branch or --name as above; its close reports in the thread)',
-			"--branch <name> | --name <name> --here   (after the Operator's yes: go on here with the open Task of a worker on another machine; with --for, also with a request that a session there holds)",
+			'--branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"',
+			'--name <name> "<goal>" --done-when "<finish line>"',
+			'--for <request> …',
+			'--branch <name> | --name <name> --here',
+		],
+		about: "The worker runs in this Agent's repository. Its result comes to this session as a prompt of its own, and a worker whose Done when holds closes its session.",
+		options: [
+			['--branch', "a worktree of its own on that branch, from origin's default branch or --base"],
+			['--name', 'work with no file of the repository as its result, such as research, a diagnosis or an install: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record'],
+			['--for', 'the receiving Agent: the work of a request it took, with --branch or --name as above; its close reports in the thread'],
+			['--here', "after the Operator's yes: go on here with the open Task of a worker on another machine; with --for, also with a request that a session there holds"],
 		],
 		old: [{ name: 'worker' }, { name: 'request worker', run: (args, io) => threadWorkerOnce(args, io, adapters, hostOf) }],
 		run: (args, io) => giveWork(args, io, adapters, hostOf),
@@ -441,9 +459,11 @@ export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
 		audience: 'agent',
 		summary: 'Give work with several parts to an orchestrator session',
 		usage: [
-			'--name <name> [--plan <path>] "<goal>" --done-when "<finish line>"   (a session the Operator talks to; its parts are workers and requests, and its result comes to this session as a prompt of its own; after a start the host refused, the same command runs again with the same Task)',
-			"--name <name> --here   (after the Operator's yes: go on here with the open Task of an orchestrator on another machine)",
+			'--name <name> [--plan <path>] "<goal>" --done-when "<finish line>"',
+			'--name <name> --here',
 		],
+		about: 'For a session the Operator talks to. The parts are workers and requests, and the result comes to this session as a prompt of its own. After a start that the host refused, the same command runs again with the same Task.',
+		options: [['--here', "after the Operator's yes: go on here with the open Task of an orchestrator on another machine"]],
 		old: [{ name: 'orchestrator' }],
 		run: (args, io) => orchestrate(args, io, hostOf),
 	};

@@ -46,6 +46,8 @@ const manifestSchema = z.strictObject({
 	schema: z.literal(1),
 	kind: z.enum(MODULE_KINDS).default('optional'),
 	description: z.string().min(1),
+	/** One line of at most 80 characters, for a Module that has no commands: the others have theirs in the tree of commands. */
+	summary: z.string().min(1).max(80).optional(),
 	/** What the Module does on a harness without each Capability; `kalfa setup doctor` lists it. */
 	needs: z
 		.array(z.strictObject({ capability: z.enum(Object.keys(CAPABILITIES) as [Capability, ...Capability[]]), without: z.string().min(1) }))

@@ -16,6 +16,7 @@ import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
 import { AGENTS_FILE, PROJECT_FILE } from '../../core/project.ts';
 import { loadSettings } from '../../core/settings.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
+import { printHeading, say } from '../output.ts';
 import { requireProject } from '../project.ts';
 
 const DEFAULT_PLANS = 'docs/**/*.md';
@@ -29,9 +30,9 @@ function moduleChoiceLines(catalog: ModuleCatalog, chosen: readonly string[]): s
 	const machine = namesOn(catalog, 'machine');
 	const others = catalog.modules.filter((module) => module.kind !== 'core').map((module) => module.name).filter((name) => !machine.includes(name) && !chosen.includes(name));
 	return [
-		`Modules on in every repository (machine settings): ${machine.length ? machine.join(', ') : 'none'}`,
+		`On in every repository (machine settings): ${machine.length ? machine.join(', ') : 'none'}`,
 		...chosen.filter((name) => machine.includes(name)).map((name) => `note: the machine settings turn ${name} on already; name it in ${PROJECT_FILE} only to turn it on for everyone who works here`),
-		`Modules you can turn on here: ${others.length ? `${others.join(', ')} (kalfa setup modules says what each does)` : 'none'}`,
+		`You can turn on here: ${others.length ? `${others.join(', ')} (kalfa setup modules says what each does)` : 'none'}`,
 	];
 }
 
@@ -42,6 +43,11 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 		summary: 'Make this repository a kalfa project',
 		old: [{ name: 'init' }],
 		usage: '[--module <name>]... [--plans <glob>]... [--dry-run]',
+		options: [
+			['--module', 'a Module to turn on here'],
+			['--plans', 'where the Plan pages are; docs/**/*.md when a Plan is there already'],
+			['--dry-run', 'shows the changes and writes nothing'],
+		],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, {
 				module: { type: 'string', multiple: true },
@@ -49,7 +55,7 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 				'dry-run': { type: 'boolean' },
 			});
 			const { root, file } = requireProject(io);
-			if (file) throw new KalfaError(`${PROJECT_FILE} exists already; edit its modules: (kalfa setup modules shows them), then run kalfa setup build`);
+			if (file) throw new KalfaError(`${PROJECT_FILE} exists already\nEdit its modules: (kalfa setup modules shows them), then run kalfa setup build`);
 			const modules = values.module ?? [];
 			const dirs = moduleDirs(io.env);
 			const notice = listNotice([{ where: '--module', names: modules }], coreIn(dirs));
@@ -81,15 +87,15 @@ export function initCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 				}
 			}
 
-			for (const change of changes) io.out(change.say);
-			for (const hint of hints) io.out(`note: ${hint}`);
-			for (const line of moduleChoiceLines(moduleCatalog(dirs, loadSettings(io.env), undefined), modules)) io.out(line);
+			say(io, ...changes.map((change) => change.say), ...hints.map((hint) => `note: ${hint}`));
+			printHeading(io, 'Modules');
+			say(io, ...moduleChoiceLines(moduleCatalog(dirs, loadSettings(io.env), undefined), modules), '');
 			if (values['dry-run']) {
-				io.out('dry run: nothing was written');
+				say(io, 'dry run: nothing was written');
 				return 0;
 			}
 			for (const change of changes) change.apply();
-			io.out(modules.length ? 'next: kalfa setup build' : `next: name Modules in ${PROJECT_FILE}, then kalfa setup build`);
+			say(io, modules.length ? 'next: kalfa setup build' : `next: name Modules in ${PROJECT_FILE}, then kalfa setup build`);
 			return 0;
 		},
 	};

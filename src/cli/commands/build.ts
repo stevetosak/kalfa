@@ -19,6 +19,7 @@ import { planProjectFiles } from '../../core/rules/files.ts';
 import { readPack } from '../../core/rules/pack.ts';
 import { cacheRoot, composeThirdParty } from '../../core/third-party.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
+import { plural, say } from '../output.ts';
 import { requireProject } from '../project.ts';
 
 /**
@@ -93,7 +94,7 @@ export function buildProject(
 		const skillsOf = new Map(fitted.map((fit) => [fit.source.name, fit.skills]));
 		const planned = planHarness(fitted.map(({ source }) => source), files, (source) => skillsOf.get(source.name) ?? [], rules);
 		const result = applyHarness(project.root, adapter.project, planned, previous.harnesses[adapter.name], options);
-		const lines = result.report.filter((line) => !line.endsWith('unchanged'));
+		const lines = result.report.filter((line) => !isUnchanged(line));
 		changes += lines.length;
 		report.push(`${adapter.name}:`, ...(result.report.length ? result.report : ['nothing to write']).map((line) => `  ${line}`));
 		state.harnesses[adapter.name] = result.state;
@@ -102,23 +103,48 @@ export function buildProject(
 	return { report, changes, state, notes };
 }
 
+const isUnchanged = (line: string): boolean => line.endsWith('unchanged');
+
+/** A report of files for a person: what changed, with one line on how many stay as they are under each heading. */
+export function changeLines(report: readonly string[]): string[] {
+	const lines: string[] = [];
+	let same = 0;
+	const endPart = () => {
+		if (same) lines.push(`  ${plural(same, 'file')} unchanged`);
+		same = 0;
+	};
+	for (const line of report) {
+		if (isUnchanged(line)) {
+			same++;
+			continue;
+		}
+		if (!line.startsWith(' ')) endPart();
+		lines.push(line);
+	}
+	endPart();
+	return lines;
+}
+
 export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
 		name: 'build',
 		audience: 'person',
 		summary: 'Write the files of the Modules and rules of this repository',
 		usage: '[--dry-run] [--force]',
+		options: [
+			['--dry-run', 'shows the changes and writes nothing'],
+			['--force', 'writes over a file that was changed by hand'],
+		],
 		old: [{ name: 'build' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' }, force: { type: 'boolean' } });
 			const project = requireProject(io);
 			const dirs = moduleDirs(io.env);
 			const run = buildProject(project, adapters, dirs, io.env, { dryRun: values['dry-run'], force: values.force });
-			for (const line of run.report) io.out(line);
-			for (const note of run.notes) io.out(`note: ${note}`);
+			say(io, ...changeLines(run.report), ...run.notes.map((note) => `note: ${note}`));
 			const notice = listNotice([projectList(project)], coreIn(dirs));
 			if (notice) io.err(`kalfa: ${notice}`);
-			if (values['dry-run']) io.out('dry run: nothing was written');
+			if (values['dry-run']) say(io, 'dry run: nothing was written');
 			return 0;
 		},
 	};

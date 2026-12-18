@@ -17,7 +17,7 @@ import { modulesCommand } from './module.ts';
 
 const root = () => packageRoot();
 
-export function setupCommands(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep>, homeSyncOf: HomeSyncOf): ModuleCommands {
+export function setupCommands(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep>, homeSyncOf: HomeSyncOf, branches: () => readonly ModuleCommands[]): ModuleCommands {
 	return commandGroup({
 		name: 'setup',
 		core: true,
@@ -25,7 +25,7 @@ export function setupCommands(adapters: ReadonlyMap<string, Adapter>, registry: 
 		commands: [
 			initCommand(adapters, moduleDirs),
 			buildCommand(adapters, moduleDirs),
-			modulesCommand(moduleDirs),
+			modulesCommand(moduleDirs, branches),
 			doctorCommand(adapters, moduleDirs, root, steps, undefined, homeSyncOf),
 			installCommand(adapters, moduleDirs, root, steps),
 			uninstallCommand(adapters, moduleDirs, steps),

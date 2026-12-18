@@ -68,10 +68,11 @@ export function machineNamed(name: string, home = tempDir()): NodeJS.ProcessEnv 
 	return { HOME: home, XDG_CONFIG_HOME: config };
 }
 
+/** Its screen has no width, so a test of what is said does not depend on where a line ends; test/output.test.ts has the widths. */
 export function captureIo(cwd: string, env: NodeJS.ProcessEnv = { HOME: tempDir() }, stdin = ''): CapturedIo {
 	const stdout: string[] = [];
 	const stderr: string[] = [];
-	return { cwd, env, stdout, stderr, stdin: async () => stdin, out: (text) => stdout.push(text), err: (text) => stderr.push(text) };
+	return { cwd, env, stdout, stderr, screen: { width: Number.POSITIVE_INFINITY, colour: false }, stdin: async () => stdin, out: (text) => stdout.push(text), err: (text) => stderr.push(text) };
 }
 
 /**
