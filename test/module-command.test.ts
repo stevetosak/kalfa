@@ -57,7 +57,7 @@ test('module list outside a repository and in one without kalfa.yaml says how Mo
 	assert.match(outside.out, /^on +gamma +machine settings +Gamma$/m);
 	assert.match(outside.out, /\nTurn one on in every repository: add it to modules: in \S+config\.yaml$/);
 	const bare = await list(tempRepo(), env);
-	assert.match(bare.out, /This repository has no kalfa\.yaml: kalfa setup init --module <name> turns Modules on for it\.$/);
+	assert.match(bare.out, /\nTurn one on here: kalfa setup init --module <name>, since this repository has no kalfa\.yaml$/);
 });
 
 test('module list --json: every Module with its folder, description and switches; absent values without a key', async () => {

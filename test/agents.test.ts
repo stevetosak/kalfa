@@ -183,7 +183,7 @@ test('kalfa agents list shows each Agent and this session\'s; --json pins the re
 	assert.deepEqual(JSON.parse(twice.stdout[0]!).problems, ['github.com/o/app has 2 owners (a, b); a repository has one']);
 	const none = captureIo(repo('app'), machine(null));
 	await listAgents.run([], none);
-	assert.match(none.stdout[0]!, /^no Agents: name them in .*agents\.yaml/);
+	assert.match(none.stdout[0]!, /^Agents · none here\n\nName them in .*agents\.yaml/);
 });
 
 test("kalfa setup doctor names each project of booster's list that no Agent owns, and goes on without booster", async () => {

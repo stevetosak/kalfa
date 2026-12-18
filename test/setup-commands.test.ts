@@ -104,7 +104,7 @@ test('link points the bin folder at this checkout, unlink removes only those lin
 	const linked = await run(linkCommand(() => pkg), tempDir(), [], env);
 	assert.match(linked.out, new RegExp(`link ${bin}/kalfa → ${pkg}/dist/kalfa\\.mjs\\nlink ${bin}/kalfa-hook → ${pkg}/dist/kalfa-hook`));
 	assert.equal((await run(linkCommand(() => pkg), tempDir(), [], env)).out, `kalfa runs from ${pkg}`, 'a second link changes nothing');
-	assert.match((await run(linkCommand(() => pkg), tempDir(), [], { ...env, PATH: '/nowhere' })).out, new RegExp(`\\n${bin} is not on PATH, so a shell does not find kalfa: .*~/\\.zprofile`));
+	assert.match((await run(linkCommand(() => pkg), tempDir(), [], { ...env, PATH: '/nowhere' })).out, new RegExp(`\\n${bin} is not on PATH, so a shell does not find kalfa\\. .*~/\\.zprofile.*\\n  export PATH="${bin}:\\$PATH"$`));
 
 	const other = checkout();
 	await assert.rejects(run(linkCommand(() => other), tempDir(), [], env), /links to .*; run kalfa setup unlink from that checkout first/);
@@ -143,7 +143,7 @@ test('doctor shows the install mode, the Capabilities that are off and whether t
 
 	mkdirSync(join(root, '.claude/rules'), { recursive: true });
 	writeFileSync(join(root, '.claude/rules/kalfa-guardrails-r.md'), 'mine\n');
-	assert.match(factLines((await run(doctor, root, [], env)).out), /build: problem: kalfa setup build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-r\.md: exists and kalfa did not write it/);
+	assert.match(factLines((await run(doctor, root, [], env)).out), /build: problem: kalfa setup build changed nothing:\n {2}- \.claude\/rules\/kalfa-guardrails-r\.md: exists and kalfa did not write it/);
 });
 
 test('doctor counts the core Modules in, and says which names in the lists can go', async () => {

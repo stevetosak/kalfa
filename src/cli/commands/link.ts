@@ -7,7 +7,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { KalfaError } from '../../core/errors.ts';
 import { samePath } from '../../core/same-path.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
-import { say } from '../output.ts';
+import { printText, say } from '../output.ts';
 
 export const LINKED = { kalfa: 'kalfa.mjs', 'kalfa-hook': 'kalfa-hook' } as const;
 
@@ -55,7 +55,10 @@ export function linkCommand(packageRoot: () => string): Command {
 				say(io, `link ${path} → ${target}`);
 			}
 			say(io, `kalfa runs from ${packageRoot()}`);
-			if (!isOnPath(bin, io.env)) say(io, `${bin} is not on PATH, so a shell does not find kalfa: add it in your shell's login profile (zsh, the shell of macOS: export PATH="${bin}:$PATH" in ~/.zprofile) and open a new shell`);
+			if (!isOnPath(bin, io.env)) {
+				say(io, `${bin} is not on PATH, so a shell does not find kalfa. Add this line to your shell's login profile (~/.zprofile for zsh, the shell of macOS) and open a new shell:`);
+				printText(io, `  export PATH="${bin}:$PATH"`);
+			}
 			return 0;
 		},
 	};
