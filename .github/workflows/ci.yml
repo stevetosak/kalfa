@@ -13,10 +13,16 @@
 # passed one, so a commit could be merged in the moment between "ready" and the
 # start of its run. A push to main does not run it again, since main takes only
 # a branch that is up to date with it, whose tree is the one that passed.
+# A change of prose alone (*.md, kalfa.yaml) takes no macOS runner: its
+# test-macos is the same steps once more on Linux, so the name has a result. When
+# the job that looks at the changed files fails, test-macos runs on macOS.
 #
-# The slow tests of the sync (npm run test:sync, test:built) run when the change
-# can reach them (scripts/sync-tests-needed.ts), always on main, and on macOS
-# each night.
+# The slow tests of the sync (npm run test:sync, test:built) run on Linux when the
+# change can reach them (scripts/sync-tests-needed.ts), and always on main. On
+# macOS they run each night and when the workflow is started by hand, never on a
+# pull request: a fault that only macOS shows is found after the merge. So before
+# an install on a Mac, start the whole test-macos:
+#   gh workflow run ci.yml --ref main
 name: ci
 on:
   pull_request:
@@ -25,6 +31,7 @@ on:
     branches: [main]
   schedule:
     - cron: '23 2 * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 # A newer push to a pull request, or its "ready", ends the run before it.
@@ -32,16 +39,34 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
+  changes:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      prose: ${{ steps.prose.outputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Is it prose alone?
+        id: prose
+        run: |
+          files=$(git diff --name-only --no-renames HEAD^1)
+          if grep -qvE '\.md$|^kalfa\.yaml$' <<< "$files"; then only=false; else only=true; fi
+          echo "only=$only" | tee -a "$GITHUB_OUTPUT"
   test:
     name: ${{ matrix.name }}
-    runs-on: ${{ matrix.name == 'test-macos' && 'macos-26' || 'ubuntu-24.04' }}
+    needs: changes
+    if: ${{ !cancelled() }} # also when "changes" failed or was not needed; without this the job would be skipped
+    runs-on: ${{ matrix.name == 'test-macos' && needs.changes.outputs.prose != 'true' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         name: >-
           ${{ fromJSON(
-            github.event_name == 'schedule' && '["test-macos"]' ||
+            (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["test-macos"]' ||
             (github.event_name == 'push' || github.event.pull_request.draft) && '["test"]' ||
             '["test", "test-macos"]'
           ) }}
@@ -65,11 +90,11 @@ jobs:
       - run: npm run typecheck
       - name: Unit and Adapter contract tests
         run: npm test
-      - name: Can this change reach the sync?
+      - name: Do the slow tests of the sync run here?
         id: sync
         if: github.event_name == 'pull_request'
         run: |
-          tests=$(node scripts/sync-tests-needed.ts HEAD^1)
+          if [ "$RUNNER_OS" = macOS ]; then tests=false; else tests=$(node scripts/sync-tests-needed.ts HEAD^1); fi
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
       - name: Slow tests of the sync
         if: steps.sync.outputs.tests != 'false'
