@@ -16,6 +16,8 @@ commands:
     - kalfa planner task list
     - kalfa planner task show*
     - kalfa planner recap*
+    - kalfa planner note list*
+    - kalfa planner note show *
     # The old names (ADR 0007), until no caller has one.
     - kalfa plan list*
     - kalfa plan show *

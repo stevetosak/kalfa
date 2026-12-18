@@ -103,7 +103,7 @@ export function readOldTopic(data: Record<string, unknown>, path: string, id: st
 	return said<Topic>({ schema: 2, id, key, name, about, yours: yours?.length ? yours : undefined, made, booster: blockOf({ project, local, unknown: filled(unknown) }) });
 }
 
-/** The header of a deferred item, as `kalfa defer` writes it (modules/plans/deferred.ts). */
+/** The header of a deferred item, as `kalfa defer` writes it (modules/planner/deferred.ts). */
 const itemSchema = z.strictObject({
 	schema: z.literal(1),
 	status: z.enum(['open', 'taken', 'dropped']),

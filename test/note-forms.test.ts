@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { renderItem } from '../modules/plans/deferred.ts';
+import { renderItem } from '../modules/planner/deferred.ts';
 import { commitHome, deferredDir, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { BEFORE_NOTES, HOME_FORMAT, homeFormat } from '../src/core/memory/home-format.ts';
 import { KNOWN_MACHINES } from '../src/core/memory/home-raise.ts';
