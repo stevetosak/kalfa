@@ -6,9 +6,8 @@
 # An account has at most 5 macOS runners at once, for all its repositories, so
 # there are no more than four jobs here.
 #
-# For as long as main requires "test-macos", a pull request that is ready for
-# review runs it too. A draft has no check of that name: GitHub takes a skipped
-# check for a passed one.
+# A red run is fixed at once. The agent that merged waits for the runs of its
+# merge commit, and each pull request has the check "macos-on-main" (ci.yml).
 name: macos
 on:
   push:
@@ -16,18 +15,15 @@ on:
   schedule:
     - cron: '23 2 * * *'
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 # On main a run goes on when the next one comes. Of those that wait, GitHub keeps
 # the newest, whose tree has the changes of all before it.
 concurrency:
   group: macos-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 jobs:
   unit:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -37,7 +33,6 @@ jobs:
       - name: Unit and Adapter contract tests
         run: npm test
   sync:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -52,7 +47,6 @@ jobs:
         env:
           NODE_OPTIONS: --test-shard=${{ matrix.shard }}
   built:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -81,16 +75,3 @@ jobs:
           node-version: 22
       - name: Clean-state smoke (Node 22)
         run: npm run smoke
-  test-macos:
-    name: ${{ github.event.pull_request.draft && 'macos-when-ready' || 'test-macos' }}
-    needs: [unit, sync, built]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          DRAFT: ${{ github.event.pull_request.draft }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "unit, sync, built: $RESULTS"
-          [ "$DRAFT" = true ] || [ "$RESULTS" = 'success success success' ]
