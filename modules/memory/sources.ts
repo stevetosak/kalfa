@@ -1,8 +1,9 @@
 // What the memory Module searches (ADR 0002): the Memory records and the
-// deferred items (the planner Module's list) of the layers a session sees, the
+// work that is no Task yet of what a session sees (the Notes of ADR 0006; in a
+// home from before them the deferred items alone), the
 // Task Records (the ones beside the open work, and the archive in the Memory
 // home), the repository's tracked Markdown and the old archives.
-// Each file becomes one or more chunks: a record or an item is one chunk, a Task Record
+// Each file becomes one or more chunks: a record, an item or a Note is one chunk, a Task Record
 // one per Section, a Markdown file one per heading (long ones split again).
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -15,9 +16,12 @@ import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import type { Project } from '../../src/core/project.ts';
 import { parseRecord } from '../../src/core/task-record.ts';
 import { archiveOf, markdownIn, readPlace, tasksLayer, taskStore } from '../../src/core/task-store.ts';
+import { isClosed, nameOfNote } from '../../src/core/planner/note.ts';
+import { formOf, notePathsIn, readNoteFile } from '../../src/core/planner/note-files.ts';
+import { sessionPlaces } from '../../src/core/planner/note-places.ts';
 import { parseItem } from '../planner/deferred.ts';
 
-export const SOURCE_KINDS = ['memory', 'deferred', 'task', 'doc', 'archive'] as const;
+export const SOURCE_KINDS = ['memory', 'deferred', 'note', 'task', 'doc', 'archive'] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export interface SourceFile {
@@ -45,7 +49,7 @@ export interface Chunk {
 	task?: string;
 	/** For a Memory record chunk: its id and its layer's label, so a search can mark it used. */
 	record?: RecordRef;
-	/** A Memory record or a deferred item that is closed (it no longer holds), or an archived Task Record: it ranks with the archive. */
+	/** A Memory record, a deferred item or a Note that is closed (it no longer holds), or an archived Task Record: it ranks with the archive. */
 	closed?: boolean;
 	/** The one machine a Memory record holds on. */
 	machine?: string;
@@ -102,6 +106,7 @@ export function listSources(scope: SourceScope): SourceFile[] {
 		for (const name of markdownIn(layer.dir)) add(join(layer.dir, name), 'memory', layer.label);
 		for (const name of markdownIn(deferredDir(layer))) add(join(deferredDir(layer), name), 'deferred', layer.label);
 	}
+	for (const place of sessionPlaces(scope.env, scope.project)) if (formOf(place.home) === 2) for (const path of notePathsIn(place)) add(path, 'note', place.label);
 
 	const project = scope.project;
 	if (!project || !projectLayer) return files;
@@ -234,6 +239,24 @@ function deferredChunks(file: SourceFile, text: string): Chunk[] {
 	];
 }
 
+/** A topic is no work, so it is no hit. */
+function noteChunks(file: SourceFile, text: string): Chunk[] {
+	const read = readNoteFile(text, file.path);
+	if (!('note' in read)) return [];
+	const { id, state, words = [], body, goal, doneWhen, condition, closed } = read.note;
+	const parts = [condition && `When: ${condition}`, ...words.map((one) => one.text), body, goal && `Goal: ${goal}`, doneWhen && `Done when: ${doneWhen}`, closed?.result && `Result: ${closed.result}`];
+	return [
+		{
+			id: `${file.path}#0`,
+			kind: 'note',
+			title: `Note (${state}): ${nameOfNote(read.note)}`,
+			text: parts.filter(Boolean).join('\n'),
+			ref: `kalfa planner note show ${id} (${file.label})`,
+			closed: isClosed(state),
+		},
+	];
+}
+
 function taskChunks(file: SourceFile, text: string): Chunk[] {
 	const id = basename(file.path, '.md');
 	const record = parseRecord(text, file.path, id);
@@ -272,6 +295,7 @@ export function chunksOf(file: SourceFile, problems: string[]): Chunk[] {
 		const text = readFileSync(file.path, 'utf8');
 		if (file.kind === 'memory') return memoryChunks(file, text);
 		if (file.kind === 'deferred') return deferredChunks(file, text);
+		if (file.kind === 'note') return noteChunks(file, text);
 		if (file.kind === 'task') return taskChunks(file, text);
 		return markdownChunks(file, text);
 	} catch (error) {

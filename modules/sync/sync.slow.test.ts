@@ -348,7 +348,7 @@ function holdNotes(m: Machine): () => void {
 }
 
 test('a note that changes after the commit of hand edits is never written over: the sync leaves it, and the next one takes it', async () => {
-	const { one, two } = await twoMachines();
+	const { one, two } = await twoMachines({ cards: true });
 	one.write({ [NOTE]: '{"text":"first"}' });
 	await one.synced();
 	await two.synced();
@@ -370,7 +370,7 @@ test('a note that changes after the commit of hand edits is never written over: 
 });
 
 test('a note that came without a commit in the place of one from the other machine stays too', async () => {
-	const { one, two } = await twoMachines();
+	const { one, two } = await twoMachines({ cards: true });
 	one.write({ [NOTE]: '{"text":"of one"}' });
 	await one.synced();
 	holdNotes(two);
@@ -380,7 +380,7 @@ test('a note that came without a commit in the place of one from the other machi
 });
 
 test('a note that does not hold still holds up no sync of the rest, and what is in a note or left of one is not looked at', async () => {
-	const { one, two } = await twoMachines();
+	const { one, two } = await twoMachines({ cards: true });
 	one.write({ [NOTE]: 'no JSON, as booster alone can say', [inProject('notes/about.md')]: 'no record' });
 	writeFileSync(join(one.home, inProject('notes/.n2.json')), 'half');
 	const release = holdNotes(one);
@@ -389,6 +389,19 @@ test('a note that does not hold still holds up no sync of the rest, and what is 
 	release();
 	assert.deepEqual((await two.synced()).changed, [NOTE, inProject('notes/about.md'), one.path('new')].sort((a, b) => (a < b ? -1 : 1)));
 	assert.ok(!existsSync(join(two.home, inProject('notes/.n2.json'))));
+});
+
+test('a file for Notes that nobody can read stops a home with Notes: it is not sent, and not taken in', async () => {
+	const { one, two, bare, tip } = await twoMachines();
+	const before = tip();
+	one.write({ [NOTE]: 'no JSON' });
+	const { outcome, reason } = await one.sync();
+	assert.equal(outcome, 'refused');
+	assert.match(reason!, /notes\/n1\.json: not valid JSON/);
+	assert.equal(tip(), before);
+	git(one.home, 'push', '-q', bare, 'HEAD:refs/heads/memory');
+	assert.notEqual((await two.sync()).outcome, 'synced');
+	assert.ok(!existsSync(join(two.home, NOTE)));
 });
 
 test('a sync that was killed while it moved the live files loses nothing: the next one brings both machines in step', async () => {

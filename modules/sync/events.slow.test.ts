@@ -22,11 +22,12 @@ import { captureIo, gitRepo, tempDir, tempRepo } from '../../test/helpers.ts';
 import { gets } from '../../test/shim-fixtures.ts';
 import { noteWork } from './apart.ts';
 import { runApart } from './background.ts';
+import { hasTurns } from './checkout-store.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { MACHINES, machinesOf } from './machines.ts';
 import { syncLock, waitingCommits } from './sync.ts';
 import { filesOf, git, inProject, KEY, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
-import { mergeDir, noteState, readState, waiterPath } from './sync-folder.ts';
+import { machineLockPath, mergeDir, noteState, readState, waiterPath } from './sync-folder.ts';
 
 const BIN = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url));
 
@@ -323,6 +324,9 @@ test("turns that end at the same moment send everything; a turn's end says nothi
 	await until(() => waitingCommits(one.home) === 0 && tip() === one.state().head, 'what the turns wrote is at the remote');
 	await two.synced();
 	assert.deepEqual(two.state(), one.state());
+
+	// What the machine says of itself goes out after the branch, in a push of its own.
+	await until(() => git(bare, 'for-each-ref', `${MACHINES}one`) !== '' && !hasTurns(one.home) && isFree(machineLockPath(one.home)), 'no push is at work any more');
 
 	// The remote stays as it is, and is not even asked: without it nothing fails.
 	const { tried } = readState(one.home);

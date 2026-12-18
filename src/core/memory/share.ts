@@ -12,7 +12,7 @@ import { basename, join, relative } from 'node:path';
 import { ownersOf, type RegistryMove, readRegistry, registryMove, registryPath } from '../agents.ts';
 import { KalfaError } from '../errors.ts';
 import { filesBelow } from '../files-below.ts';
-import { commitHome, commitsOf, heldBefore, type HomeCommit, homeLog, homeProblems, isCopied, isNote, isUnfinishedNote, type Layer, type LayerName, NOTES_FOLDER, personalLayer, projectLayerOfKey, recordPath } from './home.ts';
+import { commitHome, commitsOf, heldBefore, type HomeCommit, homeLog, homeProblems, isCopied, isNote, isUnfinishedNote, type Layer, type LayerName, personalLayer, projectLayerOfKey, recordPath } from './home.ts';
 import { isShared, type Place, type TwoHomes, twoHomes } from './homes.ts';
 
 /** How the commit that takes a project, or one record, out of the Local home starts; the history of a moved record goes on before it. */
@@ -107,22 +107,6 @@ export function planShare(homes: TwoHomes, { keys, personal = false, threads }: 
 	const share: Share = { layers: moved.filter(({ files }) => files.length), registry: registryMove(homes, keys), threads, known };
 	refuseClash(homes, share);
 	return share;
-}
-
-/**
- * What a preview says of booster's cards and topics that would leave with each
- * project; nothing for a project without one. booster sorts the cards of all
- * Local projects in one run, so a word of another Local project can be in one of
- * these, and kalfa reads none of them: the Operator has to look.
- */
-export function leavingNotes(home: string, { layers }: Pick<Share, 'layers'>): string[] {
-	const found = layers.map(({ label, dir, files }) => ({ label, dir: join(home, dir, NOTES_FOLDER), count: files.filter(isNote).length })).filter(({ count }) => count);
-	if (!found.length) return [];
-	return [
-		"Cards and topics of booster leave this machine too:",
-		...found.map(({ label, dir, count }) => `  ${label}: ${count} ${count === 1 ? 'file' : 'files'} in ${dir}`),
-		'Look at them in booster before --yes. Its sort reads all Local projects in one run, so a title, a goal or a topic can hold a word of another Local project; kalfa does not read them and cannot tell',
-	];
 }
 
 export const isEmptyShare = ({ layers, registry, threads }: Share): boolean => !layers.length && !registry && !threads.length;

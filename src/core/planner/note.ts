@@ -9,11 +9,12 @@
 // would cut to three. So does the block `booster`, which kalfa never reads.
 //
 // A message about a file names its path and its fields, never what it says.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
 import { isProjectKey } from '../memory/home.ts';
 import { NOTE_SCHEMA } from '../memory/home-raise.ts';
+import { oneLine } from '../one-line.ts';
 
 export const NOTE_STATES = ['inbox', 'deferred', 'ready', 'done', 'dropped'] as const;
 export type NoteState = (typeof NOTE_STATES)[number];
@@ -34,6 +35,8 @@ export const TOPIC_PREFIX = 'topic-';
 const plainId = z.string().regex(/^[0-9A-Za-z][0-9A-Za-z-]{0,79}$/, 'an id is letters, digits and dashes (at most 80)');
 export const noteId = plainId.refine((id) => !id.startsWith(TOPIC_PREFIX), `an id does not start with ${TOPIC_PREFIX}`);
 export const topicId = plainId;
+/** An id that two machines do not make twice, and that does not give the title away. */
+export const newNoteId = (): string => randomBytes(4).toString('hex');
 
 export const noteTime = z.iso.datetime({ offset: true, error: 'a time is ISO 8601 with its zone' });
 /** A machine by the name it had for whoever wrote it: booster took the one of the host, also where the settings of kalfa have another. */
@@ -106,6 +109,9 @@ const topicSchema = z.strictObject({
 });
 
 export type Topic = z.infer<typeof topicSchema>;
+
+/** What a list calls a Note: a raw one by the Operator's newest words, as on the board. */
+export const nameOfNote = ({ title, words }: Pick<Note, 'title' | 'words'>): string => title ?? oneLine(words?.[0]?.text ?? '', 80);
 
 /** For the snapshot of the home's formats. */
 export const noteFormats = { Note: noteSchema, topic: topicSchema };

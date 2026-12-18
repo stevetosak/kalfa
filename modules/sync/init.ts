@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { readRegistry } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { allLayers, commitHandEdits, commitHome } from '../../src/core/memory/home.ts';
+import { homeFormat } from '../../src/core/memory/home-format.ts';
 import { type TwoHomes, withHomesLock } from '../../src/core/memory/homes.ts';
 import { copyToShared, isEmptyShare, moveShare, newFiles, planShare, removeFromLocal, type Share } from '../../src/core/memory/share.ts';
 import { loadSettings } from '../../src/core/settings.ts';
@@ -131,7 +132,7 @@ export async function planRest(homes: TwoHomes, threadsOf: ThreadsOf): Promise<I
 	const share = planImport(homes, threadsOf);
 	const files = newFiles(share).map((path) => ({ path, content: readFileSync(join(homes.local, path)) }));
 	const paths = files.map(({ path }) => path);
-	return { share, findings: await scanForSecrets(files.map(({ path, content }) => ({ file: path, text: content.toString('utf8') }))), faults: faultsOf(paths, files) };
+	return { share, findings: await scanForSecrets(files.map(({ path, content }) => ({ file: path, text: content.toString('utf8') }))), faults: faultsOf(paths, files, homeFormat(homes.local)) };
 }
 
 /** Moves it. */

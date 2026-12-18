@@ -117,8 +117,12 @@ function timed(words: NonNullable<NoteSet['words']>, now: Date): Words {
 
 const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** Whether a set of ready gives the yes anew: the one that it has names another machine, and only the one it names starts the work. One that names none can be of this machine, where a new time would start the work twice. */
+const isTakenOver = ({ state, ready }: Note, set: NoteSet, { machine }: Writer): boolean => set.state === 'ready' && state === 'ready' && ready?.machine !== undefined && ready.machine !== machine;
+
 /** The state with what belongs to it: the yes and its time, the close and its result, the condition. */
-function stateFields(was: Note, set: NoteSet, { now, machine }: Writer): Pick<Note, 'state' | 'ready' | 'closed' | 'condition'> {
+function stateFields(was: Note, set: NoteSet, writer: Writer): Pick<Note, 'state' | 'ready' | 'closed' | 'condition'> {
+	const { now, machine } = writer;
 	const state = set.state ?? was.state;
 	const isMoved = state !== was.state;
 	const at = timeText(now);
@@ -128,7 +132,7 @@ function stateFields(was: Note, set: NoteSet, { now, machine }: Writer): Pick<No
 	const closed = isClosed(state) ? without({ at: isMoved || !was.closed ? at : was.closed.at, result: setTo(set.result, isMoved ? undefined : was.closed?.result) }) : undefined;
 	return {
 		state,
-		ready: state === 'ready' ? (isMoved || !was.ready ? without({ at, machine }) : was.ready) : isClosed(state) ? was.ready : undefined,
+		ready: state === 'ready' ? (isMoved || !was.ready || isTakenOver(was, set, writer) ? without({ at, machine }) : was.ready) : isClosed(state) ? was.ready : undefined,
 		closed,
 		condition: keepsCondition ? setTo(set.condition, was.condition) : undefined,
 	};
@@ -159,7 +163,7 @@ const blank = (id: string, { now, machine }: Writer): Note => ({ schema: 2, id, 
 /** The Note after a change; refused when the writer has no right to it, or when it fits no state. */
 export function changedNote(was: Note, set: NoteSet, writer: Writer): Note {
 	const { id } = was;
-	if (set.state === 'ready' && was.state !== 'ready') onlyOperator(writer, id, 'ready');
+	if (set.state === 'ready' && (was.state !== 'ready' || isTakenOver(was, set, writer))) onlyOperator(writer, id, 'ready');
 	const words = set.words === undefined ? was.words : set.words ? timed(set.words, writer.now) : undefined;
 	if (!isSame(words, was.words)) onlyOperator(writer, id, 'a change of its words');
 	if (set.yours !== undefined && !isSame(set.yours ?? undefined, was.yours)) onlyOperator(writer, id, 'what is listed in yours');

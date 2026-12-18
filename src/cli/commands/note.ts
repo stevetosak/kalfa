@@ -2,16 +2,15 @@
 // change may do is the store's to say (src/core/planner); here are the options,
 // and what is printed. An agent's shell refuses --operator (the planner Module);
 // without it the store refuses what is the Operator's alone.
-import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 import { KalfaError } from '../../core/errors.ts';
 import { thisMachine } from '../../core/machine-name.ts';
 import { isShared, type Place, placeOfProject } from '../../core/memory/homes.ts';
-import { isClosed, type Note, NOTE_STATES, type NoteState } from '../../core/planner/note.ts';
+import { isClosed, nameOfNote, newNoteId, type Note, NOTE_STATES, type NoteState } from '../../core/planner/note.ts';
 import { checkChange, type NoteChange, type NoteSet, parseChanges } from '../../core/planner/note-changes.ts';
 import { formOf, type Kept, type NoteScan, scanNotes } from '../../core/planner/note-files.ts';
-import { everyPlace, NOTE_LAYERS, type NotePlace, sessionPlaces } from '../../core/planner/note-places.ts';
+import { everyPlace, folderPlace, NOTE_LAYERS, type NotePlace, sessionPlaces } from '../../core/planner/note-places.ts';
 import { applyChanges, type ChangeRun, type Conflict, type Outcome } from '../../core/planner/note-store.ts';
-import { oneLine } from '../../core/one-line.ts';
 import { loadProject } from '../../core/project.ts';
 import { type Command, commandGroup, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
@@ -94,11 +93,9 @@ function fieldsOf(values: FieldValues): NoteSet {
 	};
 }
 
-/** The list line of a Note: a raw one is named by the Operator's newest words, as on the board. */
 function noteLine({ value, place }: Kept<Note>, withLayer = false): string {
-	const name = value.title ?? oneLine(value.words?.[0]?.text ?? '', 80);
 	const about = [value.state, value.made.at.slice(0, 10), ...(withLayer ? [place.label] : [])].join(', ');
-	return `- ${value.id} (${about}): ${name}${value.condition ? `\n  when: ${value.condition}` : ''}`;
+	return `- ${value.id} (${about}): ${nameOfNote(value)}${value.condition ? `\n  when: ${value.condition}` : ''}`;
 }
 
 /** The whole Note, for a person. What only the board knows is named and not shown: no one but booster reads it. */
@@ -196,7 +193,7 @@ const addCommand: Command = {
 		if (fields.state && isClosed(fields.state)) throw new UsageError('a new Note is inbox, deferred or ready; close it with change');
 		const words = textOrNone(values.words);
 		const body = textOrNone(await io.stdin()) ?? undefined;
-		const add = { id: values.id ?? randomBytes(4).toString('hex'), ...fields, ...placeSet(io, layer), ...(words && { words: [{ text: words }] }), body };
+		const add = { id: values.id ?? newNoteId(), ...fields, ...placeSet(io, layer), ...(words && { words: [{ text: words }] }), body };
 		return printNote(io, applyChanges(runOf(io, seen, values.operator), [checked({ add })]), values.json);
 	},
 };
@@ -225,24 +222,36 @@ const changeCommand: Command = {
 	},
 };
 
+/** The places, with those of the named folders among them, and which folders belong to each, by the folder of its Notes. */
+function withFolders(io: Io, here: Place, places: readonly NotePlace[], names: readonly string[]): { places: NotePlace[]; foldersOf: ReadonlyMap<string, string[]> } {
+	const all = [...places];
+	const foldersOf = new Map<string, string[]>();
+	for (const folder of new Set(names.map((name) => resolve(io.cwd, name)))) {
+		const place = folderPlace(io.env, here, folder);
+		if (!all.some(({ dir }) => dir === place.dir)) all.push(place);
+		foldersOf.set(place.dir, [...(foldersOf.get(place.dir) ?? []), folder]);
+	}
+	return { places: all, foldersOf };
+}
+
 const listCommand: Command = {
 	name: 'list',
 	audience: 'person',
 	summary: 'The open Notes',
-	usage: '[--state <state>] [--all] [--layer …] [--everywhere] [--json]',
+	usage: '[--state <state>] [--all] [--layer …] [--everywhere] [--folder <path>]… [--json]   (--folder: also the Notes of the project in that folder, and their place)',
 	async run(args, io) {
-		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, state: { type: 'string' }, all: { type: 'boolean' }, everywhere: { type: 'boolean' } });
+		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, state: { type: 'string' }, all: { type: 'boolean' }, everywhere: { type: 'boolean' }, folder: { type: 'string', multiple: true } });
 		const state = choiceOf('state', values.state, NOTE_STATES);
 		const layer = choiceOf('layer', values.layer, LAYER_CHOICES);
 		const { here, places: near } = seenFrom(io);
-		const places = inLayer(io, values.everywhere ? everyPlace(io.env, here) : near, layer);
+		const { places, foldersOf } = withFolders(io, here, inLayer(io, values.everywhere ? everyPlace(io.env, here) : near, layer), values.folder ?? []);
 		const scan = scanNotes(places);
 		const wanted = (one: NoteState) => (state ? one === state : values.all === true || !isClosed(one));
 		const notes = scan.notes.filter(({ value }) => wanted(value.state));
 		const problems = [...scan.faults.map(({ why }) => why), ...leftBehind(io, places)];
 		if (values.json) {
 			const forms = new Map([...new Set(places.map(({ home }) => home))].map((home) => [home, formOf(home)]));
-			printJson(io, { machine: thisMachine(io.env), notes: notes.map(noteJson), topics: scan.topics.map(topicJson), places: places.map((place) => noteFolderJson(place, forms.get(place.home)!)), problems });
+			printJson(io, { machine: thisMachine(io.env), notes: notes.map(noteJson), topics: scan.topics.map(topicJson), places: places.map((place) => noteFolderJson(place, forms.get(place.home)!, foldersOf.get(place.dir))), problems });
 			return 0;
 		}
 		for (const place of places) {

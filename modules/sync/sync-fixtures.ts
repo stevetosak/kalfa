@@ -86,14 +86,14 @@ function joined(root: string, name: string, bare: string, remote: string, settin
 	return machine;
 }
 
-/** `one` has pushed a first record and `two` has it; `joins` adds one more machine. `remote` is the URL in the settings, the bare repository itself when not given; `idle` the idle minutes, none so that no test leaves a process that waits. */
-export async function twoMachines({ remote, settings = '', idle = 0 }: { remote?: string; settings?: string; idle?: number } = {}) {
+/** `one` has pushed a first record and `two` has it; `joins` adds one more machine. `remote` is the URL in the settings, the bare repository itself when not given; `idle` the idle minutes, none so that no test leaves a process that waits; `cards`: the home has one of booster, so it is from before the Notes. */
+export async function twoMachines({ remote, settings = '', idle = 0, cards = false }: { remote?: string; settings?: string; idle?: number; cards?: boolean } = {}) {
 	const root = tempDir();
 	const bare = join(root, 'remote.git');
 	git(root, 'init', '-q', '--bare', bare);
 	const own = `    idle-minutes: ${idle}\n${settings}`;
 	const one = machineAt(root, 'one', remote ?? bare, own);
-	one.write({ [join('personal', 'a.md')]: recordText('A fact', 'first line\nsecond line\nthird line'), [inProject('b.md')]: recordText('Another fact') }, 'the first commit');
+	one.write({ [join('personal', 'a.md')]: recordText('A fact', 'first line\nsecond line\nthird line'), [inProject('b.md')]: recordText('Another fact'), ...(cards && { [inProject('notes/card.json')]: '{"schema":1}' }) }, 'the first commit');
 	git(one.home, 'push', '-q', bare, `HEAD:refs/heads/${BRANCH}`);
 	git(one.home, 'update-ref', REMOTE_REF, 'HEAD');
 	const joins = (name: string) => joined(root, name, bare, remote ?? bare, own);
