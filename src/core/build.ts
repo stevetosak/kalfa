@@ -12,9 +12,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, st
 import { dirname, join, relative } from 'node:path';
 import { z } from 'zod';
 import type { ProjectFiles } from '../adapters/adapter.ts';
-import { mergeApprovals, planApprovals } from './approvals.ts';
+import { mergeApprovals, noApprovals, planApprovals } from './approvals.ts';
 import { KalfaError } from './errors.ts';
-import type { Approvals, ModuleSource } from './module-source.ts';
+import { APPROVAL_KINDS, type Approvals, type ModuleSource, type Rule } from './module-source.ts';
 import { PRIVATE_DIR, privateDir } from './private-dir.ts';
 import type { PlannedRules } from './rules/files.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
@@ -128,6 +128,36 @@ export function notIgnored(root: string, paths: string[]): string[] {
 	if (check.status !== 0 && check.status !== 1) throw new KalfaError(`${root}: git check-ignore failed: ${check.stderr.trim() || check.status}`);
 	const ignored = new Set(check.stdout.split('\0').filter(Boolean));
 	return paths.filter((path) => !ignored.has(path));
+}
+
+/** A core Module as far as it fits in one repository for one harness, and the paths that were left out. */
+export interface FittedCore {
+	source: ModuleSource;
+	skills: SkillBundle[];
+	left: string[];
+}
+
+/**
+ * Nobody turned a core Module on in this repository, so it stops no build there:
+ * a skill, a rule or the approvals whose file git does not ignore are left out,
+ * where the same file of an optional Module is refused.
+ */
+export function fitCore(root: string, project: ProjectFiles, source: ModuleSource, skills: SkillBundle[]): FittedCore {
+	const skillPaths = (skill: SkillBundle) => [...skill.files.keys()].map((path) => `${project.skillDir(skill.name)}/${path}`);
+	const rulePath = (rule: Rule) => project.rule(source.name, rule).path;
+	const hasCommands = APPROVAL_KINDS.some((kind) => source.manifest.commands[kind].length);
+	const seen = new Set(notIgnored(root, [...skills.flatMap(skillPaths), ...source.rules.map(rulePath), ...(hasCommands ? [project.approvals.path] : [])]));
+	const isSeen = (skill: SkillBundle) => skillPaths(skill).some((path) => seen.has(path));
+	const commands = seen.has(project.approvals.path) ? noApprovals() : source.manifest.commands;
+	return {
+		source: { ...source, manifest: { ...source.manifest, commands }, rules: source.rules.filter((rule) => !seen.has(rulePath(rule))) },
+		skills: skills.filter((skill) => !isSeen(skill)),
+		left: [
+			...skills.filter(isSeen).map((skill) => `${project.skillDir(skill.name)}/`),
+			...source.rules.map(rulePath).filter((path) => seen.has(path)),
+			...(seen.has(project.approvals.path) ? [project.approvals.path] : []),
+		],
+	};
 }
 
 export interface BuildOptions {

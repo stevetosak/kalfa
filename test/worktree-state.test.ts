@@ -14,6 +14,7 @@ import { memoryHome } from '../src/core/memory/homes.ts';
 import { listRecords, readRecord } from '../src/core/task-store.ts';
 import { setWake, wakePath } from '../src/core/wake.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, otherNames, tempDir } from './helpers.ts';
 import { putOldRecord } from './task-fixtures.ts';
@@ -30,7 +31,7 @@ function repoWithWorktree() {
 }
 
 const env = { HOME: tempDir() };
-const task = taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule));
+const task = taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule, plannerModule));
 const CHECKPOINT = { task: 'feat-side', trigger: 'manual', at: '2026-11-13T10:00:00.000Z', summary: 'Where it stood.' };
 
 test('a worktree and its main checkout have the same Task Records, Checkpoints and Active days, in their layer, and the same session stamp', async () => {

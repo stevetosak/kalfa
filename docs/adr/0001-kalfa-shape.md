@@ -22,6 +22,10 @@ first Adapter. A feature only one harness has is kept, not dropped: the Module
 that uses it declares it as a Capability with a fallback, and `kalfa doctor`
 lists what is off on each harness.
 
+[ADR 0006](0006-planner-and-the-note.md) adds a second kind of Module, the core
+Module, which is on in every repository and which nobody opts in to. What follows
+holds for the optional ones.
+
 **Projects opt in to Modules.** A Module packages skills, CLIs, a rule pack,
 pinned third-party skills and Overlays. A committed `kalfa.yaml` names the
 Modules a repository turns on and nothing personal. The Core and the personal

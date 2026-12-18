@@ -54,5 +54,5 @@ export function isOperatorHostSession(session: HostAgentSession, env: NodeJS.Pro
 
 /** Whether this session gives its work to worker sessions instead of doing it. */
 export function delegatesWork(context: Pick<HandlerContext, 'project' | 'settings' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
-	return isModuleOn(WORKER_MODULE, context.project, context.settings) && isOperatorSession(context, hostOf);
+	return isModuleOn(WORKER_MODULE, context.project, context.settings, context.env) && isOperatorSession(context, hostOf);
 }

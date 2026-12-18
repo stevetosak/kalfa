@@ -19,6 +19,7 @@ import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';
 import { readRecord } from '../src/core/task-store.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempRepo } from './helpers.ts';
 import { cloned } from './space-fixtures.ts';
@@ -143,7 +144,7 @@ export async function ownClose(setup: ReturnType<typeof ownMachine>, env: NodeJS
 export const agentEnv = (base: NodeJS.ProcessEnv, id: string, role: string, agent = 'infra'): NodeJS.ProcessEnv => ({ ...inSession(base, id), KALFA_AGENT: agent, KALFA_AGENT_ROLE: role });
 
 /** The modules of a session on this machine, with the fake host. */
-export const modulesOf = (host: AgentHost) => registry(coreModule, { name: 'requests', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
+export const modulesOf = (host: AgentHost) => registry(coreModule, plannerModule, { name: 'requests', handlers: { 'session.start': sessionStartHandler(() => host), 'task.close': taskCloseHandler(() => host) } });
 
 /** `kalfa task …` or `kalfa section …` in `cwd`. */
 export async function cli(host: AgentHost, cwd: string, env: NodeJS.ProcessEnv, argv: string[], stdin = '') {

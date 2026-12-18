@@ -255,3 +255,15 @@ test('install runs the steps of the machine Modules that are on and records them
 	assert.match(failIo.stderr.join('\n'), /the guardrails Module's step failed: herdr is down/);
 	assert.ok(existsSync(join(home, '.config/kalfa/install.yaml')), 'the settings are still written');
 });
+
+test('install adds the approvals of the core Modules with no list, and says that the gone name plans can go', async () => {
+	const dir = tempRepo({ 'planner/module.yaml': "schema: 1\nkind: core\ndescription: d\ncommands:\n  allow: ['kalfa plan list*']\n" });
+	const command = installCommand(adapters, () => [dir], () => pkg);
+	for (const [modules, notice] of [['[]', []], ['[plans]', ['kalfa: modules: of the machine settings names plans, which is now planner; the core Module planner is always on, so the name can go']]] as const) {
+		const home = machine(undefined, modules);
+		const io = captureIo(home, { HOME: home });
+		assert.equal(await command.run([], io), 0);
+		assert.deepEqual(settings(home).permissions, { allow: ['Bash(kalfa plan list*)'] });
+		assert.deepEqual(io.stderr, notice);
+	}
+});

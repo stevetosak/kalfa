@@ -1,5 +1,5 @@
 // `kalfa module`: the Modules this machine can turn on. `list` shows each one
-// by its Module folder, with what turns it on here and its description, so a
+// by its Module folder, with its kind, what turns it on here and its description, so a
 // new project can choose its Modules without reading the folders.
 import { type ModuleCatalog, moduleCatalog, type ModuleEntry } from '../../core/module-catalog.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
@@ -10,13 +10,13 @@ import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { jsonOption, moduleJson, printJson } from '../json.ts';
 
-const SWITCH_LABELS: Record<ModuleSwitch, string> = { machine: 'machine settings', project: PROJECT_FILE };
+const SWITCH_LABELS: Record<ModuleSwitch, string> = { core: 'always, in every repository', machine: 'machine settings', project: PROJECT_FILE };
 
 const stateOf = (module: ModuleEntry) => (module.on.length ? `on (${module.on.map((on) => SWITCH_LABELS[on]).join(', ')})` : 'off');
 
 function moduleLines(module: ModuleEntry): string[] {
 	if (module.problem) return [`  ${module.name}: problem: ${module.problem}`];
-	return [`  ${module.name}: ${stateOf(module)}`, `    ${module.description!.replace(/\s+/g, ' ')}`];
+	return [`  ${module.name}: ${module.kind}, ${stateOf(module)}`, `    ${module.description!.replace(/\s+/g, ' ')}`];
 }
 
 /** The Modules under the Module folder each comes from, in the order kalfa reads the folders. */
@@ -47,6 +47,7 @@ function listModules(moduleDirs: ModuleDirs) {
 		}
 		const lines = catalogLines(catalog, dirs, io.env);
 		io.out([...(lines.length ? lines : ['no Modules in the Module folders']), '', ...howToTurnOn(project, io.env)].join('\n'));
+		if (catalog.notice) io.err(`kalfa: ${catalog.notice}`);
 		for (const problem of catalog.problems) io.err(`kalfa: ${problem}`);
 		return 0;
 	};
@@ -55,7 +56,7 @@ function listModules(moduleDirs: ModuleDirs) {
 export function moduleCommand(moduleDirs: ModuleDirs): Command {
 	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = { list: listModules(moduleDirs) };
 	return {
-		summary: 'List the Modules this machine can turn on: their Module folder, what turns each on here, and what each does',
+		summary: 'List the Modules this machine can turn on: their Module folder, their kind (a core Module is always on), what turns each on here, and what each does',
 		usage: 'kalfa module list [--json]',
 		async run(args, io) {
 			const [sub, ...rest] = args;

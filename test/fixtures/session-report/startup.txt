@@ -1,0 +1,29 @@
+Standing memory (kalfa memory). Write a rule only through `kalfa rule add|change|remove`, a record only through `kalfa memory add|supersede|confirm`; what you find yourself goes in the **Remember:** part of a Section first.
+
+Personal layer
+Rules:
+- Look at the tide first. (tide)
+
+Project layer (github.com/o/coast)
+Index (the body: kalfa memory show <id>):
+- [fact] The harbour is nine metres deep. (depth)
+
+Open Plans in this repository (kalfa plan list):
+- Harbour (active, 1 of 2 steps done; docs/a.md)
+  Next: Build the harbour and everything that goes with it, up to the last detail.
+- Lighthouse (active, 1 of 2 steps done; docs/b.md)
+  Next: Build the lighthouse and everything that goes with it, up to the last detail.
+
+Open Tasks in this repository (a text that ends in … is cut; kalfa task show --handoff --task <id> has it whole):
+- feat-harbour: Build the harbour (1 Section(s))
+  Done when: a ship docks
+  Next: the gate.
+- nets: Paint the nets in the colours of the coast
+- ferries: Paint the ferries in the colours of the coast
+- cranes: Paint the cranes in the colours of the coast
+- … and 1 more open (kalfa task list)
+Record each closed Section with `kalfa section close "<title>"` (parts on stdin); close the Task with `kalfa task close` once its Done when line holds.
+
+== the Operator sees
+
+kalfa: memory: 1 rule, 1 index line · 2 open Plans · Task feat-harbour open on this branch (after /clear, "continue" loads its Handoff) · 4 other open Tasks

@@ -71,6 +71,7 @@ test('a Module setting from the machine settings applies, and kalfa.yaml overrid
 	const machine = { schema: 1 as const, modules: ['gate'], settings: { gate: { branches: ['trunk'], strict: true } } };
 	assert.deepEqual(moduleSettings(module, undefined, machine), { branches: ['trunk'], strict: true });
 	assert.deepEqual(moduleSettings(module, project({ gate: { strict: false } }), machine), { branches: ['trunk'], strict: false });
-	assert.equal(isModuleOn('gate', project({}), machine), true);
-	assert.equal(isModuleOn('gate', project({}), { schema: 1, modules: [] }), false);
+	assert.equal(isModuleOn('gate', project({}), machine, {}), true);
+	assert.equal(isModuleOn('gate', project({}), { schema: 1, modules: [] }, {}), false);
+	assert.equal(isModuleOn('planner', project({}), { schema: 1, modules: [] }, {}), true, 'a core Module is on with no list');
 });

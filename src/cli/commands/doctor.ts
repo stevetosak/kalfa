@@ -32,7 +32,8 @@ import { holdsHere, machinesNamed, recordsHere } from '../../core/memory/on-mach
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
-import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest } from '../../core/module-source.ts';
+import { listNotice, machineList, projectList } from '../../core/listed-modules.ts';
+import { coreIn, loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest, modulesOn } from '../../core/module-source.ts';
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
 import { onPath } from '../../core/path-lookup.ts';
@@ -97,11 +98,12 @@ function hookProgramLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.Pr
 /** Per machine Module that is on and has a step, what its install would do now (a dry run). */
 function machineStepLines(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep>): string[] {
 	const lines: string[] = [];
-	for (const name of loadSettings(env).modules) {
+	const dirs = moduleDirs(env);
+	for (const name of modulesOn(dirs, loadSettings(env).modules)) {
 		const step = steps.get(name);
 		if (!step) continue;
 		try {
-			const report = step.install({ env, moduleDir: loadModuleSource(moduleDirs(env), name).dir, dryRun: true });
+			const report = step.install({ env, moduleDir: loadModuleSource(dirs, name).dir, dryRun: true });
 			lines.push(...report.map((line) => `${name}: ${line}`));
 		} catch (error) {
 			lines.push(`${name}: problem: ${(error as Error).message}`);
@@ -112,7 +114,7 @@ function machineStepLines(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, steps:
 
 function capabilityLines(project: Project | undefined, adapters: ReadonlyMap<string, Adapter>, dirs: readonly string[]): string[] {
 	const needs: Array<{ owner: string } & ModuleManifest['needs'][number]> = coreNeeds.map((need) => ({ owner: 'core', ...need }));
-	for (const name of project?.file?.modules ?? []) {
+	for (const name of modulesOn(dirs, project?.file?.modules ?? [])) {
 		needs.push(...loadModuleSource(dirs, name).manifest.needs.map((need) => ({ owner: name, ...need })));
 	}
 	const lines: string[] = [];
@@ -320,6 +322,16 @@ function agentLines(env: NodeJS.ProcessEnv, project: Project | undefined, projec
 	return lines;
 }
 
+/** What to change in the `modules:` lists; settings that cannot be read have their problem in the part on them. */
+function listedNotice(env: NodeJS.ProcessEnv, project: Project | undefined, moduleDirs: ModuleDirs): string | undefined {
+	try {
+		return listNotice([machineList(loadSettings(env)), projectList(project)], coreIn(moduleDirs(env)));
+	} catch (error) {
+		if (error instanceof KalfaError) return undefined;
+		throw error;
+	}
+}
+
 export function doctorCommand(
 	adapters: ReadonlyMap<string, Adapter>,
 	moduleDirs: ModuleDirs,
@@ -347,6 +359,8 @@ export function doctorCommand(
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 
 			const project = loadProject(io.cwd);
+			const listed = listedNotice(io.env, project, moduleDirs);
+			if (listed) part(io, 'Module names', () => [listed]);
 			const state = await syncState(io.env, homeSyncOf);
 			part(io, 'sync', () => syncLines(io.env, project, projects, state));
 			part(io, 'Memory home', () => homesLines(placeOfProject(io.env, project)));
@@ -379,8 +393,8 @@ export function doctorCommand(
 			if (project.file) {
 				part(io, 'build', () => {
 					const run = buildProject(project, adapters, moduleDirs(io.env), io.env, { dryRun: true, offline: true });
-					if (!run.changes) return ['up to date'];
-					return [`${run.changes} change(s) waiting; run kalfa build`, ...run.report];
+					if (!run.changes) return ['up to date', ...run.notes];
+					return [`${run.changes} change(s) waiting; run kalfa build`, ...run.report, ...run.notes];
 				});
 			}
 			return 0;

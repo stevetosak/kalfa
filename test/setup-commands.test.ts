@@ -82,6 +82,16 @@ test('init names the Modules the machine settings turn on, the ones the project 
 	assert.match(bare.out, /\nModules on in every repository \(machine settings\): none\nModules you can turn on here: guardrails \(kalfa module list says what each does\)\n/);
 });
 
+test('init offers no core Module and refuses one by name, also by a name of it that is gone', async () => {
+	const folder = tempRepo({ 'planner/module.yaml': 'schema: 1\nkind: core\ndescription: d\n', 'docs/module.yaml': 'schema: 1\ndescription: d\n' });
+	const command = initCommand(adapters, () => [folder]);
+	const root = gitRepo();
+	assert.match((await run(command, root, ['--dry-run'])).out, /\nModules you can turn on here: docs \(/);
+	await assert.rejects(run(command, root, ['--module', 'plans']), /^KalfaError: --module names plans, which is now planner; the core Module planner is always on, so the name can go$/);
+	await assert.rejects(run(command, root, ['--module', 'planner']), /the core Module planner is always on/);
+	assert.equal(existsSync(join(root, 'kalfa.yaml')), false);
+});
+
 function checkout(): string {
 	const root = tempRepo({ 'package.json': '{}', 'dist/kalfa.mjs': '', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
 	return root;
@@ -126,7 +136,7 @@ test('doctor shows the install mode, the Capabilities that are off and whether t
 	assert.match(before, /user settings:\n {2}claude: \d+ change\(s\) waiting; run kalfa install\n {4}hooks: write kalfa-hook for every Core event\n[\s\S]* {4}idle-compact: env\.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = "100000"/);
 	assert.match(
 		before,
-		/Capabilities:\n {2}claude: all on\n {2}limited: 6 off\n {4}core without task-list: a closed Section stays in the Task Record only\n {4}core without compaction: a compaction keeps what the harness chooses, and the Task gets no Checkpoint\n {4}core without instruction-file: .*\n {4}core without path-rules: a path-scoped rule loads in every session.*\n {4}core without skills: a skill-form rule loads as a pointer line.*\n {4}guardrails without command-block: the push gate only warns/,
+		/Capabilities:\n {2}claude: all on\n {2}limited: 4 off\n {4}core without instruction-file: .*\n {4}core without path-rules: a path-scoped rule loads in every session.*\n {4}core without skills: a skill-form rule loads as a pointer line.*\n {4}guardrails without command-block: the push gate only warns/,
 	);
 	assert.match(before, /build: 1 change\(s\) waiting; run kalfa build\n[\s\S]*write \.claude\/rules\/kalfa-guardrails-r\.md/);
 	assert.equal(existsSync(join(root, '.claude')), false, 'doctor writes nothing');
@@ -134,6 +144,20 @@ test('doctor shows the install mode, the Capabilities that are off and whether t
 	mkdirSync(join(root, '.claude/rules'), { recursive: true });
 	writeFileSync(join(root, '.claude/rules/kalfa-guardrails-r.md'), 'mine\n');
 	assert.match((await run(doctor, root, [], env)).out, /build: problem: kalfa build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-r\.md: exists and kalfa did not write it/);
+});
+
+test('doctor counts the core Modules in, and says which names in the lists can go', async () => {
+	const folder = tempRepo({ 'planner/module.yaml': 'schema: 1\nkind: core\ndescription: d\nneeds:\n  - capability: task-list\n    without: the record only\n' });
+	const limited = { ...fakeAdapter, name: 'limited', capabilities: new Set(['context-injection'] as const) };
+	const doctor = doctorCommand(new Map([['limited', limited]]), () => [folder], () => checkout());
+	const root = gitRepo({ '.gitignore': '.kalfa/\n', 'kalfa.yaml': 'schema: 1\nmodules: [plans]\n' });
+	const { out } = await run(doctor, root, [], { HOME: tempDir() });
+	assert.match(out, /\nModule names: modules: of kalfa\.yaml names plans, which is now planner; the core Module planner is always on, so the name can go\n/);
+	assert.match(out, /\n {4}planner without task-list: the record only\n/);
+	writeFileSync(join(root, 'kalfa.yaml'), 'schema: 1\nmodules: []\n');
+	const without = (await run(doctor, root, [], { HOME: tempDir() })).out;
+	assert.doesNotMatch(without, /Module names:/);
+	assert.match(without, /planner without task-list/);
 });
 
 test("doctor shows what the machine Modules' steps would still change, and their entries for the agent's environment", async () => {

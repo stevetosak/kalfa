@@ -41,8 +41,8 @@ const ROOT_HUB = 'Smoke map of the project layer.';
 const GOAL = 'smoke goal';
 
 /** The Operator's own settings: an approval and a hook that kalfa must keep. */
-/** The session report's summary line (src/modules/core.ts). */
-const SUMMARY = /^kalfa: (memory: \d+ (rules?|index lines?)|\d+ open Plans?|Task \S+ open|\d+ (other )?open Tasks?|continuing Task)/;
+/** The session report's summary line (src/modules/core.ts), and the count of the planner. */
+const SUMMARY = /^kalfa: (planner: \d+ deferred items?|memory: \d+ (rules?|index lines?)|\d+ open Plans?|Task \S+ open|\d+ (other )?open Tasks?|continuing Task)/;
 
 const OPERATOR_SETTINGS = {
 	permissions: { allow: ['Bash(git status)'] },
@@ -68,6 +68,9 @@ const SMOKE_MODULE: Record<string, string> = {
 	'smoke/skills/smoke-skill/SKILL.md': '---\nname: smoke-skill\ndescription: The smoke test skill.\n---\nBody.\n',
 	'smoke/rules/always.md': 'A rule from the smoke Module.\n',
 };
+
+/** The skills of the core Module planner, which no list names. */
+const CORE_SKILLS = ['defer', 'kalfa-status', 'where-was-i'];
 
 const REPO_FILES: Record<string, string> = {
 	'.gitignore': '.claude/\n',
@@ -241,7 +244,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(settings.hooks.SessionStart[0].hooks[0].command === 'other-tool-hook', "the other tool's hook is not kept first");
 			for (const hook of ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse']) installedHook(world, hook);
 			expect(/status-tap operator-status-line --short$/.test(settings.statusLine.command), `the status line is ${settings.statusLine.command}`);
-			expect(isDeepStrictEqual(settings.permissions, { allow: ['Bash(smoke-check *)'] }), `the user approvals are ${JSON.stringify(settings.permissions)}`);
+			const allowed: string[] = settings.permissions?.allow ?? [];
+			expect(allowed.includes('Bash(smoke-check *)') && allowed.includes('Bash(kalfa defer list*)'), `the user approvals are ${JSON.stringify(settings.permissions)}`);
 			expect(kalfa(world, ['install'], world.home).includes('nothing to change'), 'a second kalfa install changed something');
 		},
 	},
@@ -270,11 +274,12 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		name: "build writes the Module's files and keeps the Operator's settings",
 		run(world) {
 			kalfa(world, ['build']);
-			expect(existsSync(join(world.repo, '.claude/skills/smoke-skill/SKILL.md')), 'the skill is not written');
+			for (const skill of ['smoke-skill', ...CORE_SKILLS]) expect(existsSync(join(world.repo, '.claude/skills', skill, 'SKILL.md')), `the skill ${skill} is not written`);
 			expect(existsSync(join(world.repo, '.claude/rules/kalfa-smoke-always.md')), 'the rule is not written');
 			const settings = JSON.parse(read(world, SETTINGS));
 			expect(isDeepStrictEqual(settings.hooks, OPERATOR_SETTINGS.hooks), "the Operator's hook is not kept");
-			expect(isDeepStrictEqual(settings.permissions?.allow, ['Bash(git status)', 'Bash(smoke-check *)']), `the approvals are ${JSON.stringify(settings.permissions)}`);
+			const allowed: string[] = settings.permissions?.allow ?? [];
+			expect(['Bash(git status)', 'Bash(smoke-check *)', 'Bash(kalfa defer list*)'].every((entry) => allowed.includes(entry)), `the approvals are ${JSON.stringify(settings.permissions)}`);
 			expect(kalfa(world, ['doctor']).includes('build: up to date'), 'kalfa doctor does not see the build as up to date');
 		},
 	},
@@ -402,8 +407,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 	{
 		name: 'a session host such as booster: kalfa answers each of its reads in time with one JSON document and nothing else, finds it by the script on PATH, and names the folder of a worker as git does',
 		run(world) {
-			for (const module of ['plans', 'requests']) cpSync(join(world.packageRoot, 'modules', module), join(world.root, 'modules', module), { recursive: true });
-			changeProject(world, { modules: [...parse(read(world, 'kalfa.yaml')).modules, 'plans', 'requests'] });
+			cpSync(join(world.packageRoot, 'modules', 'requests'), join(world.root, 'modules', 'requests'), { recursive: true });
+			changeProject(world, { modules: [...parse(read(world, 'kalfa.yaml')).modules, 'requests'] });
 			const home = join(world.home, MEMORY_HOME);
 			writeFiles(home, { 'agents.yaml': stringify({ schema: 1, agents: { smoke: { store: 'local/repo' }, other: { store: 'local/other' } } }) });
 			// The host's list has the repository by a name that is not the one on disk.
@@ -507,6 +512,8 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		name: 'uninstall: no Modules, kalfa uninstall, then kalfa unlink, leave nothing behind',
 		run(world) {
 			changeProject(world, { modules: [] });
+			// No list turns a core Module off, so its folder goes, as when the package is no more.
+			rmSync(join(world.root, 'modules', 'planner'), { recursive: true });
 			kalfa(world, ['build']);
 			// kalfa rewrites the settings file with its own JSON layout; compare its content.
 			expect(isDeepStrictEqual(JSON.parse(read(world, SETTINGS)), OPERATOR_SETTINGS), "the settings file is not the Operator's own again");
@@ -540,6 +547,8 @@ function setUp(packageRoot: string): World {
 	mkdirSync(home);
 	writeFiles(home, HOME_FILES);
 	writeFiles(modules, SMOKE_MODULE);
+	// The smoke's Module folder stands in for the package's, which holds the core Modules.
+	cpSync(join(packageRoot, 'modules', 'planner'), join(modules, 'planner'), { recursive: true });
 	writeFiles(repo, REPO_FILES);
 	const env: NodeJS.ProcessEnv = { HOME: home, PATH: [bin, dirname(process.execPath), ...cleanPath(process.env.PATH)].join(delimiter), KALFA_MODULES_DIR: modules, GIT_CONFIG_NOSYSTEM: '1' };
 	if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;

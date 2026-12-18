@@ -16,8 +16,8 @@ import { memoryCommand } from '../../modules/memory/command.ts';
 import { memoryModule } from '../../modules/memory/handlers.ts';
 import { meterCommand } from '../../modules/meter/command.ts';
 import { meterModule } from '../../modules/meter/handlers.ts';
-import { deferCommand } from '../../modules/plans/command.ts';
-import { plansModule } from '../../modules/plans/handlers.ts';
+import { deferCommand } from '../../modules/planner/command.ts';
+import { plannerModule } from '../../modules/planner/handlers.ts';
 import { orchestratorCommand, requestCommand, workerCommand } from '../../modules/requests/command.ts';
 import { requestsModule } from '../../modules/requests/handlers.ts';
 import { nameThreadSessions } from '../../modules/requests/name-sessions.ts';
@@ -29,7 +29,7 @@ import type { HomeSyncOf } from '../core/home-sync.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
-export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, requestsModule, syncModule].map((m) => [m.name, m]));
+export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, plannerModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, requestsModule, syncModule].map((m) => [m.name, m]));
 
 /** The Modules' own CLI commands, `kalfa <name> …` (the Module's name, or a verb of its own); each says whether it needs its Module on in the repository. */
 export const moduleCommands: Record<string, (adapters: ReadonlyMap<string, Adapter>) => Command> = {
