@@ -1,6 +1,6 @@
 ---
 name: defer
-description: Records work for later, without starting it - as a deferred item (one entry in the private deferred list, kalfa defer) or as a proposed Plan (a Plan page with status proposed, steps and a Done when line per part). Use when the Operator says "add this as a deferred item", "defer this", "park this", "add a plan for this", "make this a deferred plan", or types /defer.
+description: Records work for later, without starting it - as a deferred item (a Note in the state deferred, private, kalfa planner note) or as a proposed Plan (a Plan page with status proposed, steps and a Done when line per part). Use when the Operator says "add this as a deferred item", "defer this", "park this", "add a plan for this", "make this a deferred plan", or types /defer.
 argument-hint: item | plan  <what to defer>
 ---
 
@@ -21,10 +21,10 @@ Take the kind from the Operator's word:
 If the word does not say which, ask one question: item (one line in memory)
 or Plan (a page with steps)? Do not choose for the Operator.
 
-## 2a. Item: one entry in the deferred list
+## 2a. Item: a Note in the state deferred
 
 ```
-kalfa defer add --layer project --summary "<what>" [--when "<what brings it back>"]
+kalfa planner note add --state deferred --layer project --title "<what>" [--when "<what brings it back>"]
 ```
 
 - Body on stdin: why it is deferred and the source (PR, issue, Plan,
@@ -32,13 +32,41 @@ kalfa defer add --layer project --summary "<what>" [--when "<what brings it back
 - `--when` only if the Operator gave a condition. A condition is only
   something to report. When it holds, tell the Operator; it never starts
   the work.
-- Use `--layer personal` only when the item is about no one repository.
-- The list is private (the Memory home), not memory: it is not a Memory
-  record, and it does not load as one.
-- Give the Operator the id that `kalfa defer add` prints.
-- When the Operator takes an item on, run `kalfa defer take <id> "<the Plan
-  or Task it became>"`; when the Operator drops it, `kalfa defer drop <id>
-  "<why>"`. Never on your own.
+- Use `--layer personal` only when the item is about no one repository and
+  true everywhere, and `--layer machine` when it must stay on this machine.
+- A Note is private (the Memory home) and is work, not memory: it is not a
+  Memory record, and it does not load as one.
+- Give the Operator the id that the command prints.
+
+**When kalfa answers "takes no Notes yet"**, the home is from before the Notes.
+Nothing was written. Run the same with the older command, which takes
+`--summary` for the title:
+
+```
+kalfa defer add --layer project --summary "<what>" [--when "<what brings it back>"]
+```
+
+### What you may do alone with a Note
+
+| You | Command |
+|---|---|
+| add one, in the inbox | `kalfa planner note add --title "<what>"` |
+| shape one: title, goal, Done when, topic | `kalfa planner note change <id> --title … --goal … --done-when … --topic …` |
+| tie one to its Task | `kalfa planner note change <id> --task <task id>` |
+
+Only on the Operator's word:
+
+- defer one: `--state deferred [--when …]`;
+- close one that a Plan or a Task took over: `--state done --result "<the Plan
+  or Task it became>"`;
+- close one that will not be done: `--state dropped --result "<why>"`.
+
+In a home from before the Notes the two closes are `kalfa defer take <id> "<the
+Plan or Task it became>"` and `kalfa defer drop <id> "<why>"`.
+
+Never: `--state ready`, `--operator`, and `kalfa planner note apply`. Ready is the
+Operator's yes to start the work, and they give it themselves. When kalfa says
+that a change is the Operator's alone, tell them and leave the Note as it is.
 
 ## 2b. Plan: a page with status proposed
 
@@ -79,5 +107,5 @@ repository and gives the steps below to a worker, whose goal names that file.
 
 ## 3. Report
 
-One or two lines: the kind, the record id or the page path, and the
+One or two lines: the kind, the id or the page path, and the
 condition that brings it back. `/kalfa-status` shows both kinds.

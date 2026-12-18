@@ -1,6 +1,8 @@
-// How a request thread reads: one line in a list and at the session start,
-// the whole thread for `kalfa agents request show`, and its JSON for other programs.
+// How a request thread reads: one line at the session start, an item of
+// `kalfa agents request list`, the whole thread for `kalfa agents request show`,
+// and its JSON for other programs.
 import type { RequestDetailJson, RequestJson } from '../../src/cli/json.ts';
+import type { Detail, Item } from '../../src/cli/output.ts';
 import { elsewhereWords } from './elsewhere.ts';
 import type { Thread } from './threads.ts';
 
@@ -14,16 +16,31 @@ export function threadLine(t: Thread, env: NodeJS.ProcessEnv): string {
 	return `- ${t.id} (${t.status}, ${t.from.agent} → ${t.to}${hop})${waits}${elsewhere ? ` [${elsewhere}]` : ''}: ${t.summary}`;
 }
 
-/** The whole thread, its messages in order. */
-export function threadText(t: Thread): string {
-	const head = [
-		`${t.id}: ${t.summary}`,
-		`Agent ${t.from.agent} asks Agent ${t.to}; ${t.status}; hop ${t.hops}${t.parent ? ` (it serves ${t.parent})` : ''}; created ${t.created}`,
-		...(t.waits ? [waitLine(t)] : []),
-	];
-	const messages = t.messages.map((m) => `\n--- ${m.verb} by ${m.by}, ${m.at}${m.text ? `\n${m.text}` : ''}`);
-	return [...head, ...messages].join('\n');
+/** A thread in the list. */
+export function threadItem(t: Thread, env: NodeJS.ProcessEnv): Item {
+	const elsewhere = elsewhereWords(t, env);
+	return {
+		state: t.waits ? 'waits' : t.status,
+		id: t.id,
+		facts: [`${t.from.agent} → ${t.to}`],
+		text: t.summary,
+		more: [...(t.waits ? [['yours', `kalfa agents request release ${t.id}, since it is hop ${t.hops} of a chain`] as const] : []), ...(elsewhere ? [['where', elsewhere] as const] : [])],
+	};
 }
+
+/** The whole thread, its messages in order. */
+export const threadDetail = (t: Thread): Detail => ({
+	title: `${t.id} · ${t.summary}`,
+	facts: [
+		['status', t.status],
+		['from', t.from.agent],
+		['to', t.to],
+		['hop', t.hops > 1 || t.parent ? `${t.hops}${t.parent ? `, it serves ${t.parent}` : ''}` : undefined],
+		['created', t.created],
+		['waits', t.waits && waitLine(t)],
+	],
+	text: t.messages.map((m) => `--- ${m.verb} by ${m.by}, ${m.at}${m.text ? `\n${m.text}` : ''}`).join('\n\n'),
+});
 
 export function requestJson(t: Thread): RequestJson {
 	const { verb, by, at } = t.messages.at(-1)!;

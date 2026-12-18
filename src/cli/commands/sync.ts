@@ -10,7 +10,8 @@ import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
-import { isEmptyShare, leavingNotes, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { isEmptyShare, moveShare, planShare, type Share } from '../../core/memory/share.ts';
+import { leavingNotes } from '../../core/planner/leaving-notes.ts';
 import { mainCheckout } from '../../core/private-dir.ts';
 import { loadProject } from '../../core/project.ts';
 import { refreshEachHarness } from '../../core/rules/session.ts';
@@ -20,13 +21,12 @@ import { excludedBy, listShares } from '../../core/sync-list.ts';
 import { knownCheckouts, MOVE_RECORDS, outsideLayer } from '../../core/task-checkouts.ts';
 import { commandGroup, type ModuleCommands, parseCommandArgs, type Run } from '../command.ts';
 import type { Io } from '../io.ts';
+import { plural, say } from '../output.ts';
 import type { Prompter } from '../prompter.ts';
 import { requireProject } from '../project.ts';
 
 /** The files of the request threads that go along with the projects `keys`; the agents Module knows them. */
 export type ThreadsToShare = (homes: TwoHomes, keys: readonly string[]) => string[];
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What is in a layer's folder, by the first part of each path: its records lie at the top. */
 function layerLines(files: readonly string[]): string[] {
@@ -95,11 +95,11 @@ function add(threadsToShare: ThreadsToShare) {
 		if (!values.yes) {
 			const share = plan();
 			if (listed && isEmptyShare(share)) {
-				io.out(`${key} is a Shared project already, and nothing of it is in the Local home`);
+				say(io, `${key} is a Shared project already, and nothing of it is in the Local home`);
 				return 0;
 			}
-			io.out([`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share)), ...leavingNotes(homes.local, share)].join('\n'));
-			io.out('What is in the Shared home goes to every machine that syncs, and stays in its history. To share it: kalfa sync add --yes');
+			say(io, [`${key} ${listed ? 'is on the sync list' : 'goes on the sync list'}. From the Local home to the Shared one:`, ...(isEmptyShare(share) ? ['  nothing: it has no memory yet'] : shareLines(share)), ...leavingNotes(homes, share)].join('\n'));
+			say(io, 'What is in the Shared home goes to every machine that syncs, and stays in its history. To share it: kalfa sync add --yes');
 			return 0;
 		}
 		const share = withHomesLock(homes, () => {
@@ -109,7 +109,7 @@ function add(threadsToShare: ThreadsToShare) {
 			if (!isEmptyShare(share)) moveShare(homes, share, key);
 			return share;
 		});
-		io.out([`${key} is a Shared project.${isEmptyShare(share) ? '' : ' Moved to the Shared home:'}`, ...shareLines(share)].join('\n'));
+		say(io, [`${key} is a Shared project.${isEmptyShare(share) ? '' : ' Moved to the Shared home:'}`, ...shareLines(share)].join('\n'));
 		return 0;
 	};
 }
@@ -161,13 +161,21 @@ export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToSha
 		summary: 'Share the memory with your other machines',
 		commands: [
 			{ name: 'now', audience: 'person', summary: 'Sync at once, and finish a repaired merge', usage: '', old: [{ name: 'sync' }], runsOff: true, sends: true, run: ofModule('') },
-			{ name: 'init', audience: 'person', summary: 'Start to sync on this machine', usage: '[--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]   (shows how this machine starts; --yes does it)', runsOff: true, sends: true, run: ofModule('init') },
-			{ name: 'add', audience: 'person', summary: 'Share this project too', usage: '[--yes]   (shows what of this project moves to the Shared home; --yes moves it)', runsOff: true, sends: true, run: add(threadsToShare) },
-			{ name: 'machines', audience: 'person', summary: 'The machines, the one in use and the work on each', usage: '[--json]   (it never asks the remote)', runsOff: true, sends: true, run: run(load.machines) },
-			{ name: 'away', audience: 'person', summary: 'Send all of it now, before you leave this machine', usage: '   (its memory and its unfinished code; it names the code that is here alone)', old: [{ name: 'away' }], sends: true, run: run(load.away) },
-			{ name: 'pickup', audience: 'person', summary: 'Go on here with the unfinished code of another machine', usage: '[<task or branch>] [--from <machine>]   (its commits and edits come into a worktree; without a name: what there is)', old: [{ name: 'pickup' }], run: run(load.pickup) },
-			{ name: 'forget', audience: 'person', summary: 'Take a machine that is gone off the remote', usage: '<machine> [--yes]   (what it says of itself: for one that is gone or has another name now)', sends: true, run: ofModule('forget') },
-			{ name: 'drop', audience: 'person', summary: 'Take the repair of a merge back', usage: '   (the next sync merges again)', runsOff: true, sends: true, run: ofModule('drop') },
+			{ name: 'init', audience: 'person', summary: 'Start to sync on this machine', usage: '[--remote <url>] [--key <file>] [--share <pattern>]... [--copy-to <folder>] [--yes]',
+				about: 'It shows how this machine starts, and changes nothing without --yes.',
+				options: [
+					['--remote', 'the private repository for the Shared home, as an ssh URL'],
+					['--key', 'the file of the ssh key that opens it'],
+					['--share', 'the projects to share, once for each pattern; one that starts with ! keeps a project here'],
+					['--copy-to', 'writes what would be shared into a folder, to read it first'],
+					['--yes', 'does what was shown'],
+				], runsOff: true, sends: true, run: ofModule('init') },
+			{ name: 'add', audience: 'person', summary: 'Share this project too', usage: '[--yes]', about: 'It shows what of this project moves to the Shared home.', options: [['--yes', 'moves it']], runsOff: true, sends: true, run: add(threadsToShare) },
+			{ name: 'machines', audience: 'person', summary: 'The machines, the one in use and the work on each', usage: '[--json]', about: 'It answers from what this machine knows, and never asks the remote.', runsOff: true, sends: true, run: run(load.machines) },
+			{ name: 'away', audience: 'person', summary: 'Send all of it now, before you leave this machine', usage: '', about: 'It sends the memory and the unfinished code, and names the code that is on this machine alone.', old: [{ name: 'away' }], sends: true, run: run(load.away) },
+			{ name: 'pickup', audience: 'person', summary: 'Go on here with the unfinished code of another machine', usage: '[<task or branch>] [--from <machine>]', about: 'The commits and the edits come into a worktree. Without a name it shows what there is.', old: [{ name: 'pickup' }], run: run(load.pickup) },
+			{ name: 'forget', audience: 'person', summary: 'Take a machine that is gone off the remote', usage: '<machine> [--yes]', about: 'For a machine that is gone or has another name now. Its memory stays.', options: [['--yes', 'takes what it says of itself off the remote']], sends: true, run: ofModule('forget') },
+			{ name: 'drop', audience: 'person', summary: 'Take the repair of a merge back', usage: '', about: 'The next sync merges again.', runsOff: true, sends: true, run: ofModule('drop') },
 			{ name: 'export', audience: 'person', summary: 'Write the Shared home into a git bundle', usage: '<file>', runsOff: true, sends: true, run: ofModule('export') },
 			{ name: 'import', audience: 'person', summary: 'Merge a git bundle into the Shared home', usage: '<file>', runsOff: true, sends: true, run: ofModule('import') },
 			{ name: 'background', audience: 'program', summary: 'Send what waits, in a process of its own', usage: '[--idle]', runsOff: true, sends: true, run: ofModule('background') },

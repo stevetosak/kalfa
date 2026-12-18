@@ -14,7 +14,7 @@ import { homesWith, memoryHome, twoHomes } from '../../src/core/memory/homes.ts'
 import { copyToShared, planShare, removeFromLocal } from '../../src/core/memory/share.ts';
 import { loadSettings, settingsPath } from '../../src/core/settings.ts';
 import { filledOneHome, LOCAL, type Machine, machine, SHARED } from '../../test/homes-fixtures.ts';
-import { tempDir } from '../../test/helpers.ts';
+import { factLines, tempDir } from '../../test/helpers.ts';
 import { putOldRecord } from '../../test/task-fixtures.ts';
 import { githubToken } from './made-up-secrets.ts';
 import { importHome } from './init.ts';
@@ -95,7 +95,7 @@ test('on the first machine init shows what leaves it and changes nothing; with -
 	assert.equal(git(homesOf(world).local, 'log', '-1', '--format=%s'), 'moved to the Shared home: the Personal layer and 1 project');
 	assert.match((await world.ok(world.shared, ['memory', 'show', `${SHARED}-fact`])).out, new RegExp(`add fact ${SHARED}-fact`), 'the history goes on before the move');
 	assert.match((await world.ok(world.shared, ['rules', 'list'])).out, /personal-rule/);
-	const doctor = (await world.kalfa(world.outside, ['setup', 'doctor'])).out;
+	const doctor = factLines((await world.kalfa(world.outside, ['setup', 'doctor'])).out);
 	assert.match(doctor, /^machine settings: .*Modules: .*sync$/m);
 	assert.doesNotMatch(doctor, /unknown Module/);
 	assert.doesNotMatch(doctor.slice(doctor.indexOf('\nsync:')), /problem: /, 'nothing is wrong with the homes, the Agents and the rules');
@@ -395,7 +395,7 @@ test('a second machine takes the Shared home of the remote; its own home stays w
 	assert.equal(git(shared, 'rev-parse', 'HEAD'), git(bare, 'rev-parse', 'memory'));
 	assert.equal(git(shared, 'status', '--porcelain'), '');
 	assert.match((await world.ok(world.shared, ['memory', 'list'])).out, /from-one/);
-	assert.match((await world.ok(world.local, ['memory', 'list'])).out, /local personal:[^]*personal-fact-2/, 'its own Personal layer holds in its Local projects');
+	assert.match((await world.ok(world.local, ['memory', 'list'])).out, /local personal · [^]*personal-fact-2/, 'its own Personal layer holds in its Local projects');
 
 	const added = await world.kalfa(world.shared, ['sync', 'add', '--yes']);
 	assert.equal(added.code, 1, 'a file that both machines have with another text is joined by hand');

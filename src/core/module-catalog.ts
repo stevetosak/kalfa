@@ -18,6 +18,8 @@ export interface ModuleEntry {
 	folder: string;
 	/** From its `module.yaml`; absent when the Module has a problem. */
 	description?: string;
+	/** The `summary` of its `module.yaml`, else the first sentence of the description. */
+	summary?: string;
 	/** What turns it on here: `core` alone for a core Module; empty when it is off. */
 	on: ModuleSwitch[];
 	/** Why kalfa cannot use the Module: a broken `module.yaml` or skill folder, or the name in two Module folders. */
@@ -33,11 +35,13 @@ export interface ModuleCatalog {
 	notice?: string;
 }
 
+const firstSentence = (text: string): string => text.trim().split(/(?<=\.)\s/)[0]!.replace(/\.$/, '');
+
 function entryOf(dirs: readonly string[], name: string, listed: ModuleSwitch[]): ModuleEntry {
 	const folder = dirs.find((dir) => existsSync(join(dir, name, MODULE_FILE)))!;
 	try {
-		const { kind, description } = loadModuleSource(dirs, name).manifest;
-		return { name, kind, folder, description: description.trim(), on: kind === 'core' ? ['core'] : listed };
+		const { kind, description, summary = firstSentence(description) } = loadModuleSource(dirs, name).manifest;
+		return { name, kind, folder, description: description.trim(), summary, on: kind === 'core' ? ['core'] : listed };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
 		return { name, folder, on: listed, problem: error.message };

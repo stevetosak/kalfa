@@ -17,7 +17,7 @@ import { coreModule } from '../src/modules/core.ts';
 import { plannerModule } from '../modules/planner/handlers.ts';
 import { modules } from '../src/modules/index.ts';
 import { fakeAdapter, registry } from './fakes.ts';
-import { captureIo, gitRepo, legacyRecord, seedRecord, tempDir, tempRepo } from './helpers.ts';
+import { captureIo, factLines, gitRepo, legacyRecord, seedRecord, tempDir, tempRepo } from './helpers.ts';
 import { setWritten } from './task-fixtures.ts';
 
 const pkg = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
@@ -107,7 +107,7 @@ test('the session start and kalfa setup doctor name a conflict that stops each w
 	const doctor = async () => {
 		const io = captureIo(repo, env);
 		await doctorCommand(adapters, () => [], () => pkg, new Map(), () => undefined).run([], io);
-		return io.stdout.join('\n');
+		return factLines(io.stdout.join('\n'));
 	};
 	assert.match(await doctor(), /^Memory home: .*memory \(none yet; the first write makes it\)$/m);
 	seedRecord(personalLayer(home), 'a-fact', { type: 'fact', summary: 'A fact.' });

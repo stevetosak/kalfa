@@ -23,8 +23,12 @@ export interface Command {
 	audience: Audience;
 	/** At most 60 characters. */
 	summary: string;
-	/** What follows the name, one string for each way to call it, and what to know of it. */
+	/** What follows the name, one string for each way to call it. */
 	usage: string | readonly string[];
+	/** What its help says besides the summary, such as what comes on stdin. */
+	about?: string;
+	/** The options that their names do not explain, each with what it does. */
+	options?: readonly (readonly [name: string, text: string])[];
 	/** Its old names, each whole and without `kalfa`. */
 	old?: readonly OldName[];
 	/** It runs with its Module off too. */

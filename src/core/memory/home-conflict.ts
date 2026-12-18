@@ -23,6 +23,9 @@ const STOPPED = [
 /** What waits for a person in the git folder `gitDir` (that of a worktree is its own): `merge`, `rebase`, `cherry-pick` or `revert`. */
 export const stoppedIn = (gitDir: string): string | undefined => STOPPED.find(([file]) => existsSync(join(gitDir, file)))?.[1];
 
+/** The worktree in which a merge of the sync waits for a person, beside the home (modules/sync/sync-folder.ts). */
+export const waitingMergeDir = (home: string): string => join(`${home}.sync`, 'merge');
+
 /** git's letters for a file it could not merge. */
 const UNMERGED = /^(?:DD|AA|.U|U.)$/;
 /**

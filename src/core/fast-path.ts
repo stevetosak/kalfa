@@ -1,5 +1,6 @@
 // The fast path: the `kalfa-hook` shim starts Node only when a handler can run.
-// The events of the Core and the core Modules are built into the shim. The Module events are in an
+// The events of the Core and the core Modules are built into the shim, each with
+// the filter of the core Modules for it, if it has one. The Module events are in an
 // event table: in a repository with `kalfa.yaml`, `.kalfa/events` (the
 // machine's Modules and the project's); elsewhere the machine table in the
 // cache folder (the machine's Modules alone). A table is rewritten when it is
@@ -42,9 +43,14 @@ function tableLine(name: CoreEventName, modules: ModuleDefinition[], context: Ga
 	return sizes.length ? `${line}\t${Math.min(...sizes)}` : line;
 }
 
-function writeTable(path: string, modules: Iterable<ModuleDefinition>, context: GateContext | undefined): string {
+/** The lines of an event table for `modules`, one per event that a handler runs for without a wake. */
+export function eventTable(modules: Iterable<ModuleDefinition>, context?: GateContext): string[] {
 	const list = [...modules];
-	writeFileSync(path, handledEvents(list, context).map((name) => `${tableLine(name, list, context)}\n`).join(''));
+	return handledEvents(list, context).map((name) => tableLine(name, list, context));
+}
+
+function writeTable(path: string, modules: Iterable<ModuleDefinition>, context: GateContext | undefined): string {
+	writeFileSync(path, eventTable(modules, context).map((line) => `${line}\n`).join(''));
 	return path;
 }
 

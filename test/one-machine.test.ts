@@ -13,7 +13,7 @@ import { main } from '../src/cli/main.ts';
 import { personalLayer, projectLayerOfKey, recordPath } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
-import { captureIo, gitRepo, tempDir, tempRepo } from './helpers.ts';
+import { captureIo, factLines, gitRepo, tempDir, tempRepo } from './helpers.ts';
 
 const KEY = 'github.com/o/app';
 const pkg = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
@@ -161,9 +161,9 @@ test('a rule keeps its machine through a change of its text and of its form, and
 	await addRule(desk, 'personal', 'a-rule', '--machine', 'desk');
 	await desk.ok(['rule', 'change', 'a-rule', '--summary', 'Another text']);
 	await desk.ok(['rule', 'change', 'a-rule', '--path', 'src/**']);
-	assert.match(await desk.ok(['rule', 'list']), /^ {2}a-rule {2}on desk, path src\/\*\* {2}Another text$/m);
+	assert.match(await desk.ok(['rule', 'list']), /^path +a-rule +\(on desk\) Another text\n +when +src\/\*\*$/m);
 	await desk.ok(['rule', 'change', 'a-rule', '--skill', 'Use when it fits']);
-	assert.match(await desk.ok(['rule', 'list']), /^ {2}a-rule {2}on desk, skill: Use when it fits {2}Another text$/m);
+	assert.match(await desk.ok(['rule', 'list']), /^skill +a-rule +\(on desk\) Another text\n +when +Use when it fits$/m);
 	const { code, err } = await desk.kalfa(['rule', 'change', 'a-rule', '--machine', 'desk']);
 	assert.equal(code, 1);
 	assert.match(err, /nothing to change in 'a-rule'/);
@@ -241,11 +241,11 @@ for (const settings of ['', 'settings:\n  memory:\n    recall-on-prompt: true\n'
 test('search shows the records of another machine last, with the name, also when they match best', async () => {
 	const { desk, lap } = twoMachines();
 	await addRecords(desk);
-	const idsOf = (out: string) => [...out.matchAll(/kalfa memory show (\S+)/g)].map(([, id]) => id);
+	const idsOf = (out: string) => [...out.matchAll(/^\w+ +(driver-\S+|weak-\S+)/gm)].map(([, id]) => id);
 	assert.equal(idsOf(await desk.ok(['memory', 'search', 'graphics driver version under the arm'])).at(-1), 'driver-lap');
 	const there = await lap.ok(['memory', 'search', 'graphics driver version under the table']);
 	assert.equal(idsOf(there).at(-1), 'driver-desk');
-	assert.match(there, /\[memory\] fact \(on desk\): The graphics driver version/);
+	assert.match(there, /^fact +driver-desk +\(on desk\) The graphics driver version/m);
 	assert.deepEqual(idsOf(there).sort(), ['driver-desk', 'driver-everywhere', 'driver-lap']);
 
 	// A best match is in the cut list too, after weaker ones of this machine.
@@ -262,11 +262,11 @@ test('show, list and the links name the machine, and a Hub keeps its link to a r
 	for (const on of [desk, lap]) {
 		assert.match((await on.start()).context, /The drivers: \[\[driver-desk\]\], \[\[driver-lap\]\]\./);
 		const hub = await on.ok(['memory', 'show', 'root']);
-		for (const name of ['desk', 'lap']) assert.match(hub, new RegExp(`^- → \\[fact, on ${name}\\] The graphics driver version .* \\(driver-${name}\\)$`, 'm'));
-		assert.match(await on.ok(['memory', 'list']), /^ {2}driver-desk {2}fact {2}active {2}confirmed \S+ {2}on desk {2}The graphics/m);
+		for (const name of ['desk', 'lap']) assert.match(hub, new RegExp(`^→ fact +driver-${name} +\\(on ${name}\\) The graphics driver version `, 'm'));
+		assert.match(await on.ok(['memory', 'list']), /^fact +driver-desk +\(on desk\) The graphics/m);
 	}
-	assert.match(await desk.ok(['memory', 'show', 'driver-desk']), /driver-desk\.md \(personal\)\nIt holds on this machine \(desk\) only\n\n---\n[^]*\nmachine: desk\n---\n/);
-	assert.match(await lap.ok(['memory', 'show', 'driver-desk']), /\nIt holds on desk only, not on this machine \(lap\): no session here loads it\n/);
+	assert.match(await desk.ok(['memory', 'show', 'driver-desk']), /^machine +It holds on this machine \(desk\) only$/m);
+	assert.match(await lap.ok(['memory', 'show', 'driver-desk']), /^machine +It holds on desk only, not on this machine \(lap\): no session here loads it$/m);
 	assert.equal(await lap.ok(['memory', 'lint']), 'no findings');
 });
 
@@ -375,9 +375,9 @@ test('doctor counts what names each machine, and only the rules that load here',
 		[desk, 4, 2],
 		[lap, 3, 3],
 	] as const) {
-		const out = await on.ok(['doctor']);
+		const out = factLines(await on.ok(['doctor']));
 		assert.match(out, /^ {2}records and rules here that hold on one machine only: desk 7, lap 6$/m);
-		assert.match(out, new RegExp(`^  personal: ${rules} rule\\(s\\): .*; ${more} more of another machine$`, 'm'));
+		assert.match(out, new RegExp(`^rules: personal: ${rules} rule\\(s\\): .*; ${more} more of another machine$`, 'm'));
 		assert.match(out, /^ {2}github\.com\/o\/app: 4 rule\(s\): 2 always, 1 by path, 1 skill\(s\); 3 more of another machine\n {4}3 of them on this machine only: in no file of the repository/m);
 	}
 });
@@ -389,5 +389,5 @@ test('a rule record from before the Rule packs keeps its machine when it moves',
 	writeFileSync(path, '---\nschema: 1\ntype: rule\nstatus: active\nsummary: An old rule\ncreated: 2026-01-01\nconfirmed: 2026-01-01\nmachine: lap\n---\n');
 	assert.doesNotMatch((await desk.start()).context, /An old rule/);
 	await desk.ok(['rule', 'migrate']);
-	assert.match(await desk.ok(['rule', 'list']), /an-old-rule {2}on lap, always {2}An old rule/);
+	assert.match(await desk.ok(['rule', 'list']), /^always +an-old-rule +\(on lap\) An old rule/m);
 });

@@ -135,7 +135,7 @@ test('search finds docs, archives, records and Task Records, and reads the cache
 	assert.equal(changed.cached, false);
 	assert.equal(changed.search('zebra', 5).length, 2);
 	const out = await memory(repo, env, ['search', 'Envoy']);
-	assert.match(out.out, /\[doc\] docs\/other\.md › Gateway\n {4}docs\/other\.md:1/);
+	assert.match(out.out, /^doc +docs\/other\.md:1 +docs\/other\.md › Gateway$/m);
 });
 
 test('kalfa memory search marks the records it returns as used, and the recall does not', async () => {

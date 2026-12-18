@@ -15,11 +15,12 @@ import { parseVersioned } from '../../src/core/versioned-file.ts';
 import { parseItem } from '../planner/deferred.ts';
 import { threadFormat } from '../agents/threads.ts';
 
-type Parser = (text: string, path: string, id: string) => unknown;
+/** `format` is the number of the home that the file is in. */
+type Parser = (text: string, path: string, id: string, format: number | undefined) => unknown;
 
 /** The files at the root of a home and its threads. */
 const IN_HOME: readonly (readonly [RegExp, Parser])[] = [
-	[/^format\.yaml$/, parseFormat],
+	[/^format\.yaml$/, (text, path) => parseFormat(text, path)],
 	[/^agents\.yaml$/, (text, path) => parseVersioned(text, path, registryFormat)],
 	[/^requests\/([^/]+)\.yaml$/, (text, path) => parseVersioned(text, path, threadFormat)],
 ];
@@ -31,7 +32,7 @@ const IN_LAYER: readonly (readonly [RegExp, Parser])[] = [
 	[/^(?:archive\/)?checkpoints\/([^/]+)\/[^/]+\.md$/, checkCheckpoint],
 	[/^active-days\/([^/]+)$/, checkDays],
 	[/^deferred\/([^/]+)\.md$/, parseItem],
-	[/^notes\/([^/.][^/]*)\.json$/, checkNoteFile],
+	[/^notes\/([^/.][^/]*)\.json$/, (text, path, _id, format) => checkNoteFile(text, path, format)],
 	[/^rules\/([^/]+)\.md$/, parsePackRule],
 	[/^skills\/([^/]+)\/SKILL\.md$/, parseSkill],
 ];
@@ -75,14 +76,14 @@ export interface Fault {
 	why: string;
 }
 
-/** Why each of `files` cannot be used, for those of the home with the files `paths` that cannot. Whatever a parser throws is a fault of the file: the live home must not get one that a read stumbles over. */
-export function faultsOf(paths: Iterable<string>, files: Iterable<{ path: string; content: Buffer }>): Fault[] {
+/** Why each of `files` cannot be used, for those of the home with the files `paths` and the number `format` that cannot. Whatever a parser throws is a fault of the file: the live home must not get one that a read stumbles over. */
+export function faultsOf(paths: Iterable<string>, files: Iterable<{ path: string; content: Buffer }>, format: number | undefined): Fault[] {
 	const kindOf = kindsIn(paths);
 	const faults: Fault[] = [];
 	for (const { path, content } of files) {
 		const kind = kindOf(path);
 		try {
-			kind?.parse(content.toString('utf8'), path, kind.id);
+			kind?.parse(content.toString('utf8'), path, kind.id, format);
 		} catch (error) {
 			const { message } = error as Error;
 			// Most of kalfa's own messages start with the path, which the fault has already.

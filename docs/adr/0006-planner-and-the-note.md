@@ -194,7 +194,7 @@ while one that was sent cannot be called back.
 |---|---|
 | `kalfa planner note add` | adds a Note in `inbox`, or with `--state deferred [--when …]`; the body on stdin |
 | `kalfa planner note change <id>` | sets the fields it names; `--state done` and `dropped` need `--result` |
-| `kalfa planner note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere` |
+| `kalfa planner note list` | the open Notes that the session sees; `--state`, `--all`, `--layer`, `--everywhere`, `--folder` |
 | `kalfa planner note show <id>` | one Note whole |
 | `kalfa planner note apply` | several changes from a JSON document on stdin, for booster |
 | `kalfa planner note migrate` | the move of the old files |
@@ -270,6 +270,13 @@ what is of no project. booster watches them for a sign that
 something changed and then asks again; it reads no file in them. `form` is the form
 that is written there: 1 before the move, 2 after it.
 
+`kalfa planner note list --folder <path>`, which can be given several times, adds
+the place of the project in each folder, also of one with no Note and no Agent. A
+place then has `folders`, the absolute paths of those that belong to it. A folder
+in no repository, or one that is gone, belongs to the place of this machine. With
+this booster learns where the Notes of each of its Projects lie, which
+`kalfa notes` tells until it ends.
+
 `kalfa planner note show <id> --json` prints `{ schema, note }`. `kalfa planner note add --json`
 and `change --json` print the same with the Note as it is now, its new version
 included.
@@ -316,6 +323,12 @@ only change of its document, since no commit spans both.
   `personal` and `machine`; a `key` beside it goes into the file, since the folder
   does not say it. A Personal layer named from outside every repository is the one
   of the Local home.
+- **A yes from another machine.** A `set` of `ready` on a Note that is ready
+  already changes nothing on the machine that `ready.machine` names. On another
+  one it needs `--operator` too, and gives `ready` anew with this machine and the
+  time of now, since only the machine named there starts the work. A yes that names
+  no machine stays as it is: it can be of this one, and a new time would start the
+  work twice.
 - **What follows from the state.** The condition goes when a Note goes to the inbox
   or to ready, and the yes when it leaves ready for the inbox or is deferred. A
   closed Note keeps both.
@@ -394,15 +407,15 @@ the one the home has. In a home with 6 everything goes on as before: booster wri
 cards, `kalfa defer` writes its items, and `kalfa planner note` reads both as Notes but
 refuses to write, with the reason. Only the move raises the number to 7, and from
 then on every write is a Note. A home with no card, topic or deferred item in it is
-raised by its first write, since nothing there can be lost; for a Shared home only
-when every machine's kalfa knows 7, as for the move. Another change of a
+raised by its first write, since nothing there can be lost. Another change of a
 file form that is due in that time waits for the move.
 
 `kalfa planner note migrate` shows what would move and changes nothing. With `--yes` it
 does this for each home, under its lock:
 
-1. It stops when a file cannot be read, an id would be there twice, a merge is
-   unfinished, or another machine's kalfa does not know the number 7. Each machine
+1. It stops when a file cannot be read, an id would be there twice or a merge is
+   unfinished, which `kalfa sync drop` puts off. A machine whose kalfa does not
+   know the number 7 is only named. Each machine
    says in its ref which number it knows, in a new key (`knows`) of the format file that an
    older kalfa passes over. The number of the ref's own files stays 6, since an
    older kalfa reads no ref with a newer one. A machine without the key counts as too old.
@@ -416,6 +429,28 @@ does this for each home, under its lock:
    in each state, a hash over all words with their times, the topics with their
    Notes, and the asides and starts that name a Note that is there.
 
+It runs from outside every repository where there are two homes, since it writes
+both, and looks at both before it changes either. It prints counts and ids;
+`--titles` adds the titles, for the Operator's own screen. The backup is in
+`note-backups/` of kalfa's data folder, and `move.json` in it is written before the
+home is touched. So the next run knows one that was killed, and finishes it or,
+with the other way, takes it back.
+
+**A machine has two names, and the move turns the one into the other.** booster
+takes the name of the host, once, and keeps it in `cards-here.json`; kalfa's name
+is a machine setting, or the host's without one. Each starts a ready card only
+where the card has its own name for the machine, so a name that is not translated
+is work that never starts. The move knows both names of the machine it runs on. A
+card of another machine counts as translated when its name is the kalfa name of a
+machine with a ref in the Shared home, but for the name of this one: a host that is
+called as kalfa calls this machine is another host. Any other name is told in the
+dry run. A ready card with such a name stops the move until the Operator names the
+machine with `--machine <name on the card>=<kalfa's name>`; in `made`, and in the
+yes of a card that is not ready any more, the old name stays as it is. The backup
+keeps the pairs, so `--back` gives each card the name it had, and a Note that is
+new since gets booster's name of its machine. Cards inside `joined` are booster's
+and keep the name of the host.
+
 Later becomes `deferred` without a condition. An open deferred item becomes
 `deferred`, a dropped one `dropped`, and a taken one `done`. What a taken item
 became stands only in the message of the commit that took it, and for all four that
@@ -428,19 +463,27 @@ inbox, 33 deferred, 2 ready, 24 done and none dropped, with 5 topics.
 A Note that nobody changed since returns from the backup byte for byte. A changed
 or a new one is written in the old form: with words it becomes a card, without
 words a deferred item. What the old form has no field for goes into the card under
-a key that booster keeps without knowing it, and the next move reads it from there.
+the key `kalfa`, which booster keeps without knowing it, or into a comment at the
+end of a deferred item, and the next move reads it from there. Each such field
+stands beside what the old form alone says of it, and counts only while the file
+still says that: what booster or `kalfa defer` wrote since is never undone. A Note
+of no project is a card in any case, since no deferred item lies there, and one
+with words whose id has a dash is a deferred item, since booster reads no such card.
 The number returns to 6, the one exception to the rule of ADR 0004 that it is never
-lowered; it is safe because step 1 made sure that every machine can read both.
+lowered; it is safe because each kalfa that read the home with 7 reads one with 6 too.
 
-**The second machine.** The order below makes both machines ready before anything
-moves. The other cases are safe as well, but not smooth:
+**The second machine holds nothing up** (decided by the Operator on 2026-12-18,
+when the move was first built to wait for it): it syncs when it needs to, and what
+it lacks is a notice and no condition, neither of the move nor of the first Note in
+a Shared home. It is upgraded when it is next used. Until then:
 
 - *An older kalfa* does not take in a home with a newer number. It keeps its last
   state, goes on writing there, and says that it must be upgraded. After the
   upgrade the two histories are joined. A card or item that only one side touched
   since joins by itself. One changed there in the old form and moved here is a
-  conflict that a person ends. Step 1 prevents this case unless a machine has not
-  synced for a long time.
+  conflict that a person ends on the second machine, and until then only its sync
+  waits. That is the price of not waiting; cards that nobody changed there cost
+  nothing.
 - *An older booster* on a moved home shows each Note as a card that a newer booster
   wrote and changes none of them. A card that it adds is a file in the old form.
   kalfa reads it as a Note, `kalfa doctor` names it, and its first change or the
@@ -449,11 +492,12 @@ moves. The other cases are safe as well, but not smooth:
 **The order of the releases.** Each step leaves a state that works, with all
 versions before it:
 
-1. kalfa reads both forms and knows 7. It is installed on both machines, and
+1. kalfa reads both forms and knows 7. It is installed on the machine in use, and
    nothing looks different.
 2. booster works by the `form` of a place: with 1 it reads and writes files as
-   today, with 2 it uses `kalfa planner note`. It is installed on both machines.
-3. The move runs on the machine in use, and the sync brings it to the other.
+   today, with 2 it uses `kalfa planner note`. It is installed there too.
+3. The move runs on the machine in use. The other one gets both programs when it is
+   next used, and its sync brings the Notes.
 4. kalfa and booster drop the old forms, `kalfa notes`, `kalfa defer`,
    the rules for a second writer, and `--back`.
 

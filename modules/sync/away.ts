@@ -4,6 +4,7 @@
 // out, the files that git does not know, and the branches of open Tasks that
 // are checked out nowhere.
 import { parseCommandArgs } from '../../src/cli/command.ts';
+import { plural, say } from '../../src/cli/output.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { projectKey } from '../../src/core/memory/home.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
@@ -17,8 +18,6 @@ import { codeWords, placeWords } from './code-words.ts';
 import { followRules, report, type Run, sendState } from './command.ts';
 import { named } from './move-worktree.ts';
 import { OTHER_SYNC_MS, syncHome } from './sync.ts';
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function taskLine({ id, branch, commits, files, path }: UnfinishedTask): string {
 	const what = [commits ? `${plural(commits, 'commit')} not pushed` : undefined, files ? `${plural(files, 'changed or new file')} in ${path}` : undefined];
@@ -62,11 +61,11 @@ export const away: Run = async (args, io, { sharedCheckouts, writeRules, hostOf,
 	// When nothing went out, every Task with unfinished code is named as one that stays.
 	const looked = isSent ? storedCheckouts(twoHomes(io.env)!.shared).filter(({ state }) => state && state.code !== 'done') : [];
 	const goes = looked.filter(({ state }) => state!.code === 'bundle');
-	if (goes.length) io.out(['', 'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:', ...goes.map(goesLine)].join('\n'));
+	if (goes.length) say(io, '', 'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:', ...goes.map(goesLine));
 	const stopped = looked.filter(({ state }) => state!.code === 'stopped');
-	if (stopped.length) io.out(['', 'This unfinished code could not go along:', ...stopped.map(stoppedLine)].join('\n'));
+	if (stopped.length) say(io, '', 'This unfinished code could not go along:', ...stopped.map(stoppedLine));
 	const lines = mains.flatMap((main) => stays(io.env, main, looked));
-	if (lines.length) io.out(['', 'This code stays on this machine. Commit and push it where the work is to go on elsewhere:', ...lines].join('\n'));
-	else if (!stopped.length) io.out('No open Task of a Shared project here has code that is on this machine alone');
+	if (lines.length) say(io, '', 'This code stays on this machine. Commit and push it where the work is to go on elsewhere:', ...lines);
+	else if (!stopped.length) say(io, 'No open Task of a Shared project here has code that is on this machine alone');
 	return code;
 };

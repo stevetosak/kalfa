@@ -15,7 +15,7 @@ import { commonPersonalLayer, homeOfKey, isShared, memoryHome, placeOf, twoHomes
 import { loadSettings, settingsPath } from '../src/core/settings.ts';
 import { listShares, syncListProblems } from '../src/core/sync-list.ts';
 import { as, COMMON, filled, git, LOCAL, machine, registry, SHARED, stateOf, threadOf } from './homes-fixtures.ts';
-import { tempDir, tempRepo } from './helpers.ts';
+import { factLines, tempDir, tempRepo } from './helpers.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HOMES = join('src', 'core', 'memory', 'homes.ts');
@@ -67,8 +67,8 @@ test("the machine's name is the setting, else the first label of the hostname, a
 	for (const name of ['Desk', 'my desk', '-desk', 'a/b']) assert.throws(() => loadSettings(settings(`machine: '${name}'\n`)), /a machine's name has lower-case letters/);
 
 	const one = machine('');
-	const { out } = await one.ok(one.local, ['doctor']);
-	assert.match(out, /^sync:\n {2}this machine: box \(machine: in the machine settings; after a change of it, the sessions and Sections written before count as those of another machine\)\n {2}no sync list, so one Memory home and nothing is shared$/m);
+	const out = factLines((await one.ok(one.local, ['doctor'])).out);
+	assert.match(out, /^sync: this machine: box \(machine: in the machine settings; after a change of it, the sessions and Sections written before count as those of another machine\)\n {2}no sync list, so one Memory home and nothing is shared$/m);
 	assert.match(out, /^Memory home: \S+\/kalfa\/memory \(none yet; the first write makes it\)$/m);
 });
 
@@ -130,7 +130,7 @@ test('an id that a Shared project took later is in both Personal layers: --layer
 	for (const [repo, word] of [[local, LOCAL], [shared, SHARED]] as const) await ok(repo, ['memory', 'add', '--type', 'fact', '--layer', 'personal', '--id', 'twice', '--summary', `The ${word} text`]);
 	assert.match((await kalfa(local, ['memory', 'show', 'twice'])).err, /'twice' is in more than one layer; name one with --layer/);
 	assert.match((await ok(local, ['memory', 'show', 'twice', '--layer', 'personal'])).out, new RegExp(`The ${LOCAL} text`));
-	assert.match((await ok(shared, ['memory', 'show', 'twice'])).out, /History:\n- \S+ add fact twice \(personal\)$/, 'its history is its own alone');
+	assert.match((await ok(shared, ['memory', 'show', 'twice'])).out, /History\n- \S+ add fact twice \(personal\)$/, 'its history is its own alone');
 	await ok(local, ['memory', 'close', 'twice', 'done', '--layer', 'personal']);
 	assert.match(readFileSync(join(localHome, 'personal', 'twice.md'), 'utf8'), /^status: closed$/m);
 });
@@ -140,7 +140,7 @@ test('[[personal:id]] of a Local project reaches both Personal layers; a Shared 
 	const body = `[[personal:${SHARED}-personal-fact]] and [[personal:${LOCAL}-personal-fact]]`;
 	await ok(local, ['memory', 'add', '--type', 'fact', '--layer', 'project', '--id', 'links', '--summary', 'It links to both'], { stdin: body });
 	const { out } = await ok(local, ['memory', 'show', 'links']);
-	for (const word of [SHARED, LOCAL]) assert.match(out, new RegExp(`→ \\[fact\\] The ${word} ${COMMON} personal fact`));
+	for (const word of [SHARED, LOCAL]) assert.match(out, new RegExp(`→ fact +${word}-personal-fact +\\(.*personal\\) The ${word} ${COMMON} personal fact`));
 	const lintLine = (text: string) => text.split('\n').filter((line) => line.includes('broken link') || line.includes('link into'));
 	assert.deepEqual(lintLine((await ok(local, ['memory', 'lint'])).out), []);
 
@@ -214,10 +214,10 @@ test('kalfa sync add shows what moves and changes nothing; with --yes the list g
 	assert.deepEqual([sharedHome, localHome].map((home) => git(home, 'status', '--porcelain')), ['', '']);
 
 	const shown = (await ok(local, ['memory', 'show', `${LOCAL}-project-fact`])).out;
-	assert.match(shown, new RegExp(`History:\\n- \\S+ import ${LOCAL_KEY}\\n(?:- .*\\n)*- \\S+ add fact ${LOCAL}-project-fact`), 'the history goes on before the move');
+	assert.match(shown, new RegExp(`History\\n- \\S+ import ${LOCAL_KEY}\\n(?:- .*\\n)*- \\S+ add fact ${LOCAL}-project-fact`), 'the history goes on before the move');
 	assert.doesNotMatch(await ok(local, ['memory', 'list', '--status', 'all']).then((r) => r.out), /local personal/, 'it reads the Shared home alone now');
 	assert.match((await ok(local, ['sync', 'add'])).out, /is a Shared project already, and nothing of it is in the Local home$/);
-	assert.match((await ok(local2, ['memory', 'list', '--layer', 'personal'])).out, /local personal:/, 'the other Local project stays one');
+	assert.match((await ok(local2, ['memory', 'list', '--layer', 'personal'])).out, /^local personal · /m, 'the other Local project stays one');
 });
 
 test('the history of a moved record ends at its move: what another record of that id did in the Local home later is not shown', async () => {

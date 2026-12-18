@@ -24,6 +24,7 @@ import { planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings } from '../../core/settings.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 import type { Io } from '../io.ts';
+import { say } from '../output.ts';
 
 function home(env: NodeJS.ProcessEnv): string {
 	if (!env.HOME) throw new KalfaError('HOME is not set');
@@ -93,11 +94,11 @@ function applySteps(machine: MachineWants, state: InstallState, io: Io, dryRun: 
 	for (const [name, step] of machine.steps) {
 		const install = machine.want.includes(name);
 		if (!install && !state.steps.includes(name)) continue;
-		io.out(`${name} Module:`);
+		say(io, `${name} Module:`);
 		const recorded = new Set(state.steps).add(name);
 		try {
 			const context = { env: io.env, moduleDir: loadModuleSource(machine.moduleDirs(io.env), name).dir, dryRun };
-			for (const line of install ? step.install(context) : step.uninstall(context)) io.out(`  ${line}`);
+			for (const line of install ? step.install(context) : step.uninstall(context)) say(io, `  ${line}`);
 			if (!install) recorded.delete(name);
 		} catch (error) {
 			const { stderr, message } = error as { stderr?: string | Buffer; message?: string };
@@ -120,15 +121,15 @@ function run(adapters: ReadonlyMap<string, Adapter>, io: Io, wants: (adapter: Ad
 	for (const adapter of users) applyUser(home(io.env), adapter.user!, wants(adapter), state.harnesses[adapter.name], { dryRun: true });
 	for (const adapter of users) {
 		const result = applyUser(home(io.env), adapter.user!, wants(adapter), state.harnesses[adapter.name], { dryRun });
-		io.out(`${adapter.name}: ${result.path}`);
-		for (const line of result.report) io.out(`  ${line}`);
+		say(io, `${adapter.name}: ${result.path}`);
+		for (const line of result.report) say(io, `  ${line}`);
 		if (remove) delete state.harnesses[adapter.name];
 		else state.harnesses[adapter.name] = result.owned;
 	}
-	if (!users.length) io.out('no harness has user settings kalfa can write');
-	for (const line of remove ? forgetHookNode(io.env, dryRun) : recordHookNode(io.env, dryRun)) io.out(line);
+	if (!users.length) say(io, 'no harness has user settings kalfa can write');
+	for (const line of remove ? forgetHookNode(io.env, dryRun) : recordHookNode(io.env, dryRun)) say(io, line);
 	const code = applySteps(machine, state, io, dryRun);
-	if (dryRun) io.out('dry run: nothing was written');
+	if (dryRun) say(io, 'dry run: nothing was written');
 	else writeInstallState(io.env, state);
 	return code;
 }
@@ -138,7 +139,9 @@ export function installCommand(adapters: ReadonlyMap<string, Adapter>, moduleDir
 		name: 'install',
 		audience: 'person',
 		summary: 'Put kalfa into the user settings of the harnesses',
-		usage: "[--dry-run]   (the hooks, the status-line tap, the approvals of the machine's Modules, the rules of the Personal layer, the settings kalfa owns, and the own steps of those Modules)",
+		usage: '[--dry-run]',
+		about: "It writes the hooks, the status-line tap, the approvals of the machine's Modules, the rules of the Personal layer and the settings that kalfa owns, then runs the own steps of those Modules.",
+		options: [['--dry-run', 'shows the changes and writes nothing']],
 		old: [{ name: 'install' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
@@ -158,7 +161,9 @@ export function uninstallCommand(adapters: ReadonlyMap<string, Adapter>, moduleD
 		name: 'uninstall',
 		audience: 'person',
 		summary: 'Take out what kalfa setup install wrote',
-		usage: "[--dry-run]   (with what the Modules' own steps set up, and kalfa's cache; the Operator's own entries stay)",
+		usage: '[--dry-run]',
+		about: "It also takes out what the Modules' own steps set up, and kalfa's cache. Your own entries stay.",
+		options: [['--dry-run', 'shows the changes and writes nothing']],
 		old: [{ name: 'uninstall' }],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
@@ -167,7 +172,7 @@ export function uninstallCommand(adapters: ReadonlyMap<string, Adapter>, moduleD
 			// The cache folder holds what is written again on use (event table, usage limits, pinned skills) and the memory shadow log, a trial that ends with kalfa.
 			const cache = machineCacheDir(io.env);
 			if (existsSync(cache)) {
-				io.out(`remove ${cache} (kalfa's cache)`);
+				say(io, `remove ${cache} (kalfa's cache)`);
 				if (!dryRun) rmSync(cache, { recursive: true, force: true });
 			}
 			return code;

@@ -9,7 +9,7 @@ import { entriesOf } from '../src/cli/tree.ts';
 import { isCoreModule, moduleFolders } from '../src/core/module-source.ts';
 import { modulesRoot } from '../src/core/package-root.ts';
 import { countOldName, oldNamesUsed } from '../src/core/old-names.ts';
-import { captureIo, gitRepo, tempDir, tempRepo } from './helpers.ts';
+import { captureIo, factLines, gitRepo, tempDir, tempRepo } from './helpers.ts';
 
 /** The environment of a machine whose settings turn on `modules`. */
 const machineWith = (...modules: string[]) => ({ HOME: tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: [${modules.join(', ')}]\n` }) });
@@ -71,7 +71,7 @@ test("a Module's help shows a person's commands; --agent and an agent's shell sh
 test('the help of a command has its usage, with its Module off too', async () => {
 	const { code, out } = await run(['herdr', 'board', '--help']);
 	assert.equal(code, 0);
-	assert.match(out, /^kalfa herdr board · .*\n\nUsage: kalfa herdr board \[--clean/);
+	assert.match(out, /^kalfa herdr board · .*\n\nUsage: {3}kalfa herdr board \[--clean/);
 	assert.match((await run(['board', '--help'])).out, /^kalfa herdr board · /, 'by its old name');
 	assert.match((await run(['task', '--help'])).out, /^kalfa task is gone\. Its commands now:\n {2}kalfa planner task list\n/);
 	assert.match((await run(['sync', '--help'])).out, /^kalfa sync · /, 'of the Module, not of the old command');
@@ -131,7 +131,7 @@ test('each use of an old name is counted by name and day, and kalfa setup doctor
 	await run(['task', 'list'], env, cwd);
 	await run(['planner', 'task', 'list'], env, cwd);
 	assert.deepEqual(oldNamesUsed(env).map(({ name, count }) => [name, count]), [['task list', 2]]);
-	assert.match((await run(['setup', 'doctor'], env, cwd)).out, /\nold command names: 1 in use in the last 14 days.*\n {2}kalfa task list: 2 times, last on \d{4}-\d\d-\d\d\n/);
+	assert.match(factLines((await run(['setup', 'doctor'], env, cwd)).out), /\nold command names: 1 in use in the last 14 days.*\n {2}kalfa task list: 2 times, last on \d{4}-\d\d-\d\d\n/);
 	assert.doesNotMatch((await run(['setup', 'doctor'], undefined, cwd)).out, /old command names/);
 });
 

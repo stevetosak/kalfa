@@ -6,6 +6,7 @@
 // too.
 import { commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
+import { type Item, printList, say } from '../../src/cli/output.ts';
 import { requireProject } from '../../src/cli/project.ts';
 import { sessionLayers } from '../../src/core/memory/session-layers.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
@@ -20,7 +21,6 @@ import { type Hit, openIndex } from './search.ts';
 
 const DEFAULT_LIMIT = 10;
 
-
 /**
  * Marks the Memory records among the hits as used, per layer (ADR 0002,
  * amendment 2026-11-08). Only this command does it: the session recall shows
@@ -32,6 +32,26 @@ function markHitsUsed(hits: readonly Hit[], project: Project | undefined, env: N
 		markUsed(layer, ids, env);
 	}
 }
+
+/** The id in the command that shows a Note or a deferred item. */
+const SHOWN_ID = /\bshow (\S+)/;
+/** The title of a record, a Note or a deferred item starts with its type and its marks: `fact (closed): …`. */
+const TYPED_TITLE = /^(\w+)(?: \(([^)]*)\))?: (.*)$/s;
+
+/** A hit in the list: what names it, and for a Task the place in its Task Record, which names no command. */
+function hitItem({ kind, title, ref, task, record }: Hit): Item {
+	if (task) return { state: kind, id: task, text: title.replace(`Task ${task} `, ''), more: [['in', ref]] };
+	const [, type, marks, summary] = (record || kind === 'note' || kind === 'deferred') ? (TYPED_TITLE.exec(title) ?? []) : [];
+	if (!type) return { state: kind, id: ref, text: title };
+	return { state: type, id: record?.id ?? SHOWN_ID.exec(ref)![1]!, text: `${marks ? `(${marks}) ` : ''}${summary}` };
+}
+
+/** How the hits are read in full. */
+const readLines = (hits: readonly Hit[]): string[] => [
+	...(hits.some(({ record }) => record) ? ['Read a record: kalfa memory show <id>'] : []),
+	...(hits.some(({ kind }) => kind === 'note') ? ['Read a Note: kalfa planner note show <id>'] : []),
+	...(hits.some(({ kind }) => kind === 'deferred') ? ['Read a deferred item: kalfa defer show <id>'] : []),
+];
 
 async function search(args: string[], io: Io): Promise<number> {
 	const { values, positionals } = parseCommandArgs(args, { limit: { type: 'string' } }, true);
@@ -45,8 +65,7 @@ async function search(args: string[], io: Io): Promise<number> {
 	for (const problem of index.problems) io.err(`kalfa memory search: left out: ${problem}`);
 	const hits = index.search(query, limit);
 	markHitsUsed(hits, project, io.env);
-	if (!hits.length) io.out('no hits');
-	for (const hit of hits) io.out(`[${hit.kind}] ${hit.title}\n    ${hit.ref}${hit.snippet ? `\n    ${hit.snippet}` : ''}`);
+	printList(io, { title: [`Found ${hits.length || 'nothing'} for "${query}"`], groups: [{ items: hits.map(hitItem) }], after: readLines(hits) });
 	return 0;
 }
 
@@ -55,7 +74,7 @@ async function lintCommand(args: string[], io: Io): Promise<number> {
 	const project = loadProject(io.cwd);
 	const coreSettings = loadSettings(io.env);
 	const findings = lintHere(project, coreSettings, settingsOf({ project, settings: coreSettings }), io.env);
-	io.out(findings.length ? findings.map(findingLine).join('\n') : 'no findings');
+	say(io, findings.length ? findings.map(findingLine).join('\n') : 'no findings');
 	// The lint reports; it never fails a run, and it never hides a record.
 	return 0;
 }
@@ -66,7 +85,7 @@ async function migrateCommand(args: string[], io: Io): Promise<number> {
 	const days = settingsOf({ project, settings: loadSettings(io.env) })['window-days'];
 	const dryRun = values['dry-run'] === true;
 	const result = dryRun ? migrationPlan(project, days, io.env) : migrate(project, days, io.env);
-	io.out(migrationLines(result, dryRun).join('\n'));
+	say(io, migrationLines(result, dryRun).join('\n'));
 	return result.failure ? 1 : 0;
 }
 
@@ -76,11 +95,11 @@ export function memoryCommand(): ModuleCommands {
 		summary: 'What was learned and decided: search, list, show',
 		gone: { inbox: 'the inbox is gone (ADR 0003): the Cleanup at Task close writes the findings as records, and no Memory candidate waits' },
 		commands: [
-			{ name: 'search', audience: 'person', summary: 'Search the records, the Task Records and the docs', usage: '<words> [--limit <n>]', run: search },
+			{ name: 'search', audience: 'person', summary: 'Search the records, the Task Records and the docs', usage: '<words> [--limit <n>]', options: [['--limit', `how many to show; ${DEFAULT_LIMIT} when not given`]], run: search },
 			...recordCommands,
 			promoteCommand,
 			{ name: 'lint', audience: 'agent', summary: 'Find stale, broken and duplicate records', usage: '', run: lintCommand },
-			{ name: 'migrate', audience: 'agent', summary: 'Archive the Task Records from before the Cleanup', usage: '[--dry-run]   (once per repository: the closed Task Records from before the Cleanup are marked reconciled, then those outside the Short-term window move to the archive)', run: migrateCommand },
+			{ name: 'migrate', audience: 'agent', summary: 'Archive the Task Records from before the Cleanup', usage: '[--dry-run]', about: 'Once per repository: the closed Task Records from before the Cleanup are marked reconciled, then those outside the Short-term window move to the archive.', run: migrateCommand },
 		],
 	});
 }
