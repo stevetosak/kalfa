@@ -2,8 +2,9 @@
 // kalfa knows and the one of a home are two things. With 7 the cards of booster
 // and the deferred items become Notes, and only their move (`kalfa planner note
 // migrate`) does that to a home that has some. So the first write of a newer
-// kalfa raises a home only where nothing is in the old form, and one that other
-// machines share only when each of them says in its ref that it knows the number.
+// kalfa raises a home only where nothing is in the old form. Another machine that
+// shares the home holds nothing up: one with an older kalfa keeps its last state,
+// works on there, and joins when it is upgraded.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -73,7 +74,7 @@ export function knownMachineNames(home: string): string[] {
 	return refs.status === 0 ? refs.stdout.split('\n').filter(Boolean).map((ref) => ref.slice(KNOWN_MACHINES.length)) : [];
 }
 
-/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT. This one counts too, with what it said last. */
+/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT, this one too: for a notice, since none of them holds work up. */
 export function machinesBehind(home: string): string[] {
 	const isBehind = (name: string): boolean => {
 		const file = git(home, 'cat-file', 'blob', `${KNOWN_MACHINES}${name}:${FORMAT_FILE}`);
@@ -86,16 +87,10 @@ export function machinesBehind(home: string): string[] {
 	return knownMachineNames(home).filter(isBehind);
 }
 
-/** Why a home stays at its number; none when a write gives it HOME_FORMAT. */
-export type Held = { by: 'old work' } | { by: 'machines'; names: string[] };
-
-/** What holds the number of `home` where it is. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into such folders. */
-export function heldBy(home: string, folders: readonly WorkFolder[], brings: readonly Brought[] = []): Held | undefined {
-	if ((homeFormat(home) ?? 0) >= HOME_FORMAT) return undefined;
-	if (folders.some(holdsOld) || brings.some(bringsOld)) return { by: 'old work' };
-	const names = machinesBehind(home);
-	return names.length ? { by: 'machines', names } : undefined;
+/** Whether work in the old form keeps `home` at its number. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into such folders. */
+export function isHeld(home: string, folders: readonly WorkFolder[], brings: readonly Brought[] = []): boolean {
+	return (homeFormat(home) ?? 0) < HOME_FORMAT && (folders.some(holdsOld) || brings.some(bringsOld));
 }
 
-/** The number that a write gives a home which `held` holds, or nothing. */
-export const raisedTo = (held: Held | undefined): number => (held ? BEFORE_NOTES : HOME_FORMAT);
+/** The number that a write gives a home. */
+export const raisedTo = (held: boolean): number => (held ? BEFORE_NOTES : HOME_FORMAT);

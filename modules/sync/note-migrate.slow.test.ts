@@ -1,6 +1,6 @@
 // The move to Notes (ADR 0006) on two machines, the second with a kalfa from
-// before it: that one is asked for first; and where it had said nothing, its
-// upgrade joins both histories, with no card lost.
+// before it: the move waits for nothing there, and the upgrade of that machine
+// joins both histories, with no card lost.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,7 +49,7 @@ function oldKalfaWrites({ home }: Machine, files: Record<string, string>): void 
 	git(home, 'commit', '-q', '-m', 'hand edits');
 }
 
-test('the move waits for a second machine with an older kalfa, and after its upgrade both have the same Notes', async () => {
+test('the move does not wait for a second machine with an older kalfa, which has the same Notes after its upgrade', async () => {
 	const { one, two, bare, root } = await unmoved();
 	assert.equal((await sendMachine(one.env, {})).outcome, 'sent');
 	const ref = join(root, 'ref-of-two');
@@ -59,15 +59,10 @@ test('the move waits for a second machine with an older kalfa, and after its upg
 	git(ref, 'commit', '-q', '-m', 'two');
 	git(ref, 'push', '-q', bare, `HEAD:${MACHINES}two`);
 	await one.synced();
-	const before = one.state();
-	assert.match((await runNote(outside, one.env, ['migrate', '--yes'])).err, /the kalfa of two did not say that it reads Notes: upgrade it there/);
-	assert.deepEqual(one.state(), before);
+	assert.match(await migrate(one, '--yes'), /The kalfa of two does not read Notes yet/);
+	await one.synced();
+	assert.equal(homeFormat(two.home), 6, 'it goes on as it was until it syncs with a newer kalfa');
 
-	git(bare, 'update-ref', '-d', `${MACHINES}two`);
-	assert.equal((await sendMachine(two.env, {})).outcome, 'sent', 'the upgraded one');
-	await one.synced();
-	await migrate(one, '--yes');
-	await one.synced();
 	await two.synced();
 	assert.deepEqual([homeFormat(one.home), homeFormat(two.home)], [7, 7]);
 	const notes = await listed(one);
@@ -80,7 +75,7 @@ test('the move waits for a second machine with an older kalfa, and after its upg
 	assert.deepEqual([homeFormat(two.home), two.state().files], [6, one.state().files], 'the way back goes over too');
 });
 
-test('a machine that had said nothing goes on with the old form, and its upgrade joins both histories: a new card by itself, a changed one with a person', async () => {
+test('the second machine goes on with the old form, and its upgrade joins both histories: a new card by itself, a changed one with a person', async () => {
 	const { one, two } = await unmoved();
 	await migrate(one, '--yes');
 	await one.synced();

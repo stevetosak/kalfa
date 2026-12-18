@@ -17,25 +17,30 @@ export class MachineNames {
 	/** What booster keeps on this machine. */
 	readonly board: BoardState;
 	private readonly here?: string;
-	private readonly others: ReadonlySet<string>;
+	private readonly known: ReadonlySet<string>;
 	/** What the Operator said: booster's name, then kalfa's. */
 	private readonly told: ReadonlyMap<string, string>;
 
 	constructor(env: NodeJS.ProcessEnv, homes: readonly string[], told: ReadonlyMap<string, string> = new Map(), host?: string) {
 		this.board = boardState(env, host);
 		this.here = thisMachine(env);
-		this.others = new Set(homes.flatMap(knownMachineNames).filter((name) => name !== this.here));
+		this.known = new Set(homes.flatMap(knownMachineNames).filter((name) => name !== this.here));
 		this.told = told;
+	}
+
+	/** Those of these machines, by kalfa's names, that are not this one. */
+	others(machines: readonly string[]): string[] {
+		return [...new Set(machines)].filter((name) => name !== this.here);
 	}
 
 	/** Refuses a name that the Operator gave for a machine when kalfa knows none with it: a typing error would be work that never starts. */
 	check(given: Iterable<string>): void {
-		for (const name of given) if (name !== this.here && !this.others.has(name)) throw new KalfaError(`kalfa knows no machine ${name}: it knows ${[this.here, ...this.others].filter(Boolean).join(', ') || 'none'}`);
+		for (const name of given) if (name !== this.here && !this.known.has(name)) throw new KalfaError(`kalfa knows no machine ${name}: it knows ${[this.here, ...this.known].filter(Boolean).join(', ') || 'none'}`);
 	}
 
 	/** kalfa's name of the machine that booster calls `name`; none when nothing here tells it. */
 	ofBoard(name: string): string | undefined {
-		return this.told.get(name) ?? (name === this.board.machine ? this.here : this.others.has(name) ? name : undefined);
+		return this.told.get(name) ?? (name === this.board.machine ? this.here : this.known.has(name) ? name : undefined);
 	}
 
 	/** booster's name of the machine that kalfa calls `name`: the one that the card had, where it is of the same machine. */

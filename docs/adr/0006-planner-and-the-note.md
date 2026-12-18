@@ -407,15 +407,15 @@ the one the home has. In a home with 6 everything goes on as before: booster wri
 cards, `kalfa defer` writes its items, and `kalfa planner note` reads both as Notes but
 refuses to write, with the reason. Only the move raises the number to 7, and from
 then on every write is a Note. A home with no card, topic or deferred item in it is
-raised by its first write, since nothing there can be lost; for a Shared home only
-when every machine's kalfa knows 7, as for the move. Another change of a
+raised by its first write, since nothing there can be lost. Another change of a
 file form that is due in that time waits for the move.
 
 `kalfa planner note migrate` shows what would move and changes nothing. With `--yes` it
 does this for each home, under its lock:
 
-1. It stops when a file cannot be read, an id would be there twice, a merge is
-   unfinished, or another machine's kalfa does not know the number 7. Each machine
+1. It stops when a file cannot be read, an id would be there twice or a merge is
+   unfinished, which `kalfa sync drop` puts off. A machine whose kalfa does not
+   know the number 7 is only named. Each machine
    says in its ref which number it knows, in a new key (`knows`) of the format file that an
    older kalfa passes over. The number of the ref's own files stays 6, since an
    older kalfa reads no ref with a newer one. A machine without the key counts as too old.
@@ -470,17 +470,20 @@ still says that: what booster or `kalfa defer` wrote since is never undone. A No
 of no project is a card in any case, since no deferred item lies there, and one
 with words whose id has a dash is a deferred item, since booster reads no such card.
 The number returns to 6, the one exception to the rule of ADR 0004 that it is never
-lowered; it is safe because step 1 made sure that every machine can read both.
+lowered; it is safe because each kalfa that read the home with 7 reads one with 6 too.
 
-**The second machine.** The order below makes both machines ready before anything
-moves. The other cases are safe as well, but not smooth:
+**The second machine holds nothing up** (decided by the Operator on 2026-12-18,
+when the move was first built to wait for it): it syncs when it needs to, and what
+it lacks is a notice and no condition, neither of the move nor of the first Note in
+a Shared home. It is upgraded when it is next used. Until then:
 
 - *An older kalfa* does not take in a home with a newer number. It keeps its last
   state, goes on writing there, and says that it must be upgraded. After the
   upgrade the two histories are joined. A card or item that only one side touched
   since joins by itself. One changed there in the old form and moved here is a
-  conflict that a person ends. Step 1 prevents this case unless a machine has not
-  synced for a long time.
+  conflict that a person ends on the second machine, and until then only its sync
+  waits. That is the price of not waiting; cards that nobody changed there cost
+  nothing.
 - *An older booster* on a moved home shows each Note as a card that a newer booster
   wrote and changes none of them. A card that it adds is a file in the old form.
   kalfa reads it as a Note, `kalfa doctor` names it, and its first change or the
@@ -489,11 +492,12 @@ moves. The other cases are safe as well, but not smooth:
 **The order of the releases.** Each step leaves a state that works, with all
 versions before it:
 
-1. kalfa reads both forms and knows 7. It is installed on both machines, and
+1. kalfa reads both forms and knows 7. It is installed on the machine in use, and
    nothing looks different.
 2. booster works by the `form` of a place: with 1 it reads and writes files as
-   today, with 2 it uses `kalfa planner note`. It is installed on both machines.
-3. The move runs on the machine in use, and the sync brings it to the other.
+   today, with 2 it uses `kalfa planner note`. It is installed there too.
+3. The move runs on the machine in use. The other one gets both programs when it is
+   next used, and its sync brings the Notes.
 4. kalfa and booster drop the old forms, `kalfa notes`, `kalfa defer`,
    the rules for a second writer, and `--back`.
 

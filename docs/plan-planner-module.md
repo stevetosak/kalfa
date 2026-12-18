@@ -77,7 +77,7 @@ This part changes no file of the Memory home.
 
 ## 4. The move as a command
 
-**Done when:** on a copy of both homes of the machine in use, `kalfa planner note migrate` shows the counts and changes nothing, `--yes` gives equal ids, states, words and times, `--back` gives every file back byte for byte, a second `--yes` works after changes in between, and a run that is killed at any step is finished or taken back by the next one; with a machine that does not know the number, with a file that cannot be read and with one id twice it changes nothing and says why.
+**Done when:** on a copy of both homes of the machine in use, `kalfa planner note migrate` shows the counts and changes nothing, `--yes` gives equal ids, states, words and times, `--back` gives every file back byte for byte, a second `--yes` works after changes in between, and a run that is killed at any step is finished or taken back by the next one; with a file that cannot be read and with one id twice it changes nothing and says why; a machine that does not know the number is named and keeps nothing from running (the Operator, 2026-12-18).
 
 - [x] **kalfa: `kalfa planner note migrate`**, with the dry run, the backup, the proof by converting back, the one commit and the count after it. It turns booster's name of a machine into kalfa's, and names each one that it does not know.
 - [x] **kalfa: what a taken item became** comes from the messages of the commits that took it, in both homes. For the 4 items of today they are in the Local home, from before the projects were shared.
@@ -101,14 +101,17 @@ start once the JSON shapes of part 3 are merged.
 The order is fixed: each step works with everything that was installed before it.
 Nothing here starts without the Operator's yes to that step.
 
-**Done when:** both machines run the kalfa of parts 2 to 4 and the booster of part 5; the counts after the move equal those before it on the machine in use and on the other one; no card was given to an agent a second time.
+The second machine holds none of it up (the Operator, 2026-12-18): it is upgraded and
+syncs when it is next used.
+
+**Done when:** the machine in use runs the kalfa of parts 2 to 4 and the booster of part 5; the counts after the move equal those before it; no card was given to an agent a second time; and the second machine, once it is used again, shows the same Notes.
 
 - [ ] **The request on the cards that lost their topic is done** (booster, from the memory sync), so the move does not carry an open fault along.
-- [ ] **Operator: kalfa on both machines**, then a sync on each, so each one's ref says that it knows the number.
-- [ ] **Operator: booster on both machines**, with its core restarted.
+- [ ] **Operator: kalfa on the machine in use.**
+- [ ] **Operator: booster on the machine in use**, with its core restarted.
 - [ ] **Session with the Operator: the dry run on the live homes.** It counts again, since the 55 cards, 5 topics and 30 items of 2026-12-18 will have changed. The Operator looks at the list by id and title on their own screen.
 - [ ] **Session with the Operator: the move** with `--yes`, while nobody uses the board and no sort runs. Then the count, and a look at the board.
-- [ ] **Operator: the second machine syncs**, and `kalfa planner note list --everywhere --all` gives the same ids and states there.
+- [ ] **Operator, when the second machine is next used: kalfa and booster there, then a sync**, and `kalfa planner note list --everywhere --all` gives the same ids and states there.
 
 ## 7. The proof
 

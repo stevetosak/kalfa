@@ -55,6 +55,7 @@ function planLines(plan: MovePlan, withTitles: boolean): string[] {
 		...[...plan.machines].map(([board, kalfa]) => `The machine ${board} of the cards is ${kalfa} for kalfa`),
 		...plan.unknown.map(({ name, ready, others }) => `The machine ${name} of ${plural(ready.length + others, 'card')} is not known to kalfa; the name stays as it is, or say which one it is with --machine ${name}=<kalfa's name>`),
 		...(plan.unexplained.length ? [`No commit says what became of ${plan.unexplained.join(', ')}`] : []),
+		...plan.behind.map((name) => `The kalfa of ${name} does not read Notes yet. That holds nothing up: it keeps its last state and works on there, and joins when it is upgraded and syncs; a card that it changed until then is joined by hand`),
 		`booster keeps something on this machine for ${plural(ids.size, 'card')}, ${boardIdsIn(plan).length} of them in these homes`,
 	];
 }

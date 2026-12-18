@@ -10,7 +10,7 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { KalfaError } from '../errors.ts';
 import { commitHome, homeLog } from '../memory/home.ts';
-import { formatFile, HOME_FORMAT, homeFormat } from '../memory/home-format.ts';
+import { formatFile, HOME_FORMAT } from '../memory/home-format.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { machinesBehind } from '../memory/home-raise.ts';
 import { backUp, isAsBefore, type NoteBackup, openBackup, writeBackup } from './note-backup.ts';
@@ -56,6 +56,8 @@ export interface MovePlan {
 	unknown: UnknownMachine[];
 	/** The taken items of which no commit says what they became. */
 	unexplained: string[];
+	/** The machines whose kalfa does not read Notes yet, as far as it is known here. They keep nothing from running. */
+	behind: string[];
 	/** Why it cannot run now. */
 	problems: string[];
 }
@@ -88,13 +90,8 @@ export function planMove(env: NodeJS.ProcessEnv, homes: readonly string[], told?
 	names.check(told?.values() ?? []);
 	const run = new Planning(names, reasonsIn(homes));
 	const moves = homes.map((home, n) => run.home(env, home, open[n]));
-	const blocked = moves.filter(isToMove).flatMap(({ home }) => [...blockedBy(home), ...behind(home)]);
-	return { homes: moves, names, machines: run.machines, unknown: [...run.unknown.values()], unexplained: run.unexplained, problems: [...blocked, ...run.problems, ...twice(moves)] };
-}
-
-function behind(home: string): string[] {
-	const names = (homeFormat(home) ?? 0) < HOME_FORMAT ? machinesBehind(home) : [];
-	return names.length ? [`the kalfa of ${names.join(', ')} did not say that it reads Notes: upgrade it there, then kalfa sync now there and here`] : [];
+	const blocked = moves.filter(isToMove).flatMap(({ home }) => blockedBy(home));
+	return { homes: moves, names, machines: run.machines, unknown: [...run.unknown.values()], unexplained: run.unexplained, behind: names.others(moves.filter(isToMove).flatMap(({ home }) => machinesBehind(home))), problems: [...blocked, ...run.problems, ...twice(moves)] };
 }
 
 /** The ids that would be there twice: booster and the commands know a Note by its id alone, in whichever home. A topic is of its home. */

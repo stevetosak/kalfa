@@ -223,12 +223,12 @@ test('it changes nothing and says why when a file cannot be read, an id is there
 	assert.match(await world.refusal(world.outside, ['migrate', '--back', '--yes']), /--back takes no other option/);
 });
 
-test('a merge of the sync that waits, and a machine whose kalfa does not know the number, keep it from running', async () => {
+test('a merge of the sync that waits keeps it from running; a machine whose kalfa does not know the number does not, and is named', async () => {
 	const world = unmoved();
 	const { home } = world;
 	const merge = join(`${home}.sync`, 'merge', '.git');
 	putFiles('/', { [merge]: 'gitdir: x\n' });
-	await refused(world, /a merge of the sync is not finished/);
+	await refused(world, /a merge of the sync is not finished; finish it with kalfa sync now, or put it off with kalfa sync drop/);
 	rmSync(merge);
 	const other = tempDir();
 	git(other, 'init', '-q');
@@ -239,10 +239,12 @@ test('a merge of the sync that waits, and a machine whose kalfa does not know th
 		git(home, 'fetch', '-q', other, `+HEAD:${KNOWN_MACHINES}${name}`);
 	};
 	says('desk', 'format: 6\n');
-	await refused(world, /the kalfa of desk did not say that it reads Notes/);
-	assert.match(await ok(world), /It cannot run yet:\n {2}the kalfa of desk/);
-	says('desk', 'format: 6\nknows: 7\n');
+	says('laptop', 'format: 6\n');
+	const shown = await ok(world);
+	assert.match(shown, /The kalfa of desk does not read Notes yet\. That holds nothing up/);
+	assert.ok(!shown.includes('cannot run') && !shown.includes('kalfa of laptop'), shown);
 	await ok(world, '--yes');
+	assert.equal(homeFormat(home), 7);
 });
 
 test('a ready card keeps its machine when booster and kalfa name it differently, there and back', async () => {

@@ -205,16 +205,12 @@ function saidBy(home: string, machine: string, format: string): void {
 	git(home, 'update-ref', `${KNOWN_MACHINES}${machine}`, git(home, 'commit-tree', '-m', machine, tree));
 }
 
-test('a home that machines share is raised only when each of them says that it knows the number', async () => {
-	const { env, refusal, json, shop } = noteMachine();
+test('another machine with an older kalfa holds no write up: a home that machines share is raised like any other', async () => {
+	const { env, json, shop } = noteMachine();
 	const home = memoryHome(env);
 	homeWith(home, {});
 	saidBy(home, 'desk', 'format: 6\n');
 	saidBy(home, 'laptop', 'format: 6\nknows: 7\n');
-	write(home);
-	assert.equal(homeFormat(home), BEFORE_NOTES);
-	assert.match(await refusal(shop, ['add', '--title', 'New']), /the kalfa of desk did not say that it reads Notes: upgrade it there/);
-	saidBy(home, 'desk', 'format: 6\nknows: 7\n');
 	const { note } = await json(shop, ['add', '--title', 'New']);
 	assert.equal(homeFormat(home), HOME_FORMAT);
 	assert.match(git(home, 'show', '--format=%s', '--name-only', 'HEAD'), new RegExp(`^note add ${note.id} \\(${KEY}\\)\\n\\nformat.yaml\\n.*/notes/${note.id}.json$`));

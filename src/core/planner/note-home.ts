@@ -66,7 +66,7 @@ export function readUnchanged(path: string, version: string): string {
 /** What stands in the way of every write to the home, or could bring the old files back. */
 export function blockedBy(home: string): string[] {
 	const waits = existsSync(join(waitingMergeDir(home), '.git'));
-	return [...homeProblems(home).map((problem) => `${home}: ${problem}`), ...(waits ? [`${home}: a merge of the sync is not finished; run kalfa sync now first`] : [])];
+	return [...homeProblems(home).map((problem) => `${home}: ${problem}`), ...(waits ? [`${home}: a merge of the sync is not finished; finish it with kalfa sync now, or put it off with kalfa sync drop`] : [])];
 }
 
 /** What a move must not change, whatever the form. */
