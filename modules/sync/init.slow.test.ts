@@ -8,6 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readRegistry } from '../../src/core/agents.ts';
+import { homeLinePath, homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { commitHome, projectLayerOfKey, recordPath } from '../../src/core/memory/home.ts';
 import { homesWith, memoryHome, twoHomes } from '../../src/core/memory/homes.ts';
 import { copyToShared, planShare, removeFromLocal } from '../../src/core/memory/share.ts';
@@ -129,7 +130,7 @@ test('--copy-to makes the Shared home as a copy to read and changes nothing else
 	assert.deepEqual(Object.keys(filesOf(copy)), SHARED_FILES);
 	assert.doesNotMatch(everything(copy), new RegExp(LOCAL));
 	assert.deepEqual(stateOf(world), before);
-	assert.ok(!existsSync(`${copy}.lock`));
+	assert.ok(!existsSync(homeLockPath(copy)) && !existsSync(homeLinePath(copy)));
 	assert.match((await world.kalfa(world.outside, ['sync', 'init', '--share', LIST, '--copy-to', copy])).err, /is not empty/);
 });
 

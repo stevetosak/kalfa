@@ -227,7 +227,7 @@ the same one.
 old text or the new one.
 
 **The kernel holds the lock, not a file that says who has it.** It is SQLite's
-exclusive lock on an empty file beside the home, through the SQLite that is part
+write lock on an empty file beside the home, through the SQLite that is part
 of Node (22.13 and later). It ends with the process that holds it, also when that
 one is killed. A lock file with a process id was rejected: to judge one stale
 goes wrong when the id was used again, between two sandboxes that cannot see
@@ -235,6 +235,13 @@ each other's processes, and when two waiters remove the same one. The npm
 packages either work that way too, with a lock that is stale only after seconds
 without a sign of life, or need a compiled add-on. The `flock` program is not on
 macOS.
+
+**Those that wait stand in a line** (2026-12-18). The line is six more locks of
+the same kind, in a folder beside the lock; a change enters at the last one and
+moves up. With one lock alone, a process that writes many times in a row took it
+again before the others looked: the last of six processes with five writes each
+waited for all 25 writes of the others, which was over the limit on a slow
+machine. With the line it waits for about six.
 
 **At its limit a write fails and says so.** A write waits 5 s, which is under the
 10 s of a hook; with 80 writers at the same moment the last one waited 3 s. Then

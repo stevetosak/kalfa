@@ -12,6 +12,7 @@ import { readRegistry } from '../../src/core/agents.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { allLayers, commitHandEdits, commitHome } from '../../src/core/memory/home.ts';
 import { homeFormat } from '../../src/core/memory/home-format.ts';
+import { removeHomeLock } from '../../src/core/memory/home-lock.ts';
 import { type TwoHomes, withHomesLock } from '../../src/core/memory/homes.ts';
 import { copyToShared, isEmptyShare, moveShare, newFiles, planShare, removeFromLocal, type Share } from '../../src/core/memory/share.ts';
 import { loadSettings } from '../../src/core/settings.ts';
@@ -66,7 +67,7 @@ export async function makeSharedHome(homes: TwoHomes, dir: string, threadsOf: Th
 	const message = `the first Shared home: ${whatMoved(share)}`;
 	if (isEmptyShare(share)) commitHome(dir, {}, message);
 	else copyToShared(made, share, message);
-	rmSync(`${dir}.lock`, { force: true });
+	removeHomeLock(dir);
 	const git = homeGit(dir);
 	// One commit that no one has seen, so its name says nothing.
 	const { findings } = await scanCommits(git, { tips: ['HEAD'], edits: commitOf(git, 'HEAD') }, scanForSecrets);

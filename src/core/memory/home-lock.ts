@@ -2,12 +2,12 @@
 // git history (ADR 0002, amendment 2026-12-13). Whoever changes a file holds it
 // from the read to the commit, so that two changes of one file both stay; a
 // read takes no lock.
-// The lock is SQLite's exclusive lock on an empty file beside the home. Node
+// The lock is SQLite's write lock on an empty file beside the home. Node
 // brings SQLite on every platform, and the kernel holds the lock for the
 // process: it ends with the process, also when that one is killed, so no lock
-// has to be judged stale.
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+// has to be judged stale. Those that wait stand in a line of such locks.
+import { mkdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { KalfaError } from '../errors.ts';
 import { sleepSync } from '../sleep.ts';
@@ -29,6 +29,25 @@ const POLL_MS = 20;
 /** Beside the home, not in it: it is there before the home is, and the home's git never sees it. */
 export const homeLockPath = (home: string): string => `${home}.lock`;
 
+/**
+ * The places of the line in front of the lock, each a lock of the same kind. A
+ * change enters at the last one and moves up, so one that has waited is not
+ * passed by a process that writes many times in a row: without a line, the last
+ * of 6 processes with 5 writes each waited for all 25 writes of the others, and
+ * with 6 places for 6 (measured 2026-12-18). Who waits for the last place itself
+ * gets it by chance.
+ */
+const LINE_PLACES = 6;
+
+/** The folder of the line, beside the lock. */
+export const homeLinePath = (home: string): string => `${homeLockPath(home)}-line`;
+
+/** Removes the lock's files of a home that no process uses. */
+export function removeHomeLock(home: string): void {
+	rmSync(homeLockPath(home), { force: true });
+	rmSync(homeLinePath(home), { recursive: true, force: true });
+}
+
 /** SQLite's result code for a lock another process holds. */
 const SQLITE_BUSY = 5;
 
@@ -48,7 +67,7 @@ export function withHomeLock<T>(home: string, change: () => T, ...sync: T extend
 /** The same, refused after `waitMs`: for a change that has less time than a write, such as the sync of a session start. */
 export function changeWithin<T>(home: string, waitMs: number, change: () => T, ..._sync: T extends PromiseLike<unknown> ? [never] : []): T {
 	if (held.has(home)) return change();
-	const lock = takeLock(homeLockPath(home), waitMs);
+	const lock = takeInLine(home, waitMs);
 	held.add(home);
 	try {
 		return change();
@@ -84,27 +103,48 @@ export function tryFileLock(path: string): { release(): void } | undefined {
 	return undefined;
 }
 
-/** Holds the lock of a home until the returned connection closes. */
-function takeLock(path: string, waitMs: number): DatabaseSync {
+/** Holds the lock of a home until the returned connection closes; each place of the line is kept until the next one is taken. */
+function takeInLine(home: string, waitMs: number): DatabaseSync {
+	const path = homeLockPath(home);
 	const end = Date.now() + waitMs;
-	let lock: DatabaseSync | undefined;
+	let place: DatabaseSync | undefined;
 	try {
-		lock = openLock(path);
+		for (let n = LINE_PLACES; n > 0; n--) {
+			const next = takeLock(join(homeLinePath(home), String(n)), end, waitMs);
+			place?.close();
+			place = next;
+		}
+		return takeLock(path, end, waitMs);
+	} catch (error) {
+		throw new KalfaError(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}`);
+	} finally {
+		place?.close();
+	}
+}
+
+/** Waits for one lock until `end`, and holds it until the returned connection closes. */
+function takeLock(path: string, end: number, waitMs: number): DatabaseSync {
+	const lock = openLock(path);
+	try {
 		while (!tryLock(lock)) {
 			if (Date.now() >= end) throw new Error(`another kalfa process has held it for ${waitMs / 1000} s`);
 			sleepSync(1 + Math.random() * POLL_MS);
 		}
 		return lock;
 	} catch (error) {
-		lock?.close();
-		throw new KalfaError(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}`);
+		lock.close();
+		throw error;
 	}
 }
 
-/** Whether the lock was free and is now held. */
+/**
+ * Whether the lock was free and is now held. IMMEDIATE, since of two processes
+ * that try a free lock at once exactly one gets it; with EXCLUSIVE both can
+ * miss it, as each stands in the way of the other.
+ */
 function tryLock(lock: DatabaseSync): boolean {
 	try {
-		lock.exec('BEGIN EXCLUSIVE');
+		lock.exec('BEGIN IMMEDIATE');
 		return true;
 	} catch (error) {
 		if ((error as { errcode?: number }).errcode === SQLITE_BUSY) return false;
