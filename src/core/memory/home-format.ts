@@ -42,6 +42,9 @@ export const formatPath = (home: string): string => join(home, 'format.yaml');
 
 const formatText = (format: number): string => `# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: ${format}\n`;
 
+/** The file that gives a home the number `to`, also an older one: only the way back of the Notes lowers it (ADR 0006). */
+export const formatFile = (home: string, to: number): { path: string; text: string } => ({ path: formatPath(home), text: formatText(to) });
+
 /** The format file in a machine's ref. `knows` says which home this machine's kalfa can read; an older kalfa passes over the key. */
 export const refFormatText = `# The format of what this machine says of itself, and the newest format of a Memory home that its kalfa knows (ADR 0006).\nformat: ${REF_FORMAT}\nknows: ${HOME_FORMAT}\n`;
 

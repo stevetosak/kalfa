@@ -129,3 +129,11 @@ export function homeWith(home: string, files: Record<string, string | object>, f
 	git(home, 'add', '-A');
 	git(home, 'commit', '-q', '-m', `a home with the number ${format}`);
 }
+
+/** What booster keeps on a machine, whose name it has from the host. */
+export function board(env: NodeJS.ProcessEnv, machine = 'laptop'): void {
+	const dir = join(env.HOME!, '.local', 'state', 'booster');
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, 'cards-here.json'), JSON.stringify({ machine, asides: { aa01: {}, gone: {} } }));
+	writeFileSync(join(dir, 'cards-starts.json'), JSON.stringify({ given: { dd04: {} }, waits: null }));
+}

@@ -17,6 +17,7 @@ import { type Command, commandGroup, parseCommandArgs, UsageError } from '../com
 import type { Io } from '../io.ts';
 import { JSON_SCHEMA, jsonOption, noteConflictJson, noteFolderJson, noteJson, printJson, topicJson } from '../json.ts';
 import { layerFor } from '../layers.ts';
+import { migrateCommand } from './note-migrate.ts';
 
 /** A change was made on an old state, so nothing was written. */
 const CONFLICT = 3;
@@ -288,4 +289,4 @@ const applyCommand: Command = {
 };
 
 /** `kalfa planner note …`. */
-export const noteCommand = commandGroup({ name: 'note', commands: [listCommand, showCommand, addCommand, changeCommand, applyCommand] });
+export const noteCommand = commandGroup({ name: 'note', commands: [listCommand, showCommand, addCommand, changeCommand, applyCommand, migrateCommand] });

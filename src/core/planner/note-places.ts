@@ -46,6 +46,12 @@ export function machinePlace(env: NodeJS.ProcessEnv): NotePlace {
 	return { layer: 'machine', home, dir: join(home, NOTES_FOLDER), shared: false, label: 'this machine' };
 }
 
+/** Every place of one home, whoever reads it: for the move of all that it holds. */
+export const placesOfHome = (env: NodeJS.ProcessEnv, home: string): NotePlace[] => [
+	...allLayers(home).map((layer) => inLayer(env, layer)),
+	{ layer: 'machine', home, dir: join(home, NOTES_FOLDER), shared: home === twoHomes(env)?.shared, label: 'no project' },
+];
+
 const readsMachine = (here: Place): boolean => here.kind !== 'shared';
 
 /** The places that a session in `project` sees: its layers, and what is of no project where it may read that. */

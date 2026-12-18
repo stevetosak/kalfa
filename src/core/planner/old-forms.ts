@@ -1,7 +1,8 @@
 // The files from before the Note (ADR 0006), read as Notes: booster's cards and
-// topics, and the deferred items. Only read: in a home that was not moved yet
-// booster writes the first two and `kalfa defer` the third. Part 8 of the Plan
-// takes this file away.
+// topics, and the deferred items. In a home that was not moved yet booster
+// writes the first two and `kalfa defer` the third; what `kalfa planner note
+// migrate --back` writes is made in old-forms-back.ts. Part 8 of the Plan takes
+// both files away.
 //
 // Nothing that a card says is lost here: what only the board needs goes into the
 // block `booster` under the names of the ADR, and a field that kalfa does not
@@ -10,11 +11,12 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
 import { recordId } from '../memory/record.ts';
+import { EXTRAS_KEY, readExtras, splitExtras, withExtras } from './old-extras.ts';
 import { type BoosterBlock, checkForm, faultsOf, isClosed, NOTE_PARTS, noteTime, type Note, type NotePart, type NoteState, projectKeyField, TOPIC_PARTS, type Topic, topicId } from './note.ts';
 
 const some = z.string().min(1);
 /** The schema of the block `booster` that this makes. */
-const BLOCK = 1;
+export const BLOCK = 1;
 
 const cardSchema = z.looseObject({
 	schema: z.literal(1),
@@ -58,7 +60,7 @@ const stateOf = ({ column, later, closed }: z.infer<typeof cardSchema>): NoteSta
 
 export function readCard(data: Record<string, unknown>, path: string, id: string): Note {
 	const card = checkForm(cardSchema, data, path, id);
-	const { schema: _, id: _id, key, project, machine, column: _column, rank, approved, readyOn, notes, title, goal, doneWhen, topic, later, mark, yours = [], task, sentBack, pullRequest, closed, joined, local, ...unknown } = card;
+	const { schema: _, id: _id, key, project, machine, column: _column, rank, approved, readyOn, notes, title, goal, doneWhen, topic, later, mark, yours = [], task, sentBack, pullRequest, closed, joined, local, [EXTRAS_KEY]: extras, ...unknown } = card;
 	const state = stateOf(card);
 	if (isClosed(state) !== (closed !== undefined)) throw new KalfaError(`${path}: closed: a card of Done says when it was closed, and only such a one`);
 	if (state === 'ready' && !approved) throw new KalfaError(`${path}: approved: a card of Ready says since when`);
@@ -67,7 +69,7 @@ export function readCard(data: Record<string, unknown>, path: string, id: string
 	const parts = yours.filter((part): part is NotePart => part !== 'mark');
 	// What a file should not have where it stands, and the new form has no place for.
 	const odd = { ...(later && state !== 'deferred' ? { later } : {}), ...(readyOn && !approved ? { readyOn } : {}) };
-	return said<Note>({
+	const note = said<Note>({
 		schema: 2,
 		id,
 		key,
@@ -84,6 +86,7 @@ export function readCard(data: Record<string, unknown>, path: string, id: string
 		made: said({ at: notes.at(-1)!.written, machine }),
 		booster: blockOf({ project, taskProject: task?.project, contexts: filled(contexts), rank, local, pullRequest, mark, markRefused: yours.includes('mark') || undefined, sentBack, closed: filled(board), joined, unknown: filled({ ...unknown, ...odd }) }),
 	});
+	return withExtras(note, readExtras(extras, path));
 }
 
 const topicSchema = z.looseObject({
@@ -99,8 +102,9 @@ const topicSchema = z.looseObject({
 });
 
 export function readOldTopic(data: Record<string, unknown>, path: string, id: string): Topic {
-	const { schema: _, id: _id, key, project, made, name, about, yours, local, ...unknown } = checkForm(topicSchema, data, path, id);
-	return said<Topic>({ schema: 2, id, key, name, about, yours: yours?.length ? yours : undefined, made, booster: blockOf({ project, local, unknown: filled(unknown) }) });
+	const { schema: _, id: _id, key, project, made, name, about, yours, local, [EXTRAS_KEY]: extras, ...unknown } = checkForm(topicSchema, data, path, id);
+	const topic = said<Topic>({ schema: 2, id, key, name, about, yours: yours?.length ? yours : undefined, made, booster: blockOf({ project, local, unknown: filled(unknown) }) });
+	return withExtras(topic, readExtras(extras, path));
 }
 
 /** The header of a deferred item, as `kalfa defer` writes it (modules/planner/deferred.ts). */
@@ -129,14 +133,16 @@ export function readItem(source: string, path: string, id: string): Note {
 	if (!recordId.safeParse(id).success) throw new KalfaError(`${path}: its name is no id`);
 	const { status, summary, created, condition, closed } = header.data;
 	const state = ITEM_STATES[status];
-	return said<Note>({
+	const { body, extras } = splitExtras(match[2]!.trim());
+	const note = said<Note>({
 		schema: 2,
 		id,
 		state,
 		title: summary,
-		body: match[2]!.trim() || undefined,
+		body: body || undefined,
 		condition,
 		closed: isClosed(state) ? { at: closed ?? created } : undefined,
 		made: { at: created },
 	});
+	return withExtras(note, readExtras(extras, path));
 }

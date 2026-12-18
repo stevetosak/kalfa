@@ -5,7 +5,7 @@
 // kalfa raises a home only where nothing is in the old form, and one that other
 // machines share only when each of them says in its ref that it knows the number.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { filesBelow } from '../files-below.ts';
 import { BEFORE_NOTES, HOME_FORMAT, homeFormat, parseKnown } from './home-format.ts';
@@ -61,19 +61,24 @@ const bringsOld = ({ path, read }: Brought): boolean => isOldIn({ dir: dirname(p
 
 const git = (home: string, ...args: string[]) => spawnSync('git', args, { cwd: home, encoding: 'utf8' });
 
-/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT. This one counts too, with what it said last. */
-function machinesBehind(home: string): string[] {
+/** The names of the machines that share this home, this one too, as they were at the last fetch; none in a home that is not there. */
+export function knownMachineNames(home: string): string[] {
+	if (!existsSync(home)) return [];
 	const refs = git(home, 'for-each-ref', '--format=%(refname)', KNOWN_MACHINES);
-	if (refs.status !== 0) return [];
-	const isBehind = (ref: string): boolean => {
-		const file = git(home, 'cat-file', 'blob', `${ref}:${FORMAT_FILE}`);
+	return refs.status === 0 ? refs.stdout.split('\n').filter(Boolean).map((ref) => ref.slice(KNOWN_MACHINES.length)) : [];
+}
+
+/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT. This one counts too, with what it said last. */
+export function machinesBehind(home: string): string[] {
+	const isBehind = (name: string): boolean => {
+		const file = git(home, 'cat-file', 'blob', `${KNOWN_MACHINES}${name}:${FORMAT_FILE}`);
 		try {
 			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? 0) < HOME_FORMAT;
 		} catch {
 			return true;
 		}
 	};
-	return refs.stdout.split('\n').filter((ref) => ref && isBehind(ref)).map((ref) => ref.slice(KNOWN_MACHINES.length));
+	return knownMachineNames(home).filter(isBehind);
 }
 
 /** Why a home stays at its number; none when a write gives it HOME_FORMAT. */

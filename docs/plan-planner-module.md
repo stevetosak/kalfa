@@ -79,10 +79,10 @@ This part changes no file of the Memory home.
 
 **Done when:** on a copy of both homes of the machine in use, `kalfa planner note migrate` shows the counts and changes nothing, `--yes` gives equal ids, states, words and times, `--back` gives every file back byte for byte, a second `--yes` works after changes in between, and a run that is killed at any step is finished or taken back by the next one; with a machine that does not know the number, with a file that cannot be read and with one id twice it changes nothing and says why.
 
-- [ ] **kalfa: `kalfa planner note migrate`**, with the dry run, the backup, the proof by converting back, the one commit and the count after it.
-- [ ] **kalfa: what a taken item became** comes from the messages of the commits that took it, in both homes. For the 4 items of today they are in the Local home, from before the projects were shared.
-- [ ] **kalfa: `--back`**, with the changed and the new Notes in the old form.
-- [ ] **kalfa: the test of two machines** with a kalfa from before this Plan on the second one, through its upgrade and the join of both histories.
+- [x] **kalfa: `kalfa planner note migrate`**, with the dry run, the backup, the proof by converting back, the one commit and the count after it. It turns booster's name of a machine into kalfa's, and names each one that it does not know.
+- [x] **kalfa: what a taken item became** comes from the messages of the commits that took it, in both homes. For the 4 items of today they are in the Local home, from before the projects were shared.
+- [x] **kalfa: `--back`**, with the changed and the new Notes in the old form.
+- [x] **kalfa: the test of two machines** with a kalfa from before this Plan on the second one, through its upgrade and the join of both histories.
 
 ## 5. booster works with both
 

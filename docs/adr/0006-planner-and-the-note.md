@@ -416,6 +416,28 @@ does this for each home, under its lock:
    in each state, a hash over all words with their times, the topics with their
    Notes, and the asides and starts that name a Note that is there.
 
+It runs from outside every repository where there are two homes, since it writes
+both, and looks at both before it changes either. It prints counts and ids;
+`--titles` adds the titles, for the Operator's own screen. The backup is in
+`note-backups/` of kalfa's data folder, and `move.json` in it is written before the
+home is touched. So the next run knows one that was killed, and finishes it or,
+with the other way, takes it back.
+
+**A machine has two names, and the move turns the one into the other.** booster
+takes the name of the host, once, and keeps it in `cards-here.json`; kalfa's name
+is a machine setting, or the host's without one. Each starts a ready card only
+where the card has its own name for the machine, so a name that is not translated
+is work that never starts. The move knows both names of the machine it runs on. A
+card of another machine counts as translated when its name is the kalfa name of a
+machine with a ref in the Shared home, but for the name of this one: a host that is
+called as kalfa calls this machine is another host. Any other name is told in the
+dry run. A ready card with such a name stops the move until the Operator names the
+machine with `--machine <name on the card>=<kalfa's name>`; in `made`, and in the
+yes of a card that is not ready any more, the old name stays as it is. The backup
+keeps the pairs, so `--back` gives each card the name it had, and a Note that is
+new since gets booster's name of its machine. Cards inside `joined` are booster's
+and keep the name of the host.
+
 Later becomes `deferred` without a condition. An open deferred item becomes
 `deferred`, a dropped one `dropped`, and a taken one `done`. What a taken item
 became stands only in the message of the commit that took it, and for all four that
@@ -428,7 +450,12 @@ inbox, 33 deferred, 2 ready, 24 done and none dropped, with 5 topics.
 A Note that nobody changed since returns from the backup byte for byte. A changed
 or a new one is written in the old form: with words it becomes a card, without
 words a deferred item. What the old form has no field for goes into the card under
-a key that booster keeps without knowing it, and the next move reads it from there.
+the key `kalfa`, which booster keeps without knowing it, or into a comment at the
+end of a deferred item, and the next move reads it from there. Each such field
+stands beside what the old form alone says of it, and counts only while the file
+still says that: what booster or `kalfa defer` wrote since is never undone. A Note
+of no project is a card in any case, since no deferred item lies there, and one
+with words whose id has a dash is a deferred item, since booster reads no such card.
 The number returns to 6, the one exception to the rule of ADR 0004 that it is never
 lowered; it is safe because step 1 made sure that every machine can read both.
 
