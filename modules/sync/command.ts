@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
+import { plural, printText, say } from '../../src/cli/output.ts';
 import type { Prompter } from '../../src/cli/prompter.ts';
 import type { HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -62,7 +63,6 @@ export interface SyncDeps {
 
 export type Run = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 const indent = (text: string) => text.replace(/^(?=.)/gm, '  ');
 
@@ -131,7 +131,9 @@ export function followRules({ changed }: SyncResult, io: Io, writeRules: () => s
 
 export function report(io: Io, result: SyncResult): number {
 	const ok = result.outcome === 'synced';
-	(ok || result.outcome === 'stopped' ? io.out : io.err)([...joinedLines(result), ...resultLines(result)].join('\n'));
+	const lines = [...joinedLines(result), ...resultLines(result)];
+	if (ok || result.outcome === 'stopped') say(io, ...lines);
+	else io.err(lines.join('\n'));
 	return ok ? 0 : 1;
 }
 
@@ -159,7 +161,7 @@ const now: Run = async (args, io, deps) => {
 	if (result.outcome === 'off') throw new KalfaError('this machine does not sync: kalfa sync init shows how it starts');
 	followRules(result, io, writeRules);
 	if (offline && result.outcome === 'synced') {
-		io.out([...joinedLines(result), 'This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle'].join('\n'));
+		say(io, [...joinedLines(result), 'This machine has no remote, so nothing was sent or fetched: kalfa sync init connects it, kalfa sync export writes a bundle'].join('\n'));
 		return 0;
 	}
 	await sendState(result, io, deps, deps.sharedCheckouts());
@@ -177,7 +179,7 @@ const background: Run = async (args, io, { writeRules, hostOf }) => {
 
 const drop: Run = async (args, io) => {
 	parseCommandArgs(args, {});
-	io.out((await dropRepair(io.env)) ? 'The repair is gone; the next sync merges again from both texts. A bundle that was to be merged has to be imported again' : 'No merge waits for a repair');
+	say(io, (await dropRepair(io.env)) ? 'The repair is gone; the next sync merges again from both texts. A bundle that was to be merged has to be imported again' : 'No merge waits for a repair');
 	return 0;
 };
 
@@ -192,7 +194,7 @@ const exportFile: Run = async (args, io) => {
 	const file = fileOf(args, io);
 	if (existsSync(file)) throw new KalfaError(`${file} is there already`);
 	await exportHome(io.env, file);
-	io.out(`The Shared home is in ${file}, whole and readable. Carry it to the other machine, run kalfa sync import <file> there, and remove it`);
+	say(io, `The Shared home is in ${file}, whole and readable. Carry it to the other machine, run kalfa sync import <file> there, and remove it`);
 	return 0;
 };
 
@@ -344,7 +346,7 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 		for (const problem of writeRules()) io.err(`kalfa sync: ${problem}`);
 		await sendState(result, io, { hostOf, ask });
 		const code = report(io, result);
-		io.out(INSTALL_NEXT);
+		say(io, INSTALL_NEXT);
 		return code;
 	};
 	const problems = choice.share.length ? syncListProblems(choice.share) : [];
@@ -356,7 +358,7 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 	if (settled && known) {
 		if ((choice.remote && parseRemote(choice.remote).url !== settled.remote.url) || (choice.key && resolve(atHome(choice.key)) !== settled.key)) throw new KalfaError(`this machine has a remote already, ${settled.remote.url}: change it in ${path}`);
 		if (!values.yes) {
-			io.out(`This machine is set up for ${settled.remote.url}${syncTarget(io.env) ? '. To sync now: kalfa sync now' : ', but the Module is off in its settings. To turn it on and sync: kalfa sync init --yes'}`);
+			say(io, `This machine is set up for ${settled.remote.url}${syncTarget(io.env) ? '. To sync now: kalfa sync now' : ', but the Module is off in its settings. To turn it on and sync: kalfa sync init --yes'}`);
 			return 0;
 		}
 		connect(io.env, known, settled);
@@ -380,27 +382,30 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 	const homes = homesOf(list);
 	const outside = outsideOf(list);
 
-	if (remote && 'first' in remote && remote.hostKey) io.out(`The key of the host, taken at the first connection: ${remote.hostKey}. Compare it with the one on the host's own page`);
-	if (fault) io.out(`The remote cannot be read: ${fault}`);
+	if (remote && 'first' in remote && remote.hostKey) say(io, `The key of the host, taken at the first connection: ${remote.hostKey}. Compare it with the one on the host's own page`);
+	if (fault) say(io, `The remote cannot be read: ${fault}`);
 	if (values.yes && (missing.length || !target)) throw new KalfaError(`nothing was changed. Still missing:\n${missing.join('\n')}`);
 
 	if (!values.yes) {
 		let stops = false;
-		if (list.length && second) io.out(secondLines(homes, project, outside).join('\n'));
+		if (list.length && second) say(io, secondLines(homes, project, outside).join('\n'));
 		else if (list.length) {
 			const found = started ? await planRest(homes, threadsOf) : await makeInPassing(homes, threadsOf);
 			stops = found.findings.length + found.faults.length + outside.length > 0;
-			io.out([started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...importLines(homes, found.share, project), ...checkLines(found), ...(outside.length ? [`${OUTSIDE}, so they would not go along:`, ...outside.map((line) => `  ${line}`), IN_EACH] : [])].join('\n'));
+			say(io, [started ? 'Still to move from the Local home to the Shared one:' : 'This machine is the first. From its Memory home to a new Shared one:', ...importLines(homes, found.share, project), ...checkLines(found), ...(outside.length ? [`${OUTSIDE}, so they would not go along:`, ...outside.map((line) => `  ${line}`), IN_EACH] : [])].join('\n'));
 		}
-		if (stops) io.out('Nothing was changed, and kalfa sync init moves nothing before that is put right or its project is off the list');
-		else if (missing.length) io.out(['Still missing:', ...missing].join('\n'));
-		else io.out(`Nothing was changed yet.${second ? '' : ' What is in the Shared home goes to every machine that syncs and stays in its history. To read it whole first, add --copy-to <folder>.'} To do it:\n  ${yesCommand(list, target!)}`);
+		if (stops) say(io, 'Nothing was changed, and kalfa sync init moves nothing before that is put right or its project is off the list');
+		else if (missing.length) say(io, ['Still missing:', ...missing].join('\n'));
+		else {
+			say(io, `Nothing was changed yet.${second ? '' : ' What is in the Shared home goes to every machine that syncs and stays in its history. To read it whole first, add --copy-to <folder>.'} To do it:`);
+			printText(io, `  ${yesCommand(list, target!)}`);
+		}
 		return 0;
 	}
 
 	if (fetched) {
 		const { aside } = takeHome(io.env, homes, fetched, target!);
-		io.out([`The Shared home of the remote is in ${homes.shared}`, ...asideLine(aside), ...secondLines(homes, project, outside).slice(1)].join('\n'));
+		say(io, [`The Shared home of the remote is in ${homes.shared}`, ...asideLine(aside), ...secondLines(homes, project, outside).slice(1)].join('\n'));
 		return sync();
 	}
 	if (outside.length) throw new KalfaError(`nothing was moved. ${OUTSIDE}, so they would not go along: ${outside.join('; ')}. ${IN_EACH}`);
@@ -410,12 +415,12 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 		}
 		const share = await importRest(homes, threadsOf);
 		connect(io.env, list, target!);
-		io.out(`Moved to the Shared home: ${plural(share.layers.length, 'layer')}`);
+		say(io, `Moved to the Shared home: ${plural(share.layers.length, 'layer')}`);
 		return sync();
 	}
 	const { share, aside } = await importHome(io.env, homes, threadsOf);
 	connect(io.env, list, target!);
-	io.out([`The Shared home is in ${homes.shared}. Moved there:`, ...asideLine(aside), `  ${share.layers.map(({ name, label }) => (name === 'personal' ? 'the Personal layer' : label)).join(', ') || 'nothing yet'}`, 'The history of it stays in the Local home, on this machine'].join('\n'));
+	say(io, [`The Shared home is in ${homes.shared}. Moved there:`, ...asideLine(aside), `  ${share.layers.map(({ name, label }) => (name === 'personal' ? 'the Personal layer' : label)).join(', ') || 'nothing yet'}`, 'The history of it stays in the Local home, on this machine'].join('\n'));
 	return sync();
 };
 
@@ -448,7 +453,7 @@ async function copyTo(dir: string, io: Io, { list, threadsOf, project }: { list:
 	if (loadSettings(io.env)['sync-list'] && hasSharedHome(homes)) throw new KalfaError(`this machine has its Shared home already: read it in ${homes.shared}`);
 	if (existsSync(dir) && readdirSync(dir).length) throw new KalfaError(`${dir} is not empty`);
 	const made = await makeSharedHome(homes, dir, threadsOf);
-	io.out([`A copy of what the Shared home would hold is in ${dir}; nothing uses it, and nothing else was changed:`, ...importLines(homes, made.share, project), ...checkLines(made)].join('\n'));
+	say(io, [`A copy of what the Shared home would hold is in ${dir}; nothing uses it, and nothing else was changed:`, ...importLines(homes, made.share, project), ...checkLines(made)].join('\n'));
 	return 0;
 }
 
@@ -464,11 +469,11 @@ const forget: Run = async (args, io) => {
 	if (!known) throw new KalfaError('this machine does not sync, so it knows no other one');
 	if (!values.yes) {
 		const machine = known.twin?.name === name ? known.twin : known.others.find((other) => other.name === name);
-		io.out([machine ? machineLine(machine) : `No machine ${name} is known here`, `Nothing was changed. kalfa sync forget ${name} --yes takes what it says of itself off the remote, for a machine that is gone or has another name now. Its memory stays, and a machine that is still there says it again with its next prompt`].join('\n'));
+		say(io, [machine ? machineLine(machine) : `No machine ${name} is known here`, `Nothing was changed. kalfa sync forget ${name} --yes takes what it says of itself off the remote, for a machine that is gone or has another name now. Its memory stays, and a machine that is still there says it again with its next prompt`].join('\n'));
 		return 0;
 	}
 	await forgetMachine(io.env, name!, FORGET_MS);
-	io.out(`What ${name} said of itself is off the remote`);
+	say(io, `What ${name} said of itself is off the remote`);
 	return 0;
 };
 

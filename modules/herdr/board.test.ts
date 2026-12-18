@@ -8,7 +8,8 @@ import { sectionCommand, taskCommand } from '../../src/cli/commands/task.ts';
 import { coreModule } from '../../src/modules/core.ts';
 import { fakeAdapter, handlerContext, registry } from '../../test/fakes.ts';
 import { captureIo, gitRepo, tempDir } from '../../test/helpers.ts';
-import { cleanWorkspaces, diskLookups, duration, finishedWorkspaces, type HerdrAgent, type Lookups, refreshLabels, renderBoard, type Snapshot } from './board.ts';
+import { itemText } from '../../test/item-text.ts';
+import { boardList, cleanWorkspaces, diskLookups, duration, finishedWorkspaces, type HerdrAgent, type Lookups, refreshLabels, type Snapshot } from './board.ts';
 import { boardCommand } from './command.ts';
 import { herdrModuleWith } from './handlers.ts';
 import type { HerdrExec } from './launcher.ts';
@@ -75,20 +76,14 @@ test('the board shows each session with its Task, state, context, last request, 
 		...real,
 		use: (a) => (a.pane_id === 'w1:p1' ? { context: 152_400, idleMs: 120_000, warm: true } : a.pane_id === 'w2:p1' ? { context: 66_000, idleMs: 3 * 3_600_000, warm: false } : undefined),
 	};
-	const board = renderBoard(snapshot, lookups, finishedWorkspaces(snapshot, lookups));
-	assert.equal(
-		board,
+	const { title, groups, after } = boardList(snapshot, lookups, finishedWorkspaces(snapshot, lookups));
+	assert.deepEqual([title, after], [['Board', '3 agent sessions in 2 workspaces', '1 finished'], ['Close the finished ones: kalfa herdr board --clean']]);
+	assert.deepEqual(
+		groups.map(({ title, items }) => [title, ...items.map(itemText)]),
 		[
-			'3 agent sessions in 2 workspaces; 1 finished (kalfa herdr board --clean).',
-			'',
-			'space-w1 (w1)',
-			'  claude "Board work" · working · Task feat-open · 152k tokens · last request 2m ago · cache warm',
-			'    Next: Write the tests.',
-			'  pi helper "tab-w1:t2" · idle · no Task · context —',
-			'',
-			'space-w2 (w2) — finished: no open Task',
-			'  claude old "tab-w2:t1" · done · Task feat-closed (closed) · 66k tokens · last request 3h ago · cache cold',
-		].join('\n'),
+			['space-w1 (w1)', 'working | Board work | claude | 152k tokens | 2m ago | cache warm | Task feat-open\n  next | Write the tests.', 'idle | helper | pi | no Task · "tab-w1:t2"'],
+			['space-w2 (w2) · finished: no open Task', 'done | old | claude | 66k tokens | 3h ago | cache cold | Task feat-closed (closed) · "tab-w2:t1"'],
+		],
 	);
 	assert.deepEqual([duration(59_000), duration(47 * 3_600_000), duration(50 * 3_600_000)], ['0m', '47h', '2d']);
 });
@@ -193,5 +188,5 @@ test('kalfa herdr board: --yes needs --clean; a herdr failure is an error that n
 	const { exec } = fakeHerdr(snapshotOf([]));
 	const io = captureIo(tempDir());
 	assert.equal(await boardCommand(new Map(), { exec }).run([], io), 0);
-	assert.equal(io.stdout.join('\n'), '0 agent sessions in 0 workspaces.');
+	assert.equal(io.stdout.join('\n'), 'Board · 0 agent sessions in 0 workspaces');
 });

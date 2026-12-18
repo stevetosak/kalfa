@@ -6,13 +6,9 @@ import { sessionContext } from '../../core/memory/session-layers.ts';
 import { loadProject } from '../../core/project.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 import { agentJson, jsonOption, printJson } from '../json.ts';
+import { type Item, printList } from '../output.ts';
 
-function agentLines({ name, store, systems }: Agent): string[] {
-	return [
-		`${name}: ${store ? `store ${store}` : 'no store yet'}`,
-		...(systems.length ? [`  live systems: ${systems.join(', ')}`] : []),
-	];
-}
+const agentItem = ({ name, store, systems }: Agent): Item => ({ id: name, text: store ?? 'no store yet', more: systems.length ? [['systems', systems.join(', ')]] : [] });
 
 /** It runs with the Module agents off too: the memory layers and the session start read the registry there, and booster asks for it. */
 export const listAgents: Command = {
@@ -31,9 +27,11 @@ export const listAgents: Command = {
 			printJson(io, { registry: registryPath(place.home), agents: agents.map(agentJson), problems });
 			return 0;
 		}
-		if (!agents.length) io.out(`no Agents: name them in ${registryPath(place.home)} (ADR 0005)`);
-		for (const agent of agents) io.out(agentLines(agent).join('\n'));
-		if (agent) io.out(`\nThis session: ${sessionAgentLine(agent)}`);
+		printList(io, {
+			title: ['Agents', agents.length ? `${agents.length}` : 'none here'],
+			groups: [{ items: agents.map(agentItem) }],
+			after: [...(agents.length ? [] : [`Name them in ${registryPath(place.home)} (ADR 0005)`]), ...(agent ? [`This session: ${sessionAgentLine(agent)}`] : [])],
+		});
 		for (const problem of [...problems, ...notes]) io.err(`kalfa: ${problem}`);
 		return 0;
 	},

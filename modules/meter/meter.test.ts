@@ -266,11 +266,11 @@ test('the usage report sums the sessions of the projects folder', () => {
 	writeFileSync(join(root, '-home-op-Projects-Active-kalfa', 's1', 'subagents', 'x.jsonl'), `${line('b', 1_000_000)}\n`);
 	const sessions = loadSessions(root, Date.parse('2026-10-27'));
 	assert.deepEqual(sessions.map((s) => [s.project, s.agent ?? 'main']), [['kalfa', 'main'], ['kalfa', 'subagent']]);
-	const text = report(sessions);
-	assert.match(text, /^Total \$8\.04 API-equivalent, 2 requests, 1 main sessions\./);
-	assert.match(text, /main sessions\s+\$4\.02\s+50%/);
+	const parts = report(sessions);
+	assert.equal(parts[0]?.title, 'Total $8.04 API-equivalent, 2 requests, 1 main sessions');
+	assert.deepEqual(parts[1]?.rows?.find(([label]) => label === 'main sessions'), ['main sessions', '$4.02', '50%', '1 requests']);
 	assert.equal(loadSessions(root, Date.parse('2026-10-28')).length, 0);
-	assert.equal(report([]), 'No requests in this period.');
+	assert.deepEqual(report([]), [{ title: 'No requests in this period' }]);
 });
 
 test('the usage report names what woke the model, tells session starts from rewrites, and names a subagent by its meta file', () => {
@@ -295,11 +295,14 @@ test('the usage report names what woke the model, tells session starts from rewr
 	writeFileSync(join(project, 'abc12345', 'subagents', 'agent-x.meta.json'), JSON.stringify({ name: 'reviewer' }));
 	const sessions = loadSessions(root);
 	assert.deepEqual(sessions.map((s) => [s.project, s.agent, s.requests.length]), [['demo', undefined, 3], ['demo', 'reviewer', 1]]);
-	assert.match(wakeups(sessions).join('\n'), /task notification/);
-	const writes = cacheWrites(sessions).join('\n');
-	assert.match(writes, /Session starts: 1 wrote/);
-	assert.match(writes, /Rewrites after a pause past the cache lifetime: 1[\s\S]*after 150 min/);
-	assert.match(report(sessions), /Main sessions, most expensive first[\s\S]*Go on with the Task/);
+	assert.match(wakeups(sessions).rows!.join('\n'), /task notification/);
+	const { lines = [], items = [] } = cacheWrites(sessions);
+	assert.match(lines[0]!, /^Session starts: 1 wrote/);
+	assert.match(lines[1]!, /^Rewrites after a pause past the cache lifetime: 1,/);
+	assert.deepEqual(items.map(({ facts }) => facts?.at(-1)), ['after 150 min']);
+	const top = report(sessions).at(-1)!;
+	assert.match(top.title, /main sessions that cost most/);
+	assert.equal(top.items?.[0]?.text, 'demo: Go on with the Task');
 });
 
 const hasJq = (() => {

@@ -5,11 +5,12 @@
 // past it is Stored (amendment 2026-11-08). What the Operator states and what
 // the agent finds are written at once and active; a rule goes to its Rule pack
 // through `kalfa rules` (ADR 0003).
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { type Command, parseCommandArgs, type Run, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { machineChange, machineFrom, machineLines, machineOption } from '../../src/cli/machine-option.ts';
+import { firstOf, type Group, type Item, printDetail, printHeading, printItems, printList, printText, say } from '../../src/cli/output.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { type Layer, type LayerChoice, readLayer, recordPath, scanLayer, writeRecords } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
@@ -29,7 +30,7 @@ import { ROOT_HUB_ID, rootRecord } from '../../src/core/memory/root-hub.ts';
 import { recordHistory } from '../../src/core/memory/share.ts';
 import { markUsed } from '../../src/core/memory/usage.ts';
 import { loadProject } from '../../src/core/project.ts';
-import { type LayerRecords, LinkGraph, neighbourLines } from './links.ts';
+import { type LayerRecords, LinkGraph, neighbourItems } from './links.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 
@@ -40,7 +41,7 @@ function findIn(layers: readonly LayerRecords[], id: string, name: LayerChoice |
 		const record = records.find((r) => r.id === id);
 		return record ? [{ layer, record }] : [];
 	});
-	if (!found.length) throw new KalfaError(`no Memory record '${id}'${name ? ` in the ${name} layer` : ''} (kalfa memory list)`);
+	if (!found.length) throw new KalfaError(`no Memory record '${id}'${name ? ` in the ${name} layer` : ''}\nFind one: kalfa memory search "<words>", or kalfa memory list`);
 	return onlyOne(found, id, name);
 }
 
@@ -130,7 +131,17 @@ function changeRecord(io: Io, id: string, name: LayerChoice | undefined, change:
 	});
 }
 
-/** A subcommand of `kalfa memory`. */
+const typeAndText = ({ type, machine, summary }: MemoryRecord['header']) => ({ state: type, text: `${machine ? `(on ${machine}) ` : ''}${summary}` });
+
+/** A record in the list; `withStatus` where not all of them are active. */
+const recordItem = ({ id, header }: MemoryRecord, withStatus: boolean): Item => ({ id, ...typeAndText(header), ...(withStatus && { facts: [header.status] }) });
+
+/** `3 active, 1 closed`, in the order of the statuses. */
+function countsOf(records: readonly MemoryRecord[]): string {
+	const counts = RECORD_STATUSES.map((status) => [status, records.filter(({ header }) => header.status === status).length] as const).filter(([, count]) => count);
+	return counts.map(([status, count]) => `${count} ${status}`).join(', ');
+}
+
 /** add, supersede, confirm, label, close, activate, show and list. */
 const recordSubcommands = {
 	async add(args, io) {
@@ -150,7 +161,7 @@ const recordSubcommands = {
 		if (!name) throw new UsageError('give --layer personal, project or agent');
 		const machine = machineFrom(values);
 		const record = addRecord(io, layerFor(io, name), { type, summary: values.summary, source: values.source, machine, id: values.id, body: await io.stdin() });
-		for (const line of [`Added ${type} ${record.id} in the ${record.layer.label} layer: ${record.path}`, ...machineLines(io.env, machine)]) io.out(line);
+		for (const line of [`Added ${type} ${record.id} in the ${record.layer.label} layer: ${record.path}`, ...machineLines(io.env, machine)]) say(io, line);
 		return 0;
 	},
 
@@ -177,7 +188,7 @@ const recordSubcommands = {
 			writeRecords([next, retired].map((record) => ({ layer, record })), `supersede ${old.id} with ${next.id} (${layer.label})`);
 			return [`${next.id} supersedes ${old.id} in the ${layer.label} layer`, ...machineLines(io.env, machine)];
 		});
-		for (const line of lines) io.out(line);
+		for (const line of lines) say(io, line);
 		return 0;
 	},
 
@@ -191,7 +202,7 @@ const recordSubcommands = {
 			return { ...record, header: { ...record.header, confirmed: today() } };
 		};
 		const { layer, record } = changeRecord(io, id, layerName(values.layer), confirm, `confirm ${id}: ${proof.replace(/\s+/g, ' ')}`);
-		io.out(`Confirmed ${id} (${layer.label}) on ${record.header.confirmed}`);
+		say(io, `Confirmed ${id} (${layer.label}) on ${record.header.confirmed}`);
 		return 0;
 	},
 
@@ -216,7 +227,7 @@ const recordSubcommands = {
 			});
 			writeRecords(writes, `label ${writes.length === 1 ? ids[0] : `${writes.length} records`}: ${machine ?? 'every machine'}`);
 		});
-		for (const line of [`Labelled ${[...new Set(ids)].join(', ')}: ${machine ?? 'every machine'}`, ...machineLines(io.env, machine)]) io.out(line);
+		for (const line of [`Labelled ${[...new Set(ids)].join(', ')}: ${machine ?? 'every machine'}`, ...machineLines(io.env, machine)]) say(io, line);
 		return 0;
 	},
 
@@ -235,7 +246,7 @@ const recordSubcommands = {
 			return { ...record, header: checkHeader({ ...record.header, status: 'closed' }) };
 		};
 		const { layer } = changeRecord(io, id, layerName(values.layer), close, `close ${id}: ${reason.replace(/\s+/g, ' ')}`);
-		io.out(`Closed ${id} (${layer.label})`);
+		say(io, `Closed ${id} (${layer.label})`);
 		return 0;
 	},
 
@@ -261,7 +272,7 @@ const recordSubcommands = {
 				return `Activated ${active.length} record(s) in the ${layer.label} layer`;
 			});
 		});
-		for (const line of lines.length ? lines : ['no proposed records here']) io.out(line);
+		for (const line of lines.length ? lines : ['no proposed records here']) say(io, line);
 		return 0;
 	},
 
@@ -280,43 +291,61 @@ const recordSubcommands = {
 		const path = recordPath(layer, id);
 		const graph = new LinkGraph(layersFor(io, undefined).map((l) => ({ layer: l, records: readLayer(l) })));
 		const node = graph.find(layer, id)!;
-		const links = neighbourLines(node, graph.neighbourhood(node, depth));
+		const links = neighbourItems(node, graph.neighbourhood(node, depth));
 		const history = recordHistory(io.env, placeOfProject(io.env, loadProject(io.cwd)), layer, id);
-		io.out(
-			[
-				`${[`${path} (${layer.label})`, ...machineLines(io.env, record.header.machine)].join('\n')}\n\n${readFileSync(path, 'utf8').trimEnd()}`,
-				...(links.length ? [`Links, depth ${depth} (→ it links to, ← links to it):\n${links.join('\n')}`] : []),
-				...(history.length ? [`History:\n${history.map((h) => `- ${h}`).join('\n')}`] : []),
-			].join('\n\n'),
-		);
+		const { type, status, created, confirmed, source, machine, summary } = record.header;
+		printDetail(io, {
+			title: `${id} · ${type}, ${status}`,
+			facts: [
+				['layer', layer.label],
+				['machine', machine && machineLines(io.env, machine)],
+				['replaced by', record.header['superseded-by']],
+				['created', created],
+				['confirmed', confirmed],
+				['source', source],
+				['file', path],
+			],
+		});
+		say(io, '', summary);
+		if (record.body) printText(io, `\n${record.body}`);
+		if (links.length) {
+			printHeading(io, `Links, depth ${depth} (→ it links to, ← links to it)`);
+			printItems(io, links);
+		}
+		if (history.length) {
+			printHeading(io, 'History');
+			say(io, ...history.map((line) => `- ${line}`));
+		}
 		return 0;
 	},
 
 	async list(args, io) {
-		const { values } = parseCommandArgs(args, { ...layerOption, status: { type: 'string' } });
-		const status = values.status ?? 'active';
+		const { values } = parseCommandArgs(args, { ...layerOption, status: { type: 'string' }, all: { type: 'boolean' } });
+		const status = values.status ?? (values.all ? 'all' : 'active');
 		if (status !== 'all' && !(RECORD_STATUSES as readonly string[]).includes(status)) throw new UsageError(`--status is all or one of ${RECORD_STATUSES.join(', ')}`);
-		let shown = 0;
-		for (const layer of layersFor(io, layerName(values.layer))) {
-			const records = readLayer(layer).filter((r) => status === 'all' || r.header.status === status);
-			if (!records.length) continue;
-			io.out(`${layer.label}:`);
-			for (const r of records) io.out(`  ${r.id}  ${r.header.type}  ${r.header.status}  confirmed ${r.header.confirmed}  ${r.header.machine ? `on ${r.header.machine}  ` : ''}${r.header.summary}`);
-			shown += records.length;
-		}
-		if (!shown) io.out(existsSync(homeFor(io)) ? `no ${status === 'all' ? '' : `${status} `}Memory records here` : 'no Memory home yet; kalfa memory add creates it');
+		const found = layersFor(io, layerName(values.layer)).flatMap((layer) => readLayer(layer).map((record) => ({ layer, record })));
+		// The newest come first, so what a long list leaves out is what nobody looked at for the longest time.
+		const asked = found.filter(({ record }) => status === 'all' || record.header.status === status).sort((a, b) => b.record.header.confirmed.localeCompare(a.record.header.confirmed));
+		const { shown, left } = firstOf(asked, values.all, 'records, confirmed before these,');
+		const groups = [...new Set(found.map(({ layer }) => layer))].filter((layer) => asked.some((each) => each.layer === layer)).map((layer): Group => {
+			const count = asked.filter((each) => each.layer === layer).length;
+			const items = shown.filter((each) => each.layer === layer).map(({ record }) => recordItem(record, status !== 'active'));
+			return { title: `${layer.label} · ${items.length < count ? `${items.length} of ${count}` : count}`, items };
+		});
+		const none = existsSync(homeFor(io)) ? 'none here' : 'no Memory home yet; kalfa memory add creates it';
+		printList(io, { title: ['Memory records', countsOf(found.map(({ record }) => record)) || none], groups, left });
 		return 0;
 	},
 } satisfies Record<string, Run>;
 
 /** The record commands of `kalfa memory`. */
 export const recordCommands: readonly Command[] = [
-	{ name: 'list', audience: 'person', summary: 'The Memory records of the layers that load here', usage: '[--layer personal|project|agent] [--status active|proposed|superseded|closed|all]', run: recordSubcommands.list },
-	{ name: 'show', audience: 'person', summary: 'One Memory record, with the records it links', usage: '<id> [--layer …] [--depth 0|1|2]   (with the summary line of each linked record, to depth 1 when not given)', run: recordSubcommands.show },
-	{ name: 'add', audience: 'agent', summary: 'Write a new Memory record', usage: '--type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>] [--machine <name>]   (body on stdin, optional; a rule: kalfa rules add; --machine: the one machine it holds on, and recall on the others leaves it out)', run: recordSubcommands.add },
-	{ name: 'supersede', audience: 'agent', summary: 'Write a record in the place of an old one', usage: '<id> --summary "<one line>" [--layer …] [--id <id>] [--machine <name>|--all-machines]   (body on stdin, optional; it keeps the machine when neither is given)', run: recordSubcommands.supersede },
+	{ name: 'list', audience: 'person', summary: 'The Memory records of the layers that load here', usage: '[--layer personal|project|agent] [--status active|proposed|superseded|closed|all] [--all]', options: [['--all', 'every record, of every status when --status names none; without it the 50 that were confirmed last']], run: recordSubcommands.list },
+	{ name: 'show', audience: 'person', summary: 'One Memory record, with the records it links', usage: '<id> [--layer …] [--depth 0|1|2]', options: [['--depth', 'how many levels of linked records to name; 1 when not given']], run: recordSubcommands.show },
+	{ name: 'add', audience: 'agent', summary: 'Write a new Memory record', usage: '--type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>] [--machine <name>]', about: 'The body comes on stdin and can be empty. A rule is no record: kalfa rules add.', options: [['--machine', 'the one machine it holds on; recall on the others leaves it out']], run: recordSubcommands.add },
+	{ name: 'supersede', audience: 'agent', summary: 'Write a record in the place of an old one', usage: '<id> --summary "<one line>" [--layer …] [--id <id>] [--machine <name>|--all-machines]', about: 'The body comes on stdin and can be empty. The machine stays when neither option is given.', run: recordSubcommands.supersede },
 	{ name: 'confirm', audience: 'agent', summary: 'Note that a record still holds', usage: '<id> "<how you checked it>" [--layer …]', run: recordSubcommands.confirm },
-	{ name: 'label', audience: 'agent', summary: 'Set the machine that records hold on', usage: '<id>… --machine <name>|--all-machines [--layer …]   (the machine a record holds on, without a change of its text)', run: recordSubcommands.label },
-	{ name: 'close', audience: 'agent', summary: 'Close a record that is done', usage: '<id> "<why it is done>" [--layer …]   (it leaves the session start; search keeps it)', run: recordSubcommands.close },
-	{ name: 'activate', audience: 'agent', summary: 'Turn the proposed records of the old review active', usage: '[<id>…] [--layer …]   (the proposed records of the old review become active; no id: all of them)', run: recordSubcommands.activate },
+	{ name: 'label', audience: 'agent', summary: 'Set the machine that records hold on', usage: '<id>… --machine <name>|--all-machines [--layer …]', about: 'The text of the records does not change.', run: recordSubcommands.label },
+	{ name: 'close', audience: 'agent', summary: 'Close a record that is done', usage: '<id> "<why it is done>" [--layer …]', about: 'It leaves the session start; search keeps it.', run: recordSubcommands.close },
+	{ name: 'activate', audience: 'agent', summary: 'Turn the proposed records of the old review active', usage: '[<id>…] [--layer …]', about: 'Without an id: all of them.', run: recordSubcommands.activate },
 ];

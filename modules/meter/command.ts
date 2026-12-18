@@ -9,6 +9,7 @@
 import type { Adapter } from '../../src/adapters/adapter.ts';
 import { type Command, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
+import { printHeading, printItems, printTable, printTitle, say } from '../../src/cli/output.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { ownTaskId } from '../../src/core/own-task.ts';
 import { loadProject } from '../../src/core/project.ts';
@@ -17,7 +18,7 @@ import { sleepSync } from '../../src/core/sleep.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { startReset } from './handlers.ts';
 import { driverOf, hostOf } from './host.ts';
-import { report } from './report.ts';
+import { type Part, report } from './report.ts';
 import { readResets, resetJobSchema, runReset, spawnWaiter } from './reset.ts';
 import { readState, stateDir, writeState } from './state.ts';
 
@@ -35,13 +36,25 @@ function sources(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 	return current ? [current] : withUsage;
 }
 
+function printPart(io: Io, { title, lines = [], rows = [], items = [] }: Part): void {
+	printHeading(io, title);
+	if (lines.length) say(io, ...lines);
+	printTable(io, rows, [1, 2, 3]);
+	printItems(io, items);
+}
+
 export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () => Date.now()): ModuleCommands {
 	const usage: Command = {
 		name: 'usage',
 		audience: 'person',
 		summary: 'Where the usage went, in API-equivalent dollars',
 		runsOff: true,
-		usage: '[--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]   (default: the last 7 days)',
+		usage: '[--since YYYY-MM-DD | --days <n>] [--project <text>] [--top <n>] [--harness <name>]',
+		options: [
+			['--since, --days', 'the period; the last 7 days when not given'],
+			['--project', 'only the projects whose folder has this text'],
+			['--top', 'how many sessions to list; 15 when not given'],
+		],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, {
 				since: { type: 'string' },
@@ -57,8 +70,8 @@ export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () =>
 			const resetLog = readResets(stateDir(io.env)).filter((e) => e.at >= since && (!values.project || e.repo.includes(values.project)));
 			for (const adapter of sources(adapters, io.env, values.harness)) {
 				const sessions = adapter.usage!.sessions(io.env, since).filter((s) => !values.project || s.project.includes(values.project));
-				io.out(`${adapter.name}, since ${values.since ?? new Date(since).toISOString().slice(0, 16).replace('T', ' ')}${values.project ? `, projects matching "${values.project}"` : ''}.\n`);
-				io.out(report(sessions, top, undefined, resetLog));
+				printTitle(io, `Usage · ${adapter.name} · since ${values.since ?? new Date(since).toISOString().slice(0, 16).replace('T', ' ')}${values.project ? ` · projects matching "${values.project}"` : ''}`);
+				for (const part of report(sessions, top, undefined, resetLog)) printPart(io, part);
 			}
 			return 0;
 		},
@@ -68,8 +81,8 @@ export function meterCommand(adapters: ReadonlyMap<string, Adapter>, now = () =>
 		summary: 'The context size, the usage limits, and where the usage went',
 		commands: [
 			usage,
-			{ name: 'auto', audience: 'agent', summary: 'Turn Auto mode on or off for this session', usage: '[off]   (only when the Operator asks for an autonomous run)', run: async (args, io) => auto(adapters, args, io) },
-			{ name: 'reset', audience: 'agent', summary: 'Reset this session when the turn ends', usage: '   (Auto mode: at a logical point that is no Section or Task close; it goes on by itself)', run: async (args, io) => reset(adapters, args, io, now) },
+			{ name: 'auto', audience: 'agent', summary: 'Turn Auto mode on or off for this session', usage: '[off]', about: 'Only when the Operator asks for an autonomous run.', run: async (args, io) => auto(adapters, args, io) },
+			{ name: 'reset', audience: 'agent', summary: 'Reset this session when the turn ends', usage: '', about: 'For Auto mode, at a logical point that is no Section or Task close. The work goes on by itself.', run: async (args, io) => reset(adapters, args, io, now) },
 			{ name: 'reset-wait', audience: 'program', summary: 'Wait for the end of the turn, then reset', usage: '<job>', runsOff: true, run: async (args, io) => resetWait(args, io) },
 		],
 	});
@@ -84,7 +97,7 @@ function auto(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io): n
 	if (arg !== 'off' && !hostOf(io.env)) throw new KalfaError('kalfa meter auto: a session host (booster or Herdr) types the Reset of Auto mode, and no host runs this session');
 	const dir = stateDir(io.env);
 	writeState(dir, session, { ...readState(dir, session), auto: arg !== 'off' });
-	io.out(arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa planner section close --switch` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
+	say(io, arg === 'off' ? 'Auto mode off for this session: the meter only notes the context size again.' : 'Auto mode on for this session: from 100k `kalfa planner section close --switch` resets it when the turn ends (/clear, then continue). `kalfa meter auto off` or /meter on ends it.');
 	return 0;
 }
 
@@ -129,6 +142,6 @@ function reset(adapters: ReadonlyMap<string, Adapter>, args: string[], io: Io, n
 		{ spawn: spawnWaiter, now },
 	);
 	if (refused) throw new KalfaError(`kalfa meter reset: no Reset: ${REFUSED[refused]}`);
-	io.out('This session resets when your turn ends: /clear, then "continue". End your turn now.');
+	say(io, 'This session resets when your turn ends: /clear, then "continue". End your turn now.');
 	return 0;
 }

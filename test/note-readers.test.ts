@@ -111,10 +111,10 @@ test('the session start counts the Notes by state and layer, and names a file th
 
 test('the memory search finds Notes, the open ones before the closed, and no topic', async () => {
 	const { env, shop } = await withNotes();
-	const hits = (await ok(env, shop, ['memory', 'search', 'walrus', '--limit', '20'])).split('\n').filter((line) => line.startsWith('['));
-	assert.deepEqual(hits.slice(0, -1).sort(), ['[note] Note (deferred): Walrus anywhere', '[note] Note (deferred): Walrus later', '[note] Note (inbox): A walrus in the inbox', '[note] Note (ready): Walrus now']);
-	assert.equal(hits.at(-1), '[note] Note (done): Walrus done');
-	assert.match(await ok(env, shop, ['memory', 'search', 'tusk']), /kalfa planner note show aa04 \(github\.com\/o\/shop\)/, 'the result is in it');
+	const hits = (await ok(env, shop, ['memory', 'search', 'walrus', '--limit', '20'])).split('\n').filter((line) => line.startsWith('Note ')).map((line) => line.replace(/ {2,}/g, ' '));
+	assert.deepEqual(hits.slice(0, -1).sort(), ['Note aa01 (inbox) A walrus in the inbox', 'Note aa02 (deferred) Walrus later', 'Note aa03 (ready) Walrus now', 'Note aa05 (deferred) Walrus anywhere']);
+	assert.equal(hits.at(-1), 'Note aa04 (done) Walrus done');
+	assert.match(await ok(env, shop, ['memory', 'search', 'tusk']), /^Note +aa04 [^]*\nRead a Note: kalfa planner note show <id>$/m, 'the result is in it');
 });
 
 test('in a home from before the Notes a card changes nothing for what reads deferred items', async () => {
@@ -180,7 +180,7 @@ test('a reader in a Shared project says nothing of the Notes of the Local home',
 	const [list, search, start, doctor] = await readers(inShared);
 	assert.match(list! + search!, /Heron walrus/);
 	assert.match(start!, /1 open \(project: 1 deferred\)/);
-	assert.ok(!/quokka|dd01/i.test([list, search, start].join()) && !doctor!.includes('dd01'));
+	assert.ok(!/quokka|dd01/i.test([list, search!.replace('for "walrus quokka"', ''), start].join()) && !doctor!.includes('dd01'));
 	const [, , ofLocal, doctorOfLocal] = await readers(inLocal);
 	assert.match(ofLocal!, /3 open \(project: 1 deferred; this machine: 2 inbox\)/);
 	assert.ok(doctorOfLocal!.includes('dd01.json'));

@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
+import { printText, say } from '../../src/cli/output.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { isCopied, type Layer, type LayerChoice, layerTitle, personalLayer, readLayer, recordPath } from '../../src/core/memory/home.ts';
 import { commonPersonalLayer, placeOfProject, type TwoHomes, twoHomes, withHomesLock } from '../../src/core/memory/homes.ts';
@@ -123,7 +124,8 @@ async function promote(args: string[], io: Io): Promise<number> {
 	if (!values.yes) {
 		const promotion = plan(io, homes, id, name);
 		const again = `kalfa memory promote ${id}${name ? ` --layer ${name}` : ''} --yes`;
-		io.out(
+		printText(
+			io,
 			[
 				`'${id}' would move from ${layerTitle(promotion.from)} to the shared Personal layer (${promotedPath(homes, id)}).${promotion.halfway ? ' A move that stopped has put this text there already.' : ''} This whole text would leave the machine:`,
 				promotion.text.trimEnd(),
@@ -138,7 +140,7 @@ async function promote(args: string[], io: Io): Promise<number> {
 		move(homes, promotion);
 		return promotion;
 	});
-	io.out([`Moved '${id}' from ${layerTitle(done.from)} to the shared Personal layer: ${promotedPath(homes, id)}`, ...linkLines(done)].join('\n'));
+	say(io, `Moved '${id}' from ${layerTitle(done.from)} to the shared Personal layer: ${promotedPath(homes, id)}`, ...linkLines(done));
 	return 0;
 }
 
@@ -146,6 +148,8 @@ export const promoteCommand: Command = {
 	name: 'promote',
 	audience: 'agent',
 	summary: 'Move a record of this machine to the shared layer',
-	usage: '<id> [--layer personal|project|agent] [--yes]   (in a Local project, for a record of its own or of the local Personal layer: shows the text that would leave this machine; --yes, once the Operator has seen it, moves it to the shared Personal layer)',
+	usage: '<id> [--layer personal|project|agent] [--yes]',
+	about: 'In a Local project, for a record of its own or of the local Personal layer. It shows the text that would leave this machine.',
+	options: [['--yes', 'moves it to the shared Personal layer, once the Operator has seen the text']],
 	run: promote,
 };

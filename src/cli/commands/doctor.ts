@@ -51,21 +51,23 @@ import { checkoutStore, isInCheckout, markdownIn, readPlace, tasksLayer } from '
 import { coreNeeds } from '../../modules/core.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
 import type { Io } from '../io.ts';
+import { plural, printFacts, printTitle } from '../output.ts';
 import { runSmoke } from '../smoke.ts';
 import { version } from '../version.ts';
 import { buildProject } from './build.ts';
 import { installWants, pendingInstall } from './install.ts';
 import { LINKED, linkTarget } from './link.ts';
 
+/** How wide the names of the parts are: each is printed as soon as it is known. */
+const NAMES = 'old command names'.length;
+
 /** Runs one part; a kalfa error becomes a line instead of stopping the report. */
 function part(io: Io, label: string, run: () => string[]): void {
 	try {
-		const lines = run();
-		io.out(lines[0] ? `${label}: ${lines[0]}` : `${label}:`);
-		for (const line of lines.slice(1)) io.out(`  ${line}`);
+		printFacts(io, [[label, run().filter((line, i) => i || line)]], NAMES);
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		io.out(`${label}: problem: ${error.message}`);
+		printFacts(io, [[label, `problem: ${error.message}`]], NAMES);
 	}
 }
 
@@ -274,8 +276,6 @@ function taskRecordLines(env: NodeJS.ProcessEnv, project: Project | undefined, p
 	return [own ? `in ${own}` : lines.length ? '' : 'nothing stands wrong', ...lines];
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
 const projectKeys = (home: string): string[] => allLayers(home).flatMap((layer) => (layer.name === 'project' ? [layer.label] : []));
 
 /** The homes this directory's session reads: the one there is, or each by its name. */
@@ -342,7 +342,7 @@ function listedNotice(env: NodeJS.ProcessEnv, project: Project | undefined, modu
 /** The old names that ran here in the last days; the last step of ADR 0007 waits until there is none. */
 const oldNameLines = (uses: readonly OldNameUse[]): string[] => [
 	`${uses.length} in use in the last ${OLD_NAME_DAYS} days; whoever calls one takes the name that kalfa says after it`,
-	...uses.map(({ name, count, last }) => `kalfa ${name}: ${count} time${count === 1 ? '' : 's'}, last on ${last}`),
+	...uses.map(({ name, count, last }) => `kalfa ${name}: ${plural(count, 'time')}, last on ${last}`),
 ];
 
 export function doctorCommand(
@@ -358,11 +358,13 @@ export function doctorCommand(
 		audience: 'person',
 		summary: 'Check kalfa on this machine and in this repository',
 		old: [{ name: 'doctor' }],
-		usage: '[--smoke]   (--smoke: install, use and remove this kalfa in a throw-away HOME and repository)',
+		usage: '[--smoke]',
+		options: [['--smoke', 'installs, uses and removes this kalfa in a throw-away HOME and repository']],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { smoke: { type: 'boolean' } });
 			if (values.smoke) return runSmoke(packageRoot(), io);
-			io.out(`kalfa ${version} from ${packageRoot()}`);
+			printTitle(io, `kalfa ${version} · ${packageRoot()}`);
+			const fact = (name: string, value: string) => printFacts(io, [[name, value]], NAMES);
 			part(io, 'install', () => [installMode(io.env, packageRoot())]);
 			part(io, 'user settings', () => userSettingLines(adapters, io.env, moduleDirs, packageRoot(), steps));
 			part(io, 'hook programs', () => hookProgramLines(adapters, io.env));
@@ -386,15 +388,15 @@ export function doctorCommand(
 			part(io, 'Agents', () => agentLines(io.env, project, projects));
 			if (!project) {
 				part(io, 'rules', () => ruleLines(undefined, adapters, io.env));
-				io.out('project: none (not in a git repository)');
+				fact('project', 'none (not in a git repository)');
 				return 0;
 			}
 			part(io, 'rules', () => ruleLines(project, adapters, io.env));
-			io.out(`project: ${project.root}`);
-			if (!project.file) io.out(`project file: none (no ${PROJECT_FILE}, Core only)`);
+			fact('project', project.root);
+			if (!project.file) fact('project file', `none (no ${PROJECT_FILE}, so the core Modules only)`);
 			else {
 				const { file } = project;
-				io.out(`project file: ${PROJECT_FILE} schema ${file.schema}; Modules: ${file.modules.length ? file.modules.join(', ') : 'none'}`);
+				fact('project file', `${PROJECT_FILE} schema ${file.schema}; Modules: ${file.modules.length ? file.modules.join(', ') : 'none'}`);
 				if (file.plans.length) {
 					part(io, 'Plans', () => {
 						const { plans, problems } = findPlans(project.root, file.plans);

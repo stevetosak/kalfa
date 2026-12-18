@@ -13,10 +13,10 @@ import { type HomeBack, takeNotesBack } from '../../core/planner/note-move-back.
 import { boardIdsIn, type HomeMove, isToMove, type MovePlan, moveToNotes, planMove, unknownReady } from '../../core/planner/note-move.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
+import { plural, say } from '../output.ts';
 
 const NAME = 'kalfa planner note migrate';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const statesLine = ({ states }: Counts) => NOTE_STATES.map((state) => `${states[state]} ${state}`).join(', ');
 
 /** `--machine <booster's name>=<kalfa's name>`, as often as needed. */
@@ -63,13 +63,13 @@ function planLines(plan: MovePlan, withTitles: boolean): string[] {
 function dryRun(io: Io, told: ReadonlyMap<string, string>, withTitles: boolean): number {
 	const plan = planMove(io.env, homesFrom(io, false), told);
 	const problems = [...plan.problems, ...unknownReady(plan)];
-	io.out([...planLines(plan, withTitles), 'Nothing is changed.', ...(problems.length ? ['It cannot run yet:', ...problems.map((problem) => `  ${problem}`)] : plan.homes.some(isToMove) ? [`To move them, with a backup that stays, close the board and run ${NAME} --yes`] : [])].join('\n'));
+	say(io, ...planLines(plan, withTitles), 'Nothing is changed.', ...(problems.length ? ['It cannot run yet:', ...problems.map((problem) => `  ${problem}`)] : plan.homes.some(isToMove) ? [`To move them, with a backup that stays, close the board and run ${NAME} --yes`] : []));
 	return 0;
 }
 
 function move(io: Io, told: ReadonlyMap<string, string>, withTitles: boolean): number {
 	const { plan, backups } = moveToNotes(io.env, homesFrom(io, true), told);
-	io.out([...planLines(plan, withTitles), ...(backups.length ? ['Moved, and read again: the ids, the states, the words with their times and the topics are the same.', ...backups.map((dir) => `The backup stays on this machine: ${dir}`), `The way back: ${NAME} --back`] : [])].join('\n'));
+	say(io, ...planLines(plan, withTitles), ...(backups.length ? ['Moved, and read again: the ids, the states, the words with their times and the topics are the same.', ...backups.map((dir) => `The backup stays on this machine: ${dir}`), `The way back: ${NAME} --back`] : []));
 	return 0;
 }
 
@@ -81,7 +81,7 @@ const backLines = ({ home, backup, restored, converted, work }: HomeBack): strin
 
 function back(io: Io): number {
 	const homes = takeNotesBack(io.env, homesFrom(io, true));
-	io.out(homes.length ? homes.flatMap(backLines).join('\n') : 'No home has Notes in their own form, so there is nothing to take back');
+	say(io, ...(homes.length ? homes.flatMap(backLines) : ['No home has Notes in their own form, so there is nothing to take back']));
 	return 0;
 }
 

@@ -152,7 +152,7 @@ test('a Task that went on elsewhere stays there when the orchestrator that had i
 test('kalfa sync machines names the machines, the one in use and the work on each, also as JSON, and asks no remote', async () => {
 	const { one, two, bare } = await twoMachines();
 	const [there, here] = [checkout(), checkout()];
-	assert.match((await kalfa(two, here, ['sync', 'machines'])).out, /^Machine two, this one: it has not synced to its end yet; no prompt typed here yet; [^\n]*\nNo other machine is known here, so this one is in use$/);
+	assert.match((await kalfa(two, here, ['sync', 'machines'])).out, /^Machines · 1 · two is in use\n\nin use +two +this machine; it has not synced to its end yet; no prompt typed here yet\n +in work +[^\n]*$/);
 	for (const id of ['a', 'b', 'c', 'd', 'e']) {
 		task(one, there, taskIdOf(`feat/${id}`));
 		writeLine(one.env, sessionHere('booster', `w-${id}`, one.env), { task: `feat-${id}`, repo: there });
@@ -165,15 +165,15 @@ test('kalfa sync machines names the machines, the one in use and the work on eac
 	writeFileSync(join(bare, 'HEAD'), 'no repository any more');
 
 	const { out } = await kalfa(two, here, ['sync', 'machines']);
-	assert.match(out, /^Machine two, this one: last synced this minute; /);
-	assert.match(out, /\nMachine one: last synced this minute; in work: a worker on Task feat-a \(app\), .*a worker on Task feat-e \(app\)\.\nIn use: one$/, 'all of them, which a session start cuts');
+	assert.match(out, /^Machines · 2 · one is in use\n\nidle +two +this machine; last synced this minute; /);
+	assert.match(out, /\nin use +one +last synced this minute; [^\n]*(?:\n +in work +a worker on Task feat-[a-e] \(app\)){5}$/, 'all of them, which a session start cuts');
 	assert.match(aboutOthers(await start(two, here))[0]!, /feat-d \(app\) and 1 more\.$/);
 	const json = JSON.parse((await kalfa(two, here, ['sync', 'machines', '--json'])).out);
 	assert.deepEqual([json.syncs, json.problems], [true, []]);
 	assert.deepEqual(json.machines.map((m: Record<string, unknown>) => [m.name, m.here, m['in-use'], typeof m.synced, typeof m.prompt]), [['two', true, false, 'string', 'undefined'], ['one', false, true, 'string', 'string']]);
 	assert.deepEqual(json.machines[1].sessions[0], { role: 'worker', host: 'booster', id: 'w-a', project: KEY, task: 'feat-a' });
 	gets(two.env, 'now here');
-	assert.match((await kalfa(two, here, ['sync', 'machines'])).out, /the Operator typed here last this minute[^]*\nIn use: two, this machine$/);
+	assert.match((await kalfa(two, here, ['sync', 'machines'])).out, /^Machines · 2 · two is in use\n\nin use +two +[^\n]*you typed here this minute/);
 });
 
 test('kalfa sync forget shows what it takes away and does it with --yes; a machine with the name of another one is told what to do', async () => {
