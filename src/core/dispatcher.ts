@@ -1,5 +1,5 @@
-// The Dispatcher runs the handlers of the Core and of the enabled Modules for
-// one Core event, in that order, and merges their results. It owns the wakes
+// The Dispatcher runs the handlers of the Core, of the core Modules and of the
+// enabled optional ones for one Core event, in that order, and merges their results. It owns the wakes
 // (core/wake.ts): it takes the session's wake for the event before the
 // handlers run, gives each Module its own data, and writes the wakes the
 // handlers ask for. Their context is fitted under the harness's cap
@@ -9,19 +9,22 @@
 import { fitContext, type ModuleContext } from './context-fit.ts';
 import type { Background, CoreEvent, DispatchResult, HandlerResult } from './events.ts';
 import { BLOCKING_EVENTS, contextText, STOPPING_EVENTS } from './events.ts';
+import { currentNames, listNotice, machineList, projectList } from './listed-modules.ts';
 import { CORE_MODULE, type HandlerContext, handlesEvent, type ModuleDefinition } from './modules.ts';
 import { isPrivateDirIgnored } from './private-dir.ts';
 import { setWake, takeWake } from './wake.ts';
 
+const coreNames = (registry: ReadonlyMap<string, ModuleDefinition>) => [...registry.values()].filter(({ kind }) => kind === 'core').map(({ name }) => name);
+
 /**
- * The Modules that run in this context, each once: the Core, then the
- * machine's own Modules, then those the project file adds.
+ * The Modules that run in this context, each once: the Core, the core Modules,
+ * then the machine's own Modules, then those the project file adds.
  */
 export function activeModules(
 	registry: ReadonlyMap<string, ModuleDefinition>,
 	context: Pick<HandlerContext, 'project' | 'settings'>,
 ): { modules: ModuleDefinition[]; unknown: string[] } {
-	const names = new Set([CORE_MODULE, ...context.settings.modules, ...(context.project?.file?.modules ?? [])]);
+	const names = new Set([CORE_MODULE, ...coreNames(registry), ...currentNames([...context.settings.modules, ...(context.project?.file?.modules ?? [])])]);
 	const modules: ModuleDefinition[] = [];
 	const unknown: string[] = [];
 	for (const name of names) {
@@ -37,7 +40,12 @@ export async function dispatch(event: CoreEvent, registry: ReadonlyMap<string, M
 	const contexts: ModuleContext[] = [];
 	const backgrounds: ModuleBackground[] = [];
 	const { modules, unknown } = activeModules(registry, context);
-	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa doctor\``);
+	if (unknown.length) result.notice.push(`kalfa: kalfa.yaml or the machine settings name unknown Module(s): ${unknown.join(', ')}; check \`kalfa setup doctor\``);
+	// At each session start, not with every event: the list is the Operator's to change when it suits them.
+	if (event.name === 'session.start' && !event.subagent) {
+		const notice = listNotice([machineList(context.settings), projectList(context.project)], (name) => registry.get(name)?.kind === 'core');
+		if (notice) result.notice.push(`kalfa: ${notice}`);
+	}
 	// A subagent shares the session id but not the conversation: it neither takes nor sets a wake.
 	const root = event.subagent ? undefined : context.project?.root;
 	const wakes = root ? takeWake(root, event.name, event.sessionId) : undefined;

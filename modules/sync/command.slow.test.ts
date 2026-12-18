@@ -1,4 +1,4 @@
-// What the Operator reads and types: `kalfa sync` with a merge that waits, the
+// What the Operator reads and types: `kalfa sync now` with a merge that waits, the
 // bundle in place of a remote, and the questions of `kalfa sync init`.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -14,13 +14,13 @@ import { mergeDir } from './sync-folder.ts';
 
 async function kalfa({ env }: Machine, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
 	const io = captureIo(dirname(env.HOME!), env);
-	const code = await main(['sync', ...args], io);
+	const code = await main(['sync', ...(args.length ? args : ['now'])], io);
 	return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n') };
 }
 
 const PATH = inProject('same.md');
 
-test('kalfa sync says what moved; with a conflict it shows both texts and what to do, and the same command finishes the repair', async () => {
+test('kalfa sync now says what moved; with a conflict it shows both texts and what to do, and the same command finishes the repair', async () => {
 	const { one, two } = await twoMachines();
 	assert.deepEqual(await kalfa(one), { code: 0, out: 'The Shared home is in step', err: '' });
 	const long = (word: string) => recordText('A long one', Array.from({ length: 80 }, (_, i) => (i === 40 ? `the line of ${word}` : `line ${i}`)).join('\n'));

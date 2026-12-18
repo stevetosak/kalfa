@@ -1,4 +1,4 @@
-// `kalfa away`: the Operator leaves this machine (ADR 0004). It syncs at once,
+// `kalfa sync away`: the Operator leaves this machine (ADR 0004). It syncs at once,
 // with the result, sends the unfinished code of every checkout of the Shared
 // projects, and names what goes along and what does not: code that could not go
 // out, the files that git does not know, and the branches of open Tasks that
@@ -62,7 +62,7 @@ export const away: Run = async (args, io, { sharedCheckouts, writeRules, hostOf,
 	// When nothing went out, every Task with unfinished code is named as one that stays.
 	const looked = isSent ? storedCheckouts(twoHomes(io.env)!.shared).filter(({ state }) => state && state.code !== 'done') : [];
 	const goes = looked.filter(({ state }) => state!.code === 'bundle');
-	if (goes.length) io.out(['', 'This unfinished code went along; kalfa pickup on the other machine goes on with it:', ...goes.map(goesLine)].join('\n'));
+	if (goes.length) io.out(['', 'This unfinished code went along; kalfa sync pickup on the other machine goes on with it:', ...goes.map(goesLine)].join('\n'));
 	const stopped = looked.filter(({ state }) => state!.code === 'stopped');
 	if (stopped.length) io.out(['', 'This unfinished code could not go along:', ...stopped.map(stoppedLine)].join('\n'));
 	const lines = mains.flatMap((main) => stays(io.env, main, looked));

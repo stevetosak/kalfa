@@ -7,13 +7,14 @@ import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { readRecord } from '../src/core/task-store.ts';
 import { gitRun } from '../src/core/worktree.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, machineNamed } from './helpers.ts';
 import { cloned, git } from './space-fixtures.ts';
 
 const adapters = new Map([['fake', fakeAdapter]]);
-const task = taskCommand(adapters, registry(coreModule));
-const section = sectionCommand(adapters, registry(coreModule));
+const task = taskCommand(adapters, registry(coreModule, plannerModule));
+const section = sectionCommand(adapters, registry(coreModule, plannerModule));
 
 let DESK = machineNamed('desk');
 let MAC = machineNamed('mac', DESK.HOME);

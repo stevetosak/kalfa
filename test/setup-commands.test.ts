@@ -35,7 +35,7 @@ test('init writes kalfa.yaml, ignores .kalfa/, finds the Plans and imports AGENT
 	assert.equal(read(root, 'kalfa.yaml'), "schema: 1\nmodules:\n  - guardrails\nplans:\n  - docs/**/*.md\n");
 	assert.equal(read(root, '.gitignore'), 'node_modules/\n.kalfa/\n');
 	assert.equal(read(root, 'CLAUDE.md'), '@AGENTS.md\n\nClaude-only line.\n');
-	assert.match(out.out, /next: kalfa build$/);
+	assert.match(out.out, /next: kalfa setup build$/);
 
 	await assert.rejects(run(init, root), /kalfa\.yaml exists already/);
 });
@@ -75,11 +75,21 @@ test('init names the Modules the machine settings turn on, the ones the project 
 	const out = await run(initCommand(adapters, () => [folder]), gitRepo(), ['--module', 'infra', '--module', 'meter', '--dry-run'], { HOME: home });
 	assert.match(
 		out.out,
-		/\nModules on in every repository \(machine settings\): guardrails, meter\nnote: the machine settings turn meter on already; name it in kalfa\.yaml only to turn it on for everyone who works here\nModules you can turn on here: docs \(kalfa module list says what each does\)\ndry run: nothing was written$/,
+		/\nModules on in every repository \(machine settings\): guardrails, meter\nnote: the machine settings turn meter on already; name it in kalfa\.yaml only to turn it on for everyone who works here\nModules you can turn on here: docs \(kalfa setup modules says what each does\)\ndry run: nothing was written$/,
 	);
 
 	const bare = await run(init, gitRepo(), ['--dry-run']);
-	assert.match(bare.out, /\nModules on in every repository \(machine settings\): none\nModules you can turn on here: guardrails \(kalfa module list says what each does\)\n/);
+	assert.match(bare.out, /\nModules on in every repository \(machine settings\): none\nModules you can turn on here: guardrails \(kalfa setup modules says what each does\)\n/);
+});
+
+test('init offers no core Module and refuses one by name, also by a name of it that is gone', async () => {
+	const folder = tempRepo({ 'planner/module.yaml': 'schema: 1\nkind: core\ndescription: d\n', 'docs/module.yaml': 'schema: 1\ndescription: d\n' });
+	const command = initCommand(adapters, () => [folder]);
+	const root = gitRepo();
+	assert.match((await run(command, root, ['--dry-run'])).out, /\nModules you can turn on here: docs \(/);
+	await assert.rejects(run(command, root, ['--module', 'plans']), /^KalfaError: --module names plans, which is now planner; the core Module planner is always on, so the name can go$/);
+	await assert.rejects(run(command, root, ['--module', 'planner']), /the core Module planner is always on/);
+	assert.equal(existsSync(join(root, 'kalfa.yaml')), false);
 });
 
 function checkout(): string {
@@ -97,7 +107,7 @@ test('link points the bin folder at this checkout, unlink removes only those lin
 	assert.match((await run(linkCommand(() => pkg), tempDir(), [], { ...env, PATH: '/nowhere' })).out, new RegExp(`\\n${bin} is not on PATH, so a shell does not find kalfa: .*~/\\.zprofile`));
 
 	const other = checkout();
-	await assert.rejects(run(linkCommand(() => other), tempDir(), [], env), /links to .*; run kalfa unlink from that checkout first/);
+	await assert.rejects(run(linkCommand(() => other), tempDir(), [], env), /links to .*; run kalfa setup unlink from that checkout first/);
 	const refused = await run(unlinkCommand(() => other), tempDir(), [], env);
 	assert.match(refused.err, /not to this checkout; left in place/);
 
@@ -123,17 +133,31 @@ test('doctor shows the install mode, the Capabilities that are off and whether t
 
 	const before = (await run(doctor, root, [], env)).out;
 	assert.match(before, new RegExp(`install: linked to this checkout \\(${bin}/kalfa\\)`));
-	assert.match(before, /user settings:\n {2}claude: \d+ change\(s\) waiting; run kalfa install\n {4}hooks: write kalfa-hook for every Core event\n[\s\S]* {4}idle-compact: env\.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = "100000"/);
+	assert.match(before, /user settings:\n {2}claude: \d+ change\(s\) waiting; run kalfa setup install\n {4}hooks: write kalfa-hook for every Core event\n[\s\S]* {4}idle-compact: env\.CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS = "100000"/);
 	assert.match(
 		before,
-		/Capabilities:\n {2}claude: all on\n {2}limited: 6 off\n {4}core without task-list: a closed Section stays in the Task Record only\n {4}core without compaction: a compaction keeps what the harness chooses, and the Task gets no Checkpoint\n {4}core without instruction-file: .*\n {4}core without path-rules: a path-scoped rule loads in every session.*\n {4}core without skills: a skill-form rule loads as a pointer line.*\n {4}guardrails without command-block: the push gate only warns/,
+		/Capabilities:\n {2}claude: all on\n {2}limited: 4 off\n {4}core without instruction-file: .*\n {4}core without path-rules: a path-scoped rule loads in every session.*\n {4}core without skills: a skill-form rule loads as a pointer line.*\n {4}guardrails without command-block: the push gate only warns/,
 	);
-	assert.match(before, /build: 1 change\(s\) waiting; run kalfa build\n[\s\S]*write \.claude\/rules\/kalfa-guardrails-r\.md/);
+	assert.match(before, /build: 1 change\(s\) waiting; run kalfa setup build\n[\s\S]*write \.claude\/rules\/kalfa-guardrails-r\.md/);
 	assert.equal(existsSync(join(root, '.claude')), false, 'doctor writes nothing');
 
 	mkdirSync(join(root, '.claude/rules'), { recursive: true });
 	writeFileSync(join(root, '.claude/rules/kalfa-guardrails-r.md'), 'mine\n');
-	assert.match((await run(doctor, root, [], env)).out, /build: problem: kalfa build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-r\.md: exists and kalfa did not write it/);
+	assert.match((await run(doctor, root, [], env)).out, /build: problem: kalfa setup build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-r\.md: exists and kalfa did not write it/);
+});
+
+test('doctor counts the core Modules in, and says which names in the lists can go', async () => {
+	const folder = tempRepo({ 'planner/module.yaml': 'schema: 1\nkind: core\ndescription: d\nneeds:\n  - capability: task-list\n    without: the record only\n' });
+	const limited = { ...fakeAdapter, name: 'limited', capabilities: new Set(['context-injection'] as const) };
+	const doctor = doctorCommand(new Map([['limited', limited]]), () => [folder], () => checkout());
+	const root = gitRepo({ '.gitignore': '.kalfa/\n', 'kalfa.yaml': 'schema: 1\nmodules: [plans]\n' });
+	const { out } = await run(doctor, root, [], { HOME: tempDir() });
+	assert.match(out, /\nModule names: modules: of kalfa\.yaml names plans, which is now planner; the core Module planner is always on, so the name can go\n/);
+	assert.match(out, /\n {4}planner without task-list: the record only\n/);
+	writeFileSync(join(root, 'kalfa.yaml'), 'schema: 1\nmodules: []\n');
+	const without = (await run(doctor, root, [], { HOME: tempDir() })).out;
+	assert.doesNotMatch(without, /Module names:/);
+	assert.match(without, /planner without task-list/);
 });
 
 test("doctor shows what the machine Modules' steps would still change, and their entries for the agent's environment", async () => {
@@ -174,7 +198,7 @@ test('doctor lists the Module folders and flags a missing one and a Module in tw
 	const missing = join(tempDir(), 'gone');
 	const doctor = doctorCommand(adapters, () => [modulesDir, clash, missing], () => checkout());
 	const { out } = await run(doctor, tempDir(), [], { HOME: tempDir() });
-	assert.match(out, new RegExp(`Module folders: 3 \\(kalfa module list says what each Module does\\)\n {2}${modulesDir} \\(the package\\): guardrails\n {2}${clash} \\(module-dirs\\): guardrails\n {2}${missing} \\(module-dirs\\): problem: not found\n {2}problem: Module 'guardrails' is in more than one folder`));
+	assert.match(out, new RegExp(`Module folders: 3 \\(kalfa setup modules says what each Module does\\)\n {2}${modulesDir} \\(the package\\): guardrails\n {2}${clash} \\(module-dirs\\): guardrails\n {2}${missing} \\(module-dirs\\): problem: not found\n {2}problem: Module 'guardrails' is in more than one folder`));
 });
 
 test('doctor names the Modules that the machine settings turn on', async () => {

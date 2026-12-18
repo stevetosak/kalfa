@@ -1,11 +1,10 @@
-// `kalfa plan`: the Plans that the project file's `plans:` globs find. The
+// `kalfa planner plan`: the Plans that the project file's `plans:` globs find. The
 // session report shows the open ones; these commands serve a harness without
 // that report, and `check` serves CI.
 import { KalfaError } from '../../core/errors.ts';
 import { findPlans, isOpenPlan, openAnywhere, type Plan, planStepProblems, planSummary, type PlanStep } from '../../core/plans.ts';
 import { PROJECT_FILE, type Project } from '../../core/project.ts';
-import { type Command, parseCommandArgs, UsageError } from '../command.ts';
-import type { Io } from '../io.ts';
+import { commandGroup, parseCommandArgs, type Run, UsageError } from '../command.ts';
 import { jsonOption, planDetailJson, planJson, printJson } from '../json.ts';
 import { requireProject } from '../project.ts';
 
@@ -26,7 +25,7 @@ function openSteps(steps: PlanStep[], indent = ''): string[] {
 	});
 }
 
-const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
+const subcommands = {
 	async list(args, io) {
 		const { values } = parseCommandArgs(args, { ...jsonOption, all: { type: 'boolean' } });
 		const project = requireProject(io);
@@ -48,7 +47,7 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		if (!path || positionals.length > 1) throw new UsageError('give one Plan path');
 		const { plans } = plansOf(requireProject(io));
 		const plan: Plan | undefined = plans.find((p) => p.path === path);
-		if (!plan) throw new KalfaError(`no Plan '${path}' among the ones the plans: globs find (kalfa plan list --all)`);
+		if (!plan) throw new KalfaError(`no Plan '${path}' among the ones the plans: globs find (kalfa planner plan list --all)`);
 		if (values.json) {
 			printJson(io, { plan: planDetailJson(plan) });
 			return 0;
@@ -66,15 +65,14 @@ const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> =
 		io.out(`${plans.length} Plan(s), ${openAnywhere(plans.flatMap((p) => p.steps)).length} open step(s): no problems`);
 		return 0;
 	},
-};
+} satisfies Record<string, Run>;
 
-export const planCommand: Command = {
-	summary: 'List, show or check the Plans of this repository',
-	usage: 'kalfa plan list [--all] [--json]\n       kalfa plan show <path> [--json]\n       kalfa plan check',
-	async run(args, io) {
-		const [sub, ...rest] = args;
-		const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-		if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-		return run(rest, io);
-	},
-};
+export const planCommand = commandGroup({
+	name: 'plan',
+	old: 'plan',
+	commands: [
+		{ name: 'list', audience: 'person', summary: 'The open Plans, each with its next step', usage: '[--all] [--json]', run: subcommands.list },
+		{ name: 'show', audience: 'person', summary: 'One Plan with its open steps', usage: '<path> [--json]', run: subcommands.show },
+		{ name: 'check', audience: 'agent', summary: 'Find the faults of the Plan pages', usage: '', run: subcommands.check },
+	],
+});

@@ -1,0 +1,56 @@
+The Operator comes back to this repository after 4 days without activity. Before other work, tell the Operator in a few sentences where the work stood, why (the Decisions) and the next step, as /where-was-i does; read the last Checkpoint when the record does not tell enough. The Recap (kalfa planner recap):
+
+Recap of <repo name>: last work 4 days ago (<time>)
+
+Open Plans:
+- Harbour (active, 1 of 2 steps done; docs/a.md)
+  Next: Build the harbour and everything that goes with it, up to the last detail.
+- Lighthouse (active, 1 of 2 steps done; docs/b.md)
+  Next: Build the lighthouse and everything that goes with it, up to the last detail.
+
+Task feat-harbour (open, started <time>; <home>/.local/share/kalfa/memory/projects/github.com/o/coast/tasks/feat-harbour.md)
+  Goal: Build the harbour
+  Done when: a ship docks
+  Sections: the wall
+  Decisions (the last Sections):
+    the wall:
+      stone, not wood.
+  Next: the gate.
+
+Last Checkpoint: none
+
+Commits since the record was last written (<time>):
+  none
+
+Other open Tasks:
+  - buoys: Paint the buoys in the colours of the coast
+  - cranes: Paint the cranes in the colours of the coast
+  - ferries: Paint the ferries in the colours of the coast
+  - nets: Paint the nets in the colours of the coast
+
+Standing memory (kalfa memory). Write a rule only through `kalfa rules add|change|remove`, a record only through `kalfa memory add|supersede|confirm`; what you find yourself goes in the **Remember:** part of a Section first.
+
+Personal layer
+Rules:
+- Look at the tide first. (tide)
+
+Project layer (github.com/o/coast)
+Index (the body: kalfa memory show <id>):
+- [fact] The harbour is nine metres deep. (depth)
+
+Open Plans in this repository (kalfa planner plan list):
+- Harbour (active, 1 of 2 steps done; docs/a.md)
+  Next: Build the harbour and everything that goes with it, up to the last detail.
+- Lighthouse (active, 1 of 2 steps done; docs/b.md)
+  Next: Build the lighthouse and everything that goes with it, up to the last detail.
+
+== the Operator sees
+
+kalfa: Recap after 4 days away · memory: 1 rule, 1 index line · 2 open Plans
+kalfa: 4 days since the last activity here.
+Task feat-harbour: Build the harbour
+  Done when: a ship docks
+  Done: the wall
+  State: the wall: built.
+  Next: the gate.
+/where-was-i tells the line of thinking.

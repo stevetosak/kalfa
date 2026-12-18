@@ -27,7 +27,7 @@ function git(args: string[], cwd: string): string {
 export function checkoutAt(cache: string, source: string, commit: string, offline = false): string {
 	const dir = join(cache, 'sources', createHash('sha256').update(source).digest('hex').slice(0, 16), commit);
 	if (existsSync(dir)) return dir;
-	if (offline) throw new KalfaError(`${source} at ${commit.slice(0, 12)} is not fetched yet; run kalfa build`);
+	if (offline) throw new KalfaError(`${source} at ${commit.slice(0, 12)} is not fetched yet; run kalfa setup build`);
 	const work = `${dir}.partial-${process.pid}`;
 	rmSync(work, { recursive: true, force: true });
 	mkdirSync(work, { recursive: true });

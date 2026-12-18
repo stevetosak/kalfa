@@ -6,14 +6,15 @@ import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openThread, readThread, writeThread } from '../modules/requests/threads.ts';
+import { openThread, readThread, writeThread } from '../modules/agents/threads.ts';
 import { commitHome, personalLayer } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { homeLockPath, LOCK_WAIT_MS, withHomeLock } from '../src/core/memory/home-lock.ts';
 import { readPack } from '../src/core/rules/pack.ts';
 import { sleepSync } from '../src/core/sleep.ts';
 import { tempDir } from './helpers.ts';
-import { NOTES, SHARED_RULE, SHARED_THREAD } from './home-writer.ts';
+import { runNote } from './note-fixtures.ts';
+import { NOTES, SHARED_NOTE, SHARED_RULE, SHARED_THREAD } from './home-writer.ts';
 
 const WRITER = fileURLToPath(new URL('home-writer.ts', import.meta.url));
 const PROCESSES = 6;
@@ -93,6 +94,31 @@ test('processes that add a rule of the same id to one Rule pack at the same time
 	const rules = readPack(personalLayer(on.home));
 	assert.deepEqual(rules.map((r) => r.text).sort(), WRITTEN.map((id) => `${SHARED_RULE}\n${id}`));
 	assertClean(on.home);
+});
+
+const noteOf = async ({ folder }: Machine, id: string) => JSON.parse((await runNote(folder, { HOME: folder }, ['show', id, '--json'])).out).note;
+
+test('processes that add Notes at the same time lose none', async () => {
+	const on = machine();
+	await inParallel('addNote', on);
+	const { out } = await runNote(on.folder, { HOME: on.folder }, ['list', '--json']);
+	assert.deepEqual(JSON.parse(out).notes.map((note: { id: string }) => note.id).sort(), WRITTEN);
+	assertClean(on.home);
+});
+
+test('processes that change one Note at the same time lose no field, and with a base no change of one', async () => {
+	const on = machine();
+	await runNote(on.folder, { HOME: on.folder }, ['add', '--id', SHARED_NOTE, '--title', 'One', '--goal', 'All:']);
+	await inParallel('shapeNote', on);
+	const { title, goal, task } = await noteOf(on, SHARED_NOTE);
+	assert.deepEqual([title, goal], ['p1-5', 'p2-5']);
+	assert.match(task.id, /^p[3-6]-5$/);
+
+	const based = machine();
+	await runNote(based.folder, { HOME: based.folder }, ['add', '--id', SHARED_NOTE, '--title', 'One', '--goal', 'All:']);
+	await inParallel('applyNote', based);
+	assert.deepEqual((await noteOf(based, SHARED_NOTE)).goal.split(' ').slice(1).sort(), WRITTEN, 'each change was made on what the others wrote');
+	assertClean(based.home);
 });
 
 test('a killed holder does not block the next writer, and what it left is committed on its own', async () => {

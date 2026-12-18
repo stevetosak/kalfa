@@ -79,7 +79,7 @@ test('the board shows each session with its Task, state, context, last request, 
 	assert.equal(
 		board,
 		[
-			'3 agent sessions in 2 workspaces; 1 finished (kalfa board --clean).',
+			'3 agent sessions in 2 workspaces; 1 finished (kalfa herdr board --clean).',
 			'',
 			'space-w1 (w1)',
 			'  claude "Board work" · working · Task feat-open · 152k tokens · last request 2m ago · cache warm',
@@ -110,7 +110,7 @@ test('clean lists the finished workspaces; with yes it closes them, but keeps on
 	const listed = fakeHerdr(snapshot);
 	const list = cleanWorkspaces(listed.exec, snapshot, finished, false);
 	assert.deepEqual(list.slice(0, 2), ['- space-w1 (w1; claude idle)', '- space-w2 (w2; claude working)']);
-	assert.match(list.at(-1)!, /After the Operator's yes: kalfa board --clean --yes/);
+	assert.match(list.at(-1)!, /After the Operator's yes: kalfa herdr board --clean --yes/);
 	assert.equal(listed.calls.length, 0, 'listing closes nothing');
 
 	const closing = fakeHerdr(snapshot);
@@ -175,7 +175,7 @@ test('Task close inside Herdr labels the panes and names a finished workspace; o
 	const module = herdrModuleWith(exec);
 	const context = { ...handlerContext(['herdr'], closed), env: { ...env, HERDR_ENV: '1', PATH: herdrOnPath() } };
 	const result = await module.handlers['task.close']!({ name: 'task.close', task: 'feat-end', record: '' } as never, context);
-	assert.match(result!.notice!, /workspace space-w1 has no open Task left.*kalfa board --clean.*only after their yes/);
+	assert.match(result!.notice!, /workspace space-w1 has no open Task left.*kalfa herdr board --clean.*only after their yes/);
 	assert.ok(calls.some((c) => c[0] === 'workspace' && c[1] === 'report-metadata'));
 
 	const section = await module.handlers['section.close']!({ name: 'section.close', task: 'feat-end', record: '' } as never, context);
@@ -186,7 +186,7 @@ test('Task close inside Herdr labels the panes and names a finished workspace; o
 	assert.equal(outside.calls.length, 0);
 });
 
-test('kalfa board: --yes needs --clean; a herdr failure is an error that names it', async () => {
+test('kalfa herdr board: --yes needs --clean; a herdr failure is an error that names it', async () => {
 	const failing = boardCommand(new Map(), { exec: () => { throw Object.assign(new Error('exit 1'), { stderr: 'no server' }); } });
 	await assert.rejects(failing.run(['--yes'], captureIo(tempDir())), /--yes goes with --clean/);
 	await assert.rejects(failing.run([], captureIo(tempDir())), /reads its sessions from Herdr, and herdr failed: no server/);

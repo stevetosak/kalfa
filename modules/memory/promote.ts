@@ -4,7 +4,7 @@
 // --yes it shows the whole text that would leave the machine and the links that
 // would break, and moves nothing: what was shared once stays in the history.
 import { existsSync, readFileSync } from 'node:fs';
-import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -17,9 +17,6 @@ import { loadProject } from '../../src/core/project.ts';
 import { settingsPath } from '../../src/core/settings.ts';
 import { LinkGraph, type LinkNode, linkText, linkToPersonal, parseLinks } from './links.ts';
 import { refuseRetired } from './records.ts';
-
-export const PROMOTE_USAGE =
-	'kalfa memory promote <id> [--layer personal|project|agent] [--yes]   (in a Local project, for a record of its own or of the local Personal layer: shows the text that would leave this machine; --yes, once the Operator has seen it, moves it to the shared Personal layer)';
 
 /** One record and what its move does. */
 interface Promotion {
@@ -117,7 +114,7 @@ function linkLines({ id, broken, relinked }: Promotion): string[] {
 	];
 }
 
-export async function promote(args: string[], io: Io): Promise<number> {
+async function promote(args: string[], io: Io): Promise<number> {
 	const { values, positionals } = parseCommandArgs(args, { layer: { type: 'string' }, yes: { type: 'boolean' } }, true);
 	const [id, ...extra] = positionals;
 	if (!id || extra.length) throw new UsageError('give the id of one record');
@@ -144,3 +141,11 @@ export async function promote(args: string[], io: Io): Promise<number> {
 	io.out([`Moved '${id}' from ${layerTitle(done.from)} to the shared Personal layer: ${promotedPath(homes, id)}`, ...linkLines(done)].join('\n'));
 	return 0;
 }
+
+export const promoteCommand: Command = {
+	name: 'promote',
+	audience: 'agent',
+	summary: 'Move a record of this machine to the shared layer',
+	usage: '<id> [--layer personal|project|agent] [--yes]   (in a Local project, for a record of its own or of the local Personal layer: shows the text that would leave this machine; --yes, once the Operator has seen it, moves it to the shared Personal layer)',
+	run: promote,
+};

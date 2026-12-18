@@ -28,11 +28,23 @@ The agent program a session runs in, such as Claude Code, Codex, Cursor or Gemin
 _Avoid_: agent (when the program is meant), client, tool
 
 **Module**:
-An opt-in package of skills, CLIs, rules, pinned third-party skills and overlays that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings. `kalfa module list` shows each Module of the Module folders and what turns it on.
+A package of skills, CLIs, rules, pinned third-party skills and overlays; it is a Core Module or an Optional Module. `kalfa setup modules` shows each Module of the Module folders, its kind and what turns it on.
 _Avoid_: plugin, extension, pack
 
+**Core Module**:
+A Module that is always on, in every repository, and that no list names. Only the Module folder of the kalfa package holds one.
+_Avoid_: built-in, default Module, part
+
+**Optional Module**:
+A Module that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings.
+_Avoid_: opt-in Module, add-on
+
+**Planner**:
+The Core Module `planner`, which holds the work data of every repository: Tasks with their Sections, Plans, the Recap and the deferred items.
+_Avoid_: plans Module, tracker, ledger
+
 **Project file**:
-The committed `kalfa.yaml` at a repository's root that names the Modules the project turns on.
+The committed `kalfa.yaml` at a repository's root that names the Optional Modules the project turns on.
 _Avoid_: config, manifest
 
 **Overlay**:
@@ -43,6 +55,10 @@ _Avoid_: patch, fork
 A harness feature that a Module declares it needs, together with what the Module does when the harness lacks it.
 _Avoid_: feature flag, requirement
 
+**Audience**:
+Who a command of kalfa is for: a person, an agent or a program. It decides what the help shows and who is told that a name is old, never who may run the command.
+_Avoid_: role (a session has one), permission, visibility
+
 ### Events
 
 **Core event**:
@@ -50,7 +66,7 @@ A harness-neutral moment in a session that Modules handle: `session.start`, `pro
 _Avoid_: hook (for the neutral event), trigger
 
 **Dispatcher**:
-The single entry point that receives a harness hook, turns it into a Core event and runs the handlers of the enabled Modules.
+The single entry point that receives a harness hook, turns it into a Core event and runs the handlers of the Core Modules and the enabled Optional ones.
 _Avoid_: router, hook runner
 
 ### Work
@@ -64,7 +80,7 @@ One logical step inside a Task, recorded when it closes, with the machine it clo
 _Avoid_: chunk, phase, step
 
 **Task Record**:
-The private file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. It is in its project's layer of the Memory home; in a repository that had Task Records before that, it stays in the git-ignored `.kalfa/` until `kalfa task migrate` moves them all. That of an orchestrator session, or of a worker whose work has no file of the repository as its result, has a name of its own instead of a branch's and names its session. An orchestrator's also lists the parts of its work; the state of a part is read from the part's own record.
+The private file that holds one Task's Sections: what was done, findings with proof, decisions, the findings to keep and next steps, with the time the Task started, each Section closed and the Task closed. It is in its project's layer of the Memory home; in a repository that had Task Records before that, it stays in the git-ignored `.kalfa/` until `kalfa planner task migrate` moves them all. That of an orchestrator session, or of a worker whose work has no file of the repository as its result, has a name of its own instead of a branch's and names its session. An orchestrator's also lists the parts of its work; the state of a part is read from the part's own record.
 _Avoid_: brief, notes, journal
 
 **Handoff**:
@@ -88,7 +104,7 @@ Work the Operator has named but not taken on, with the condition that brings it 
 _Avoid_: deferred record, backlog item, parked task
 
 **Cleanup**:
-The agent's reconciling of a closed Task Record into Long-term memory and the Rule packs, from the findings in its Sections' Remember parts, with the upkeep of a layer over its budget; kalfa gives its steps at Task close, and after it `kalfa task reconciled` marks the record reconciled. The records closed before the Cleanup existed had their findings sent to the inbox, so `kalfa memory migrate` marks them reconciled without one, once per repository. A closed record that missed its Cleanup is named at session start and taken in by the next Task close's Cleanup.
+The agent's reconciling of a closed Task Record into Long-term memory and the Rule packs, from the findings in its Sections' Remember parts, with the upkeep of a layer over its budget; kalfa gives its steps at Task close, and after it `kalfa planner task reconciled` marks the record reconciled. The records closed before the Cleanup existed had their findings sent to the inbox, so `kalfa memory migrate` marks them reconciled without one, once per repository. A closed record that missed its Cleanup is named at session start and taken in by the next Task close's Cleanup.
 _Avoid_: consolidation, reflection, memory review, Memory candidate
 
 **Remember part**:
@@ -148,7 +164,7 @@ The one session of an Agent that is the Operator's first interface to it: it sta
 _Avoid_: entrypoint, coordinator, lead session, orchestrator (a session of its own)
 
 **Orchestrator session**:
-A session (role `orchestrator`) that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. It belongs to the Agent where the work began, and its record is a Task Record there that lists the parts: the Tasks of its workers and its request threads. The main session, or one with no role, starts it with the goal and the finish line (`kalfa orchestrator`), in the main checkout; it finds its Task by its line of work, starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none, and a request that spans several repositories stays with its request session.
+A session (role `orchestrator`) that holds together one piece of work of the Operator's with several parts, in several repositories or in several workers of one repository that depend on each other. It belongs to the Agent where the work began, and its record is a Task Record there that lists the parts: the Tasks of its workers and its request threads. The main session, or one with no role, starts it with the goal and the finish line (`kalfa agents orchestrator`), in the main checkout; it finds its Task by its line of work, starts the workers of its own repository, sends a request to each other Agent, gets their results as prompts, tests the whole against the finish line, reports and closes. It asks the Operator in its own session. Work that one worker can do has none, and a request that spans several repositories stays with its request session.
 _Avoid_: coordinator, lead session, main session (the Operator's way in), request session (one side of one thread)
 
 **Request session**:
@@ -214,7 +230,7 @@ The one private place, with its own history, that holds the Personal layer and e
 _Avoid_: memory store, memory dir
 
 **Shared home**:
-The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). The sync Module carries it through one branch of a private remote: a session start takes in what the other machines sent, and the end of a turn sends what it wrote; `kalfa sync` does both at once.
+The Memory home that the Operator's machines have in common (ADR 0004): the Personal layer, the layers of the Shared projects with their Task Records, their Agents in the Agent registry, and the Requests between those Agents. Nothing from a Local project is written to it, but for a record that the Operator lets go there (`kalfa memory promote`). The sync Module carries it through one branch of a private remote: a session start takes in what the other machines sent, and the end of a turn sends what it wrote; `kalfa sync now` does both at once.
 _Avoid_: remote memory, synced memory, cloud memory
 
 **Local home**:
@@ -234,7 +250,7 @@ The machine where the Operator typed last (ADR 0004); a prompt the session host 
 _Avoid_: active machine, primary machine, owner, lock
 
 **Code bundle**:
-The unfinished code of one checkout of a Shared project (ADR 0004), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work. It names the untracked files and does not hold them, and a secret in it stops it. The end of a turn sends it, the session start of another machine names it, and `kalfa pickup` puts it on a worktree there, or on the checkout that the work once left.
+The unfinished code of one checkout of a Shared project (ADR 0004), its commits that are not pushed and its changed tracked files, that kalfa sends to the Shared home's remote so another machine can go on with the work. It names the untracked files and does not hold them, and a secret in it stops it. The end of a turn sends it, the session start of another machine names it, and `kalfa sync pickup` puts it on a worktree there, or on the checkout that the work once left.
 _Avoid_: snapshot (a Checkpoint is not code), WIP branch, stash
 
 **Memory record**:
@@ -244,7 +260,7 @@ _Avoid_: memory entry, note, memory file
 ### Instructions
 
 **Rule pack**:
-A set of rules in harness-neutral files, each loaded at every session start, only when the agent touches a matching file, or as a skill when the work fits it. A Module's Rule pack is generic and public; a Memory layer's Rule pack is private and lives in the Memory home, where `kalfa rule` writes it. A rule of a Memory layer can name the one machine it loads on.
+A set of rules in harness-neutral files, each loaded at every session start, only when the agent touches a matching file, or as a skill when the work fits it. A Module's Rule pack is generic and public; a Memory layer's Rule pack is private and lives in the Memory home, where `kalfa rules` writes it. A rule of a Memory layer can name the one machine it loads on.
 _Avoid_: domain memory, guidelines, rule records
 
 **Instruction file**:

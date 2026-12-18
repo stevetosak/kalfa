@@ -1,7 +1,7 @@
 // The Node of kalfa's hooks where PATH has none. A harness that an app started,
 // not a shell, has the system's PATH; on macOS that is
 // /usr/bin:/bin:/usr/sbin:/sbin, with no Node in it, so every hook would end
-// with "node: not found". `kalfa install` therefore writes where Node is into
+// with "node: not found". `kalfa setup install` therefore writes where Node is into
 // `node` in the machine config folder, and `kalfa-node` (src/cli/kalfa-node.sh),
 // which the hook shim and the agent's git hooks start Node with, reads it when
 // PATH has none. A Node on PATH always comes first. The file has a path per
@@ -55,10 +55,10 @@ export function forgetHookNode(env: NodeJS.ProcessEnv, dryRun: boolean): string[
 	return [`the hooks' Node: remove ${path}`];
 }
 
-/** For `kalfa doctor`: the recorded Node, or what is wrong with the record. */
+/** For `kalfa setup doctor`: the recorded Node, or what is wrong with the record. */
 export function hookNodeLine(env: NodeJS.ProcessEnv): string {
 	const recorded = recordedNode(env);
-	if (!recorded.length) return 'problem: not recorded, so a harness whose PATH has no Node runs no kalfa hook; run kalfa install';
+	if (!recorded.length) return 'problem: not recorded, so a harness whose PATH has no Node runs no kalfa hook; run kalfa setup install';
 	const node = recorded.find(isExecutable);
-	return node ? `${node} (used when the PATH of a hook has none)` : `problem: the recorded Node is gone (${recorded.join(', ')}); run kalfa install`;
+	return node ? `${node} (used when the PATH of a hook has none)` : `problem: the recorded Node is gone (${recorded.join(', ')}); run kalfa setup install`;
 }

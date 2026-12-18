@@ -1,4 +1,4 @@
-// What `kalfa pickup` keeps in the git folder of a checkout: for each branch the
+// What `kalfa sync pickup` keeps in the git folder of a checkout: for each branch the
 // code of another machine that it put on there last, and the move that it is in
 // the middle of. A worktree has a git folder of its own, so its note goes with
 // it. The note of a move is written before the first file changes and goes with

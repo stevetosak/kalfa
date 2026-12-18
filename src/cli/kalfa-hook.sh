@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kalfa-hook <harness> <event>: the fast path in front of `kalfa hook`. A hook
+# kalfa-hook <harness> <event>: the fast path in front of `kalfa setup hook`. A hook
 # fires on every tool call, so Node starts only when a handler can run here:
 # the Core handles the event, or the event table lists it and the payload
 # matches the table's filter for it, if it has one, or the session's context is
@@ -42,7 +42,7 @@ run() {
 	fi
 	start "$@"
 }
-start() { exec "$here/kalfa-node" "$here/kalfa.mjs" hook "$@" < <(printf '%s' "$input"); }
+start() { exec "$here/kalfa-node" "$here/kalfa.mjs" setup hook "$@" < <(printf '%s' "$input"); }
 
 probe() {
 	local probe=$here/adapters/$harness/context-probe

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadModuleSource, moduleFolders, parseRule } from '../src/core/module-source.ts';
+import { coreIn, loadModuleSource, moduleFolders, modulesOn, parseRule } from '../src/core/module-source.ts';
 import { moduleDirs, moduleDirsOrOwn } from '../src/core/module-dirs.ts';
 import { modulesRoot, packageRoot } from '../src/core/package-root.ts';
 import { coreModule } from '../src/modules/core.ts';
-import { withFolderModules } from '../src/modules/index.ts';
+import { modules, withFolderModules } from '../src/modules/index.ts';
 import { tempRepo } from './helpers.ts';
 
 const PIN = 'a'.repeat(40);
@@ -90,7 +90,7 @@ test('module-dirs follows the package folder; ~/ is the home; bad settings fall 
 
 test('every Module folder this kalfa ships loads', () => {
 	const names = moduleFolders([modulesRoot({})]);
-	assert.deepEqual(names, ['docs', 'guardrails', 'herdr', 'infra', 'memory', 'meter', 'plans', 'requests', 'sync']);
+	assert.deepEqual(names, ['agents', 'docs', 'guardrails', 'herdr', 'infra', 'memory', 'meter', 'planner', 'sync']);
 	for (const name of names) assert.equal(loadModuleSource([modulesRoot({})], name).name, name);
 });
 
@@ -103,4 +103,26 @@ test('every shipped path-scoped rule fits the smallest per-file limit', () => {
 			if (rule.paths) assert.ok(rule.body.length < SCOPED_RULE_LIMIT, `${name}/${rule.name}: ${rule.body.length} characters`);
 		}
 	}
+});
+
+test('a core Module is on with no list, first and once; only the first Module folder, the package\'s own, can hold one', () => {
+	const own = tempRepo({
+		'docs/module.yaml': 'schema: 1\ndescription: d\n',
+		'planner/module.yaml': 'schema: 1\nkind: core\ndescription: p\n',
+		'broken/module.yaml': 'schema: 1\nkind: other\n',
+	});
+	const extra = tempRepo({ 'mine/module.yaml': 'schema: 1\nkind: core\ndescription: m\n' });
+	assert.deepEqual(modulesOn([own, extra], []), ['planner']);
+	assert.deepEqual(modulesOn([own, extra], ['docs', 'plans', 'planner']), ['planner', 'docs']);
+	assert.deepEqual(modulesOn([], ['docs']), ['docs']);
+	assert.equal(loadModuleSource([own, extra], 'planner').manifest.kind, 'core');
+	assert.equal(loadModuleSource([own, extra], 'docs').manifest.kind, 'optional');
+	assert.throws(() => loadModuleSource([own, extra], 'mine'), { name: 'KalfaError', message: /says kind: core, and only the Module folder of the kalfa package holds core Modules/ });
+});
+
+test('the code of each Module of the package says the kind that its module.yaml says', () => {
+	const dirs = [modulesRoot({})];
+	const isCore = coreIn(dirs);
+	assert.deepEqual(modulesOn(dirs, []), ['planner']);
+	for (const [name, { kind }] of modules) if (name !== 'core') assert.equal(kind === 'core', isCore(name), name);
 });

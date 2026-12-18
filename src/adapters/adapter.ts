@@ -22,11 +22,11 @@ export interface Adapter {
 	/** The Core event in the payload; `undefined` when the payload is not one (e.g. a tool that is not a shell). */
 	toEvent(name: CoreEventName, payload: unknown): CoreEvent | undefined;
 	render(event: CoreEvent, result: DispatchResult): HookOutput;
-	/** Where `kalfa build` writes a Module's files for this harness; `undefined` when it has none. */
+	/** Where `kalfa setup build` writes a Module's files for this harness; `undefined` when it has none. */
 	project?: ProjectFiles;
-	/** What `kalfa install` writes into the harness's user settings; `undefined` when kalfa cannot install there. */
+	/** What `kalfa setup install` writes into the harness's user settings; `undefined` when kalfa cannot install there. */
 	user?: UserFiles;
-	/** Where this harness finds skills and commands, for `kalfa doctor`; `undefined` when kalfa cannot tell. */
+	/** Where this harness finds skills and commands, for `kalfa setup doctor`; `undefined` when kalfa cannot tell. */
 	skills?: SkillLookup;
 	/** The session a command runs inside, from the environment the harness gives its commands; `undefined` when it does not say. */
 	currentSession?(env: NodeJS.ProcessEnv): string | undefined;
@@ -70,7 +70,7 @@ export interface UserFiles {
 	approvals: ApprovalLayout;
 	/** The programs the Adapter's shell scripts run that a machine can lack, and what happens without each. */
 	programs?: readonly ScriptProgram[];
-	/** The settings `kalfa install` sets to kalfa's value; `uninstall` puts back the value each had. */
+	/** The settings `kalfa setup install` sets to kalfa's value; `uninstall` puts back the value each had. */
 	owned?: readonly OwnedSetting[];
 	/**
 	 * The keys to the map of environment variables the harness sets for the
@@ -125,7 +125,7 @@ export interface RuleLayout {
 /** A program an Adapter's shell script runs; the script works without it, with less. */
 export interface ScriptProgram {
 	name: string;
-	/** What happens without it, for `kalfa doctor`. */
+	/** What happens without it, for `kalfa setup doctor`. */
 	without: string;
 }
 

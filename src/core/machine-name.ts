@@ -19,7 +19,7 @@ export function machineName(env: NodeJS.ProcessEnv = process.env, host = hostnam
 	return { name, from: 'hostname' };
 }
 
-/** This machine's name for what carries it, a Section or the name of a session; none where the settings or the hostname give none, since no session fails for its name (`kalfa doctor` says why). */
+/** This machine's name for what carries it, a Section or the name of a session; none where the settings or the hostname give none, since no session fails for its name (`kalfa setup doctor` says why). */
 export function thisMachine(env: NodeJS.ProcessEnv): string | undefined {
 	try {
 		return machineName(env).name;

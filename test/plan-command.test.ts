@@ -15,7 +15,7 @@ function repo(globs = "['docs/**/*.md']") {
 
 async function run(root: string, ...argv: string[]) {
 	const io = captureIo(root);
-	const code = await main(['plan', ...argv], io);
+	const code = await main(['planner', 'plan', ...argv], io);
 	return { code, stdout: io.stdout.join('\n'), stderr: io.stderr.join('\n') };
 }
 

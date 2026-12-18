@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Adapter } from '../src/adapters/adapter.ts';
 import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
 import { claudeRules } from '../src/adapters/claude/rules.ts';
-import { agentCommand } from '../src/cli/commands/agent.ts';
+import { listAgents } from '../src/cli/commands/agent.ts';
 import { buildCommand } from '../src/cli/commands/build.ts';
 import { doctorCommand } from '../src/cli/commands/doctor.ts';
 import { ruleCommand } from '../src/cli/commands/rule.ts';
@@ -150,10 +150,10 @@ test("--layer agent names the layer of the session's Agent, and is refused where
 	assert.throws(() => layerFor(captureIo(repo('free'), env), 'agent'), /this session has no Agent/);
 });
 
-test('kalfa agent list shows each Agent and this session\'s; --json pins the registry path, the Agents and the problems', async () => {
+test('kalfa agents list shows each Agent and this session\'s; --json pins the registry path, the Agents and the problems', async () => {
 	const env = machine();
 	const io = captureIo(repo('work'), env);
-	assert.equal(await agentCommand.run(['list'], io), 0);
+	assert.equal(await listAgents.run([], io), 0);
 	assert.equal(
 		io.stdout.join('\n'),
 		[
@@ -165,7 +165,7 @@ test('kalfa agent list shows each Agent and this session\'s; --json pins the reg
 		].join('\n'),
 	);
 	const json = captureIo(repo('free'), env);
-	await agentCommand.run(['list', '--json'], json);
+	await listAgents.run(['--json'], json);
 	assert.deepEqual(JSON.parse(json.stdout[0]!), {
 		schema: 2,
 		registry: registryPath(memoryHome(env)),
@@ -177,14 +177,14 @@ test('kalfa agent list shows each Agent and this session\'s; --json pins the reg
 		problems: [],
 	});
 	const twice = captureIo(repo('free'), machine(TWO_OWNERS));
-	await agentCommand.run(['list', '--json'], twice);
+	await listAgents.run(['--json'], twice);
 	assert.deepEqual(JSON.parse(twice.stdout[0]!).problems, ['github.com/o/app has 2 owners (a, b); a repository has one']);
 	const none = captureIo(repo('app'), machine(null));
-	await agentCommand.run(['list'], none);
+	await listAgents.run([], none);
 	assert.match(none.stdout[0]!, /^no Agents: name them in .*agents\.yaml/);
 });
 
-test("kalfa doctor names each project of booster's list that no Agent owns, and goes on without booster", async () => {
+test("kalfa setup doctor names each project of booster's list that no Agent owns, and goes on without booster", async () => {
 	const env = machine();
 	const work = repo('work');
 	const free = repo('free');
@@ -204,7 +204,7 @@ test("kalfa doctor names each project of booster's list that no Agent owns, and 
 	assert.match(await doctor(() => undefined), /booster is not installed: no owner check of its Project list/);
 });
 
-test("an Agent's rule goes to its Store's pack; kalfa build writes it once in the Store, and not where a host named the Agent", async () => {
+test("an Agent's rule goes to its Store's pack; kalfa setup build writes it once in the Store, and not where a host named the Agent", async () => {
 	const env = machine();
 	const hosted = { ...env, KALFA_AGENT: 'work' };
 	const [store, free] = [repo('work'), repo('free')];
@@ -214,7 +214,7 @@ test("an Agent's rule goes to its Store's pack; kalfa build writes it once in th
 		readPack(projectLayerOfKey(memoryHome(env), 'github.com/o/work')).map((r) => r.id),
 		['use-pnpm-in-every-app'],
 	);
-	assert.match(io.stdout.join('\n'), /The repository of Agent work, github\.com\/o\/work, gets the rule as files at its own kalfa build; until then it loads from the session report there/);
+	assert.match(io.stdout.join('\n'), /The repository of Agent work, github\.com\/o\/work, gets the rule as files at its own kalfa setup build; until then it loads from the session report there/);
 
 	const caps = claudeAdapter.capabilities;
 	await buildCommand(adapters, () => []).run([], captureIo(store, env));
@@ -229,7 +229,7 @@ test("an Agent's rule goes to its Store's pack; kalfa build writes it once in th
 	assert.equal(report.notice, undefined, 'the report is the normal way there, not a fault');
 });
 
-test("kalfa build removes the rules an earlier build wrote for an Agent beside the repository's own, also where the host names an Agent", async () => {
+test("kalfa setup build removes the rules an earlier build wrote for an Agent beside the repository's own, also where the host names an Agent", async () => {
 	const env = machine();
 	for (const [name, session] of [['app', env], ['free', { ...env, KALFA_AGENT: 'work' }]] as const) {
 		const root = repo(name);
@@ -260,7 +260,7 @@ test("kalfa build removes the rules an earlier build wrote for an Agent beside t
 	}
 });
 
-test("kalfa doctor says that a hosted Agent's rules load from the report, and does not send to a build that writes none", async () => {
+test("kalfa setup doctor says that a hosted Agent's rules load from the report, and does not send to a build that writes none", async () => {
 	const env = machine();
 	const free = repo('free');
 	const hosted = { ...env, KALFA_AGENT: 'work' };
@@ -268,7 +268,7 @@ test("kalfa doctor says that a hosted Agent's rules load from the report, and do
 	const io = captureIo(free, hosted);
 	await doctorCommand(adapters, () => [], () => pkg, new Map(), () => undefined).run([], io);
 	assert.match(io.stdout.join('\n'), /github\.com\/o\/work: 1 rule\(s\): 1 always, 0 by path, 0 skill\(s\)\n\s+claude: no rule files; the rules load from the session report/);
-	assert.doesNotMatch(io.stdout.join('\n'), /run kalfa build/);
+	assert.doesNotMatch(io.stdout.join('\n'), /run kalfa setup build/);
 });
 
 test('the session start names the Agent and its role in one line, first', async () => {

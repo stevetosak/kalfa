@@ -5,7 +5,7 @@
 // for people and may change at any time.
 //
 // The number is one for all documents:
-// - 2 (2026-12-13): `repositories` left the Agents of `kalfa agent list`; the
+// - 2 (2026-12-13): `repositories` left the Agents of `kalfa agents list`; the
 //   Store is the one repository of an Agent. No other document changed. A
 //   reader of 1 that checks the number, as booster does, refuses every document
 //   until it knows 2. With 1 kept, it would read each Agent as the owner of no
@@ -13,6 +13,10 @@
 // - 1: the first shape.
 import type { Agent } from '../core/agents.ts';
 import type { NotesPlace } from '../core/memory/notes.ts';
+import type { Kept } from '../core/planner/note-files.ts';
+import { type BoosterBlock, type Note, type NotePart, type NoteState, type Topic, type TopicPart } from '../core/planner/note.ts';
+import type { NoteLayer, NotePlace } from '../core/planner/note-places.ts';
+import type { Conflict } from '../core/planner/note-store.ts';
 import type { ModuleEntry } from '../core/module-catalog.ts';
 import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
@@ -36,7 +40,7 @@ export interface PartJson {
 	text: string;
 }
 
-/** `kalfa task list --json`: `{ schema, tasks: TaskJson[] }`. */
+/** `kalfa planner task list --json`: `{ schema, tasks: TaskJson[] }`. */
 export interface TaskJson {
 	id: string;
 	goal: string;
@@ -74,7 +78,7 @@ export interface TaskJson {
 /** A part of an orchestrator's work: the Task of one of its workers, or a request thread it sent. Its state is read from the part's own record when the command runs. */
 export interface WorkPartJson {
 	kind: 'task' | 'thread';
-	/** The Task's id (`kalfa task show`), or the thread's (`kalfa request show`). */
+	/** The Task's id (`kalfa planner task show`), or the thread's (`kalfa agents request show`). */
 	id: string;
 	/** `open` or `closed` for a Task, a thread's status for a thread; absent when the record cannot be read. */
 	status?: string;
@@ -104,7 +108,7 @@ export interface SectionJson {
 	unpushed?: number;
 }
 
-/** `kalfa task show --json`: `{ schema, task: TaskDetailJson }`. */
+/** `kalfa planner task show --json`: `{ schema, task: TaskDetailJson }`. */
 export interface TaskDetailJson extends TaskJson {
 	/** The parts of an orchestrator's Task, in the order they started; absent for any other Task. */
 	parts?: WorkPartJson[];
@@ -138,7 +142,7 @@ export interface PlanPartJson {
 	next?: NextStepJson;
 }
 
-/** `kalfa plan list --json`: `{ schema, plans: PlanJson[], problems: string[] }`. */
+/** `kalfa planner plan list --json`: `{ schema, plans: PlanJson[], problems: string[] }`. */
 export interface PlanJson {
 	path: string;
 	title: string;
@@ -148,7 +152,7 @@ export interface PlanJson {
 	parts: PlanPartJson[];
 }
 
-/** `kalfa plan show --json`: `{ schema, plan: PlanDetailJson }`, with every step, not only the open ones. */
+/** `kalfa planner plan show --json`: `{ schema, plan: PlanDetailJson }`, with every step, not only the open ones. */
 export interface PlanDetailJson extends PlanJson {
 	parts: (PlanPartJson & { steps: StepJson[] })[];
 }
@@ -173,7 +177,7 @@ export interface DeferredDetailJson extends DeferredJson {
 	body: string;
 }
 
-/** `kalfa agent list --json`: `{ schema, registry, agents: AgentJson[], problems: string[] }`; `registry` is the file's absolute path. */
+/** `kalfa agents list --json`: `{ schema, registry, agents: AgentJson[], problems: string[] }`; `registry` is the file's absolute path. */
 export interface AgentJson {
 	name: string;
 	/** The project key of its Store, the one repository it owns; absent until the Agent has one. */
@@ -201,6 +205,98 @@ export interface NotesPlaceJson {
 }
 
 export const notesPlaceJson = ({ folder, key, dir, shared }: NotesPlace & { folder?: string }): NotesPlaceJson => ({ folder, key, dir, shared });
+
+/**
+ * A Note (ADR 0006). `kalfa planner note list --json`: `{ schema, machine, notes:
+ * NoteJson[], topics: TopicJson[], places: NoteFolderJson[], problems: string[] }`;
+ * `show`, `add` and `change`: `{ schema, note: NoteJson }`; `apply`: `{ schema,
+ * notes, topics }` with what it added or changed. `machine` is the name that this
+ * machine has in `ready` and `made` of what is written here.
+ */
+export interface NoteJson {
+	id: string;
+	/** Names the text of its file: what a change gives as `base`. */
+	version: string;
+	/** `machine` is for what is of no one project and stays on this machine. */
+	layer: NoteLayer;
+	/** The project key; on a Note of no project's layer only where the file says it. */
+	key?: string;
+	/** Whether it goes to the Operator's other machines. */
+	shared: boolean;
+	state: NoteState;
+	/** The Operator's own words, the newest first. Each time is as it was written, also one with nine digits behind the second. */
+	words: { text: string; written: string }[];
+	title?: string;
+	/** Markdown. */
+	body?: string;
+	goal?: string;
+	doneWhen?: string;
+	/** The id of its topic. */
+	topic?: string;
+	/** What brings it back: only reported, it never starts the work. */
+	condition?: string;
+	/** What the Operator gave it themselves. */
+	yours: NotePart[];
+	task?: { id: string; key?: string };
+	/** The Operator's yes, and the machine that starts the work. */
+	ready?: { at: string; machine?: string };
+	/** A day where no time is known, as in `made`. */
+	closed?: { at: string; result?: string };
+	made: { at: string; machine?: string };
+	/** booster's own fields, as it wrote them. */
+	booster?: BoosterBlock;
+}
+
+/** A group of Notes. */
+export interface TopicJson {
+	id: string;
+	version: string;
+	layer: NoteLayer;
+	key?: string;
+	shared: boolean;
+	name: string;
+	about?: string;
+	yours: TopicPart[];
+	made: string;
+	booster?: BoosterBlock;
+}
+
+/** A folder for Notes; it may not be there yet. */
+export interface NoteFolderJson {
+	layer: NoteLayer;
+	key?: string;
+	shared: boolean;
+	/** The absolute path. */
+	dir: string;
+	/** What is written there: 1 the cards and deferred items from before the Note, 2 Notes. */
+	form: 1 | 2;
+}
+
+/** With the exit code 3: `{ schema, conflicts: NoteConflictJson[] }`. Nothing was written. */
+export interface NoteConflictJson {
+	/** `topic-<id>` for a topic. */
+	id: string;
+	why: 'changed' | 'gone';
+	/** The Note, or the topic, as it is now; absent when it is gone. */
+	note?: NoteJson;
+	topic?: TopicJson;
+}
+
+const keptJson = ({ value, version, place }: Kept<Note | Topic>) => ({ id: value.id, version, layer: place.layer, key: place.key ?? value.key, shared: place.shared });
+
+export function noteJson(kept: Kept<Note>): NoteJson {
+	const { state, words = [], title, body, goal, doneWhen, topic, condition, yours = [], task, ready, closed, made, booster } = kept.value;
+	return { ...keptJson(kept), state, words, title, body, goal, doneWhen, topic, condition, yours, task, ready, closed, made, booster };
+}
+
+export function topicJson(kept: Kept<Topic>): TopicJson {
+	const { name, about, yours = [], made, booster } = kept.value;
+	return { ...keptJson(kept), name, about, yours, made, booster };
+}
+
+export const noteFolderJson = ({ layer, key, shared, dir }: NotePlace, form: 1 | 2): NoteFolderJson => ({ layer, key, shared, dir, form });
+
+export const noteConflictJson = ({ id, why, note, topic }: Conflict): NoteConflictJson => ({ id, why, note: note && noteJson(note), topic: topic && topicJson(topic) });
 
 /** A session in its host, as a request thread or a Task Record names it. */
 export interface HostSessionJson {
@@ -256,7 +352,7 @@ export interface RequestMessageJson {
 	text?: string;
 }
 
-/** `kalfa request list --json`: `{ schema, requests: RequestJson[], problems: string[] }` (ADR 0005). */
+/** `kalfa agents request list --json`: `{ schema, requests: RequestJson[], problems: string[] }` (ADR 0005). */
 export interface RequestJson {
 	id: string;
 	summary: string;
@@ -279,19 +375,19 @@ export interface RequestJson {
 	last: Omit<RequestMessageJson, 'text'>;
 }
 
-/** `kalfa request show --json`: `{ schema, request: RequestDetailJson }`. */
+/** `kalfa agents request show --json`: `{ schema, request: RequestDetailJson }`. */
 export interface RequestDetailJson extends RequestJson {
 	messages: RequestMessageJson[];
 }
 
-/** `kalfa module list --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
+/** `kalfa setup modules --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
 export interface ModuleJson {
 	name: string;
 	/** The absolute path of the Module folder that holds it. */
 	folder: string;
 	/** Absent when the Module has a problem. */
 	description?: string;
-	/** What turns it on here: the machine settings, the project file, or both; empty when it is off. */
+	/** What turns it on here: `core` for a core Module, which is always on, the machine settings and the project file; empty when it is off. */
 	on: ModuleSwitch[];
 	problem?: string;
 }

@@ -20,7 +20,7 @@
     "test": "node --test '{test,modules}/**/!(*.slow).test.ts'",
     "test:sync": "node --test '{test,modules}/**/*.slow.test.ts'",
     "test:built": "node --test 'test/built/*.story.ts'",
-    "smoke": "node dist/kalfa.mjs doctor --smoke"
+    "smoke": "node dist/kalfa.mjs setup doctor --smoke"
   },
   "dependencies": {
     "@inquirer/prompts": "8.7.5",

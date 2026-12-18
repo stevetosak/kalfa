@@ -4,9 +4,9 @@
 // never refused for space: a budget decides only what loads, and a record
 // past it is Stored (amendment 2026-11-08). What the Operator states and what
 // the agent finds are written at once and active; a rule goes to its Rule pack
-// through `kalfa rule` (ADR 0003).
+// through `kalfa rules` (ADR 0003).
 import { existsSync, readFileSync } from 'node:fs';
-import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type Command, parseCommandArgs, type Run, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../../src/cli/layers.ts';
 import { machineChange, machineFrom, machineLines, machineOption } from '../../src/cli/machine-option.ts';
@@ -131,10 +131,8 @@ function changeRecord(io: Io, id: string, name: LayerChoice | undefined, change:
 }
 
 /** A subcommand of `kalfa memory`. */
-export type MemorySubcommand = (args: string[], io: Io) => Promise<number>;
-
 /** add, supersede, confirm, label, close, activate, show and list. */
-export const recordSubcommands: Record<string, MemorySubcommand> = {
+const recordSubcommands = {
 	async add(args, io) {
 		const { values } = parseCommandArgs(args, {
 			...layerOption,
@@ -169,7 +167,7 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 			const taken = takenIds(io, layer);
 			refuseRetired(old, 'supersede');
 			const { type } = old.header;
-			if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rule migrate moves this one into its Rule pack`);
+			if (!isNewRecordType(type)) throw new KalfaError(`'${old.id}' is a rule record, and ${RULE_IS_NOT_MEMORY}; kalfa rules migrate moves this one into its Rule pack`);
 			const machine = machineFrom(values, old.header.machine);
 			refuseOneMachine(rootRecord(readLayer(layer))?.id === old.id, machine);
 			// The successor is active, also for a proposed record: the supersede decides it.
@@ -309,16 +307,16 @@ export const recordSubcommands: Record<string, MemorySubcommand> = {
 		if (!shown) io.out(existsSync(homeFor(io)) ? `no ${status === 'all' ? '' : `${status} `}Memory records here` : 'no Memory home yet; kalfa memory add creates it');
 		return 0;
 	},
-};
+} satisfies Record<string, Run>;
 
-/** The usage lines of the record subcommands. */
-export const RECORD_USAGE = [
-	'kalfa memory add --type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>] [--machine <name>]   (body on stdin, optional; a rule: kalfa rule add; --machine: the one machine it holds on, and recall on the others leaves it out)',
-	'kalfa memory supersede <id> --summary "<one line>" [--layer …] [--id <id>] [--machine <name>|--all-machines]   (body on stdin, optional; it keeps the machine when neither is given)',
-	'kalfa memory confirm <id> "<how you checked it>" [--layer …]',
-	'kalfa memory label <id>… --machine <name>|--all-machines [--layer …]   (the machine a record holds on, without a change of its text)',
-	'kalfa memory close <id> "<why it is done>" [--layer …]   (it leaves the session start; search keeps it)',
-	'kalfa memory activate [<id>…] [--layer …]   (the proposed records of the old review become active; no id: all of them)',
-	'kalfa memory show <id> [--layer …] [--depth 0|1|2]   (with the summary line of each linked record, to depth 1 when not given)',
-	'kalfa memory list [--layer personal|project|agent] [--status active|proposed|superseded|closed|all]',
+/** The record commands of `kalfa memory`. */
+export const recordCommands: readonly Command[] = [
+	{ name: 'list', audience: 'person', summary: 'The Memory records of the layers that load here', usage: '[--layer personal|project|agent] [--status active|proposed|superseded|closed|all]', run: recordSubcommands.list },
+	{ name: 'show', audience: 'person', summary: 'One Memory record, with the records it links', usage: '<id> [--layer …] [--depth 0|1|2]   (with the summary line of each linked record, to depth 1 when not given)', run: recordSubcommands.show },
+	{ name: 'add', audience: 'agent', summary: 'Write a new Memory record', usage: '--type fact|decision|open|hub --layer personal|project|agent --summary "<one line>" [--source <link>] [--id <id>] [--machine <name>]   (body on stdin, optional; a rule: kalfa rules add; --machine: the one machine it holds on, and recall on the others leaves it out)', run: recordSubcommands.add },
+	{ name: 'supersede', audience: 'agent', summary: 'Write a record in the place of an old one', usage: '<id> --summary "<one line>" [--layer …] [--id <id>] [--machine <name>|--all-machines]   (body on stdin, optional; it keeps the machine when neither is given)', run: recordSubcommands.supersede },
+	{ name: 'confirm', audience: 'agent', summary: 'Note that a record still holds', usage: '<id> "<how you checked it>" [--layer …]', run: recordSubcommands.confirm },
+	{ name: 'label', audience: 'agent', summary: 'Set the machine that records hold on', usage: '<id>… --machine <name>|--all-machines [--layer …]   (the machine a record holds on, without a change of its text)', run: recordSubcommands.label },
+	{ name: 'close', audience: 'agent', summary: 'Close a record that is done', usage: '<id> "<why it is done>" [--layer …]   (it leaves the session start; search keeps it)', run: recordSubcommands.close },
+	{ name: 'activate', audience: 'agent', summary: 'Turn the proposed records of the old review active', usage: '[<id>…] [--layer …]   (the proposed records of the old review become active; no id: all of them)', run: recordSubcommands.activate },
 ];

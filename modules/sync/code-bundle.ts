@@ -27,7 +27,7 @@ export type Code = z.infer<typeof codeSchema>;
 
 export const isSameCode = (a: Code, b: Code): boolean => a.head === b.head && a.edits === b.edits;
 
-/** The code that `kalfa pickup` put on a checkout, and the machine it came from. */
+/** The code that `kalfa sync pickup` put on a checkout, and the machine it came from. */
 export const fromSchema = z.strictObject({ machine: machineField, ...codeSchema.shape });
 
 const manifestSchema = z.strictObject({

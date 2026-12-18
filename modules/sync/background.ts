@@ -3,7 +3,7 @@
 // happened here for the idle minutes, for what was changed by hand since and for
 // a turn that the Operator interrupted. It runs in a process of its own
 // (apart.ts) and says nothing: what went wrong is in the sync's own state, which
-// the next session start and kalfa doctor read.
+// the next session start and kalfa setup doctor read.
 import { existsSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import type { HostOf } from '../../src/core/agent-host.ts';

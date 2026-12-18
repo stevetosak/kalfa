@@ -1,7 +1,7 @@
 // Skill references in instruction files, and whether an installed skill
 // answers them. An instruction file that names a skill no harness has sends
 // the agent after something that is not there (a renamed or retired skill), so
-// `kalfa doctor` lists each one.
+// `kalfa setup doctor` lists each one.
 import type { Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';

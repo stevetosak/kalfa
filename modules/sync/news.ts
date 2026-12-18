@@ -61,5 +61,5 @@ export function closedElsewhere(env: NodeJS.ProcessEnv, home: string, project: s
 	const closed = seen ? closedBetween(git, seen, head, project, thisMachine(env)) : [];
 	if (!closed.length) return [];
 	const lines = closed.slice(0, SHOWN).map((record) => `- ${record.id} on ${machineOf(record)} (Done when ${verdictOf(record)}): ${oneLine(record.header.goal, GOAL_MAX)}`);
-	return [`Closed on another machine since the last session here (kalfa task show --handoff --task <id>):`, ...lines, ...(closed.length > SHOWN ? [`- … and ${closed.length - SHOWN} more`] : [])];
+	return [`Closed on another machine since the last session here (kalfa planner task show --handoff --task <id>):`, ...lines, ...(closed.length > SHOWN ? [`- … and ${closed.length - SHOWN} more`] : [])];
 }

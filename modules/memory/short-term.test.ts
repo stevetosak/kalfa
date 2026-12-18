@@ -111,18 +111,18 @@ test('task close takes in the missed Cleanups, the oldest first and a few at a t
 	assert.deepEqual(steps.slice(block + 1, block + 10), [
 		'- Task feat-m1 (closed 2026-03-01): its findings:',
 		'  - Work on feat-m1: the finding of m1',
-		'  Then: `kalfa task reconciled --task feat-m1`.',
+		'  Then: `kalfa planner task reconciled --task feat-m1`.',
 		'- Task feat-m2 (closed 2026-03-02): no finding in a Remember part.',
-		'  Then: `kalfa task reconciled --task feat-m2`.',
+		'  Then: `kalfa planner task reconciled --task feat-m2`.',
 		'- Task feat-m3 (closed 2026-03-03): its findings:',
 		'  - Work on feat-m3: the finding of m3',
-		'  Then: `kalfa task reconciled --task feat-m3`.',
+		'  Then: `kalfa planner task reconciled --task feat-m3`.',
 		'- 1 more wait for the next Task close.',
 	]);
 	assert.ok(steps.includes('- Work on feat-now: the finding of now'), 'the closing Task keeps its own findings');
 	assert.ok(!steps.some((l) => l.includes('feat-done')), 'a reconciled record is not taken in');
 	assert.ok(steps.some((l) => l.includes(`--source "Task <the finding's Task> (`)), 'each finding names its own Task as the source');
-	assert.equal(steps.at(-1), 'Then mark the record: `kalfa task reconciled --task feat-now`.');
+	assert.equal(steps.at(-1), 'Then mark the record: `kalfa planner task reconciled --task feat-now`.');
 	assert.match(result?.notice ?? '', /^kalfa: memory: the Cleanup takes in 3 missed Cleanups: feat-m1, feat-m2, feat-m3$/m);
 });
 

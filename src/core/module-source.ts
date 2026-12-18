@@ -1,7 +1,7 @@
 // A Module's declarative side: the folder `<name>/` in one of the Module
 // folders (the kalfa package's `modules/`, then the machine's `module-dirs`). Skills (`skills/<skill>/SKILL.md`) and rules (`rules/<rule>.md`)
 // are found from the folder; `module.yaml` names only what the folder cannot
-// say: the Capabilities the Module needs, its command approvals and its pinned
+// say: its kind (a core Module is always on), the Capabilities the Module needs, its command approvals and its pinned
 // third-party skills with their Overlays.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { CAPABILITIES, type Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';
+import { currentNames } from './listed-modules.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
 
 export const MODULE_FILE = 'module.yaml';
@@ -37,10 +38,15 @@ const thirdPartySkill = z.strictObject({
 
 export type ThirdPartySkill = z.infer<typeof thirdPartySkill>;
 
+/** A core Module is on in every repository, and no list names it; an optional one is on where a list does (ADR 0006). */
+export const MODULE_KINDS = ['core', 'optional'] as const;
+export type ModuleKind = (typeof MODULE_KINDS)[number];
+
 const manifestSchema = z.strictObject({
 	schema: z.literal(1),
+	kind: z.enum(MODULE_KINDS).default('optional'),
 	description: z.string().min(1),
-	/** What the Module does on a harness without each Capability; `kalfa doctor` lists it. */
+	/** What the Module does on a harness without each Capability; `kalfa setup doctor` lists it. */
 	needs: z
 		.array(z.strictObject({ capability: z.enum(Object.keys(CAPABILITIES) as [Capability, ...Capability[]]), without: z.string().min(1) }))
 		.default([]),
@@ -103,6 +109,25 @@ export function moduleFolders(dirs: readonly string[]): string[] {
 	return [...new Set(names)].sort();
 }
 
+/** Whether the Module folder `root` of the package holds `moduleName` as a core Module. A Module that cannot be read is none: who loads it reports why. */
+export function isCoreModule(root: string, moduleName: string): boolean {
+	try {
+		return readVersioned(join(root, moduleName, MODULE_FILE), moduleManifestFormat)?.kind === 'core';
+	} catch (error) {
+		if (error instanceof KalfaError) return false;
+		throw error;
+	}
+}
+
+/** Whether a Module is a core one of the package's own folder, the first of `dirs`. */
+export const coreIn = (dirs: readonly string[]) => (name: string): boolean => dirs[0] !== undefined && isCoreModule(dirs[0], name);
+
+/** The Modules that are on where a list names `listed`: the core ones, then those, each once. `dirs` starts with the package's own folder. */
+export function modulesOn(dirs: readonly string[], listed: readonly string[]): string[] {
+	const core = moduleFolders(dirs.slice(0, 1)).filter(coreIn(dirs));
+	return [...new Set([...core, ...currentNames(listed)])];
+}
+
 /** The Module `moduleName` from the one folder in `dirs` that holds it, checked. */
 export function loadModuleSource(dirs: readonly string[], moduleName: string): ModuleSource {
 	const homes = [...new Set(dirs)].filter((root) => existsSync(join(root, moduleName, MODULE_FILE)));
@@ -110,6 +135,8 @@ export function loadModuleSource(dirs: readonly string[], moduleName: string): M
 	if (!homes.length) throw new KalfaError(`unknown Module '${moduleName}' (no ${join(moduleName, MODULE_FILE)} in ${dirs.join(', ')})`);
 	const dir = join(homes[0]!, moduleName);
 	const manifest = readVersioned(join(dir, MODULE_FILE), moduleManifestFormat)!;
+	// Nobody could turn off a core Module from elsewhere.
+	if (manifest.kind === 'core' && homes[0] !== dirs[0]) throw new KalfaError(`Module '${moduleName}' in ${homes[0]} says kind: core, and only the Module folder of the kalfa package holds core Modules; take the line out`);
 
 	const skills = subdirs(join(dir, 'skills')).map((skill) => ({ name: skill, dir: join(dir, 'skills', skill) }));
 	for (const skill of skills) {

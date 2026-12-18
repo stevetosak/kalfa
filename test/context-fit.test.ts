@@ -12,7 +12,7 @@ const rules = lines('rules', 40);
 const contexts = [
 	{ module: 'core', context: `You are a worker.\n\n${rules}\n\n${plans}`, gives: [part('rules', rules), part('plans', plans)] },
 	{ module: 'memory', context: hubs, gives: [part('memory', hubs)] },
-	{ module: 'requests', context: 'How this role works.' },
+	{ module: 'agents', context: 'How this role works.' },
 ];
 const WHOLE = contextText(contexts.map((c) => c.context)).length;
 

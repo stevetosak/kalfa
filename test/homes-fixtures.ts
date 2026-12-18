@@ -104,14 +104,14 @@ export function machine(list = `[github.com/o/${SHARED}*]`) {
 	mkdirSync(join(root, 'outside'));
 	const settings = join(root, 'home', '.config', 'kalfa');
 	mkdirSync(settings, { recursive: true });
-	writeFileSync(join(settings, 'config.yaml'), `# the Operator's own line\nschema: 1\nmodules: [memory, plans, requests]\nmachine: box\n${list ? `sync-list: ${list}\n` : ''}`);
+	writeFileSync(join(settings, 'config.yaml'), `# the Operator's own line\nschema: 1\nmodules: [memory, plans, agents, herdr]\nmachine: box\n${list ? `sync-list: ${list}\n` : ''}`);
 	writeFileSync(join(root, 'sessions.json'), '[]');
 	return open(root);
 }
 
 const PATH = process.env.PATH;
 
-/** `kalfa install` needs a built kalfa, and the tests run before the build. */
+/** `kalfa setup install` needs a built kalfa, and the tests run before the build. */
 function installOf(root: string): Command {
 	const built = join(root, 'built');
 	for (const file of ['kalfa-hook', join('adapters', 'claude', 'status-tap')]) {
@@ -131,16 +131,18 @@ function open(root: string) {
 	// One Herdr workspace per project, with an agent in it; the labels are Herdr's, so they name no side.
 	const places = Object.values(repos).map((cwd, n) => ({ workspace_id: `w${n}`, tab_id: `t${n}`, pane_id: `p${n}`, label: `space ${n}`, cwd, agent: 'claude', agent_status: 'idle' }));
 	for (const list of ['workspace', 'tab', 'pane', 'agent']) writeFileSync(join(root, `herdr-${list}.json`), JSON.stringify({ result: { [`${list}s`]: places } }));
-	// kalfa starts booster and git with the environment of its own process.
-	Object.assign(process.env, { PATH: `${join(root, 'bin')}:${PATH}`, KALFA_TEST_WORLD: root, GIT_SSH_COMMAND: 'stand-in-ssh', GIT_SSH_VARIANT: 'simple' });
+	// kalfa starts booster and git with the environment of its own process; a test can have several worlds.
+	const enter = () => Object.assign(process.env, { PATH: `${join(root, 'bin')}:${PATH}`, KALFA_TEST_WORLD: root, GIT_SSH_COMMAND: 'stand-in-ssh', GIT_SSH_VARIANT: 'simple' });
+	enter();
 	const home = join(root, 'home');
 	const outside = join(root, 'outside');
 	const env: NodeJS.ProcessEnv = { HOME: home, PATH: process.env.PATH };
 	const install = installOf(root);
 
 	const kalfa = async (cwd: string, args: string[], { stdin = '', session = {} }: { stdin?: string; session?: NodeJS.ProcessEnv } = {}): Promise<Run> => {
+		enter();
 		const io = captureIo(cwd, { ...env, ...session }, stdin);
-		const code = args[0] === 'install' ? await install.run(args.slice(1), io) : await main(args, io);
+		const code = args.join(' ').startsWith('setup install') ? await install.run(args.slice(2), io) : await main(args, io);
 		// Each write on a machine that syncs would leave a process that waits for the idle minutes.
 		if (code === 0 && args[0] === 'sync' && loadSettings(env).settings?.sync) editSettings(env, (settings) => settings.setIn(['settings', 'sync', 'idle-minutes'], 0));
 		const [out, err] = [io.stdout.join('\n'), io.stderr.join('\n')];
@@ -180,11 +182,11 @@ async function fill(world: Machine, word: string, repo: string): Promise<void> {
 	for (const layer of ['personal', 'project']) {
 		await ok(repo, ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', `${word}-${layer}-fact`, '--summary', text(`${layer} fact`)], { stdin: text(`${layer} body`), session });
 		await ok(repo, ['memory', 'add', '--type', 'hub', '--layer', layer, '--id', `${word}-${layer}-hub`, '--summary', text(`${layer} hub`)], { stdin: `[[${word}-${layer}-fact]]`, session });
-		await ok(repo, ['rule', 'add', '--layer', layer, '--id', `${word}-${layer}-rule`, '--summary', text(`${layer} rule`)], { session });
+		await ok(repo, ['rules', 'add', '--layer', layer, '--id', `${word}-${layer}-rule`, '--summary', text(`${layer} rule`)], { session });
 		await ok(repo, ['defer', 'add', '--layer', layer, '--id', `${word}-${layer}-item`, '--summary', text(`${layer} item`)], { session });
 	}
-	await ok(repo, ['request', 'new', '--to', `${word}-two`, '--summary', text('request')], { stdin: text('question'), session });
-	await ok(repo, ['task', 'start', text('goal'), '--done-when', text('finish line'), '--task', `${word}-task`], { session });
+	await ok(repo, ['agents', 'request', 'new', '--to', `${word}-two`, '--summary', text('request')], { stdin: text('question'), session });
+	await ok(repo, ['planner', 'task', 'start', text('goal'), '--done-when', text('finish line'), '--task', `${word}-task`], { session });
 }
 
 /** The id of the request that `filled` sends on each side. */
@@ -240,13 +242,13 @@ async function fillOneHome(): Promise<string> {
 		const session = as(word, 'main');
 		const add = (id: string, body: string, layer = 'project') => world.ok(repo, ['memory', 'add', '--type', 'fact', '--layer', layer, '--id', id, '--summary', `The ${id}`], { stdin: body, session });
 		await add(`${word}-fact`, `What ${word} knows`);
-		await world.ok(repo, ['rule', 'add', '--layer', 'project', '--id', `${word}-rule`, '--summary', `A rule of ${word}`], { session });
+		await world.ok(repo, ['rules', 'add', '--layer', 'project', '--id', `${word}-rule`, '--summary', `A rule of ${word}`], { session });
 		await world.ok(repo, ['defer', 'add', '--layer', 'project', '--id', `${word}-item`, '--summary', `Later in ${word}`], { session });
-		await world.ok(repo, ['request', 'new', '--to', `${word}-two`, '--summary', `A request of ${word}`], { stdin: 'Please.', session });
+		await world.ok(repo, ['agents', 'request', 'new', '--to', `${word}-two`, '--summary', `A request of ${word}`], { stdin: 'Please.', session });
 		if (word === SHARED) await add('personal-fact', 'What holds everywhere', 'personal');
 	}
 	await world.ok(world.shared, ['memory', 'supersede', 'personal-fact', '--id', 'personal-fact-2', '--summary', 'The personal fact, as it is now'], { stdin: 'It changed.' });
-	await world.ok(world.shared, ['rule', 'add', '--layer', 'personal', '--id', 'personal-rule', '--summary', 'A rule for every project']);
+	await world.ok(world.shared, ['rules', 'add', '--layer', 'personal', '--id', 'personal-rule', '--summary', 'A rule for every project']);
 	return world.root;
 }
 

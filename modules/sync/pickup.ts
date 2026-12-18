@@ -1,4 +1,4 @@
-// `kalfa pickup`: takes the unfinished code that another machine sent, and puts
+// `kalfa sync pickup`: takes the unfinished code that another machine sent, and puts
 // it on a worktree here (ADR 0004). Without a name it lists what there is. The
 // code of a branch goes to the checkout that is on it, or to a new worktree as
 // the start of a worker makes one. Nothing here is written over: what stands in
@@ -58,7 +58,7 @@ async function askMachines(io: Io, home: string): Promise<void> {
 		await remote.fetchMachines().catch(() => remote.fetchMachines());
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		io.err(`kalfa pickup: what the other machines have is told as of the last sync: ${error.message}`);
+		io.err(`kalfa sync pickup: what the other machines have is told as of the last sync: ${error.message}`);
 	}
 }
 
@@ -80,7 +80,7 @@ function choose(offers: readonly Offer[], name: string, project: string | undefi
 	const among = here.length ? here : meant;
 	const left = among.filter(({ machine, bundle }) => !among.some((other) => other.bundle.from?.machine === machine && isSameCode(other.bundle.from, bundle)));
 	const [first, second] = left;
-	if (!first) throw new KalfaError(`no other machine sent unfinished code of '${name}', as far as this machine knows; ${untaken.length ? untaken.join('\n') : 'kalfa pickup lists what there is'}`);
+	if (!first) throw new KalfaError(`no other machine sent unfinished code of '${name}', as far as this machine knows; ${untaken.length ? untaken.join('\n') : 'kalfa sync pickup lists what there is'}`);
 	if (!second) return first;
 	const projects = new Set(left.map(({ bundle }) => bundle.project));
 	if (projects.size > 1) throw new KalfaError(`'${name}' is in more than one project: ${[...projects].join(', ')}; run the command in a checkout of the one you mean`);
@@ -176,12 +176,12 @@ function newWorktree(home: string, main: string, dir: string, bundle: CodeBundle
 /** How the work goes on: the Task of a worker in a session that starts for it, every other one in the worktree. */
 function nextLine(env: NodeJS.ProcessEnv, path: string, { task, branch }: CodeBundle): string {
 	const header = task ? readRecord(path, task, env)?.header : undefined;
-	if (task && !header) return `Go on in ${path}, when the record of Task ${task} is here too: kalfa sync brings it`;
+	if (task && !header) return `Go on in ${path}, when the record of Task ${task} is here too: kalfa sync now brings it`;
 	if (header?.status === 'open' && header.starter && !header.parts) {
-		const command = header.thread ? `kalfa request worker ${header.thread} --branch ${branch} --here` : `kalfa worker --branch ${branch} --here`;
+		const command = header.thread ? `kalfa agents worker --for ${header.thread} --branch ${branch} --here` : `kalfa agents worker --branch ${branch} --here`;
 		return `Task ${task} is of a worker session. To go on with it here: ${command}`;
 	}
-	return `Go on in ${path}${header?.status === 'open' ? ` (kalfa task show --handoff --task ${task})` : ''}`;
+	return `Go on in ${path}${header?.status === 'open' ? ` (kalfa planner task show --handoff --task ${task})` : ''}`;
 }
 
 /** A session that was at work on the Task when the other machine last sent: what it writes after that is not here. */
@@ -267,7 +267,7 @@ export const pickup: Run = async (args, io, deps) => {
 		return 0;
 	}
 	const lock = tryFileLock(pickupLockPath(home));
-	if (!lock) throw new KalfaError('another kalfa pickup is at work on this machine; try again when it is done');
+	if (!lock) throw new KalfaError('another kalfa sync pickup is at work on this machine; try again when it is done');
 	try {
 		io.out((await pickUp(io, home, name, from, deps)).join('\n'));
 		return 0;

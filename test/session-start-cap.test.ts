@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { openThread, writeThread } from '../modules/requests/threads.ts';
+import { openThread, writeThread } from '../modules/agents/threads.ts';
 import { claudeAdapter } from '../src/adapters/claude/adapter.ts';
 import { hookCommand } from '../src/cli/commands/hook.ts';
 import { startTask } from '../src/cli/commands/task.ts';
@@ -64,7 +64,7 @@ function fullMachine() {
 	chmodSync(join(bin, 'booster'), 0o755);
 	const env = { HOME: home, PATH: `${bin}:${process.env.PATH}` };
 	mkdirSync(join(home, '.config/kalfa'), { recursive: true });
-	writeFileSync(join(home, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [meter, memory, plans, requests]\nsettings:\n  meter:\n    auto: true\n');
+	writeFileSync(join(home, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [meter, memory, plans, agents]\nsettings:\n  meter:\n    auto: true\n');
 	const plan = (n: number) => `---\ntype: plan\ntitle: Plan ${n} ${'with a long title '.repeat(8)}\nstatus: active\n---\n\n## Part\n\n**Done when:** done.\n\n- [ ] ${'a long step '.repeat(30)}\n`;
 	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\nplans:\n  - docs/*.md\n', '.gitignore': '.kalfa/\n', ...Object.fromEntries(range(40).map((n) => [`docs/plan-${n}.md`, plan(n)])) });
 	execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:o/app.git']);
@@ -113,7 +113,7 @@ test('the session start of every role stays under the cap in the worst case, kee
 			assert.match(context, ROLE_LINE[role], where);
 			assert.match(context, /^Auto mode \(kalfa meter\)|^This session/m, where);
 			const last = context.split('\n\n').at(-1)!;
-			assert.match(last, /^Cut here to stay under the harness's cap of 10000 characters: the open Plans \(kalfa plan list\); .*2 Root Hubs \(kalfa memory show root --layer personal, kalfa memory show root --layer project\)/, where);
+			assert.match(last, /^Cut here to stay under the harness's cap of 10000 characters: the open Plans \(kalfa planner plan list\); .*2 Root Hubs \(kalfa memory show root --layer personal, kalfa memory show root --layer project\)/, where);
 			assert.ok(notice.includes(last), `${where}: the Operator reads what was cut`);
 			assert.match(context, /\n- Rule 0 holds here/, where);
 		}
@@ -125,15 +125,15 @@ test("a session's own Task stays in the start in short, and a Handoff too long f
 	const machine = fullMachine();
 	const worker = sessionOf(machine, 'worker');
 	const startup = await worker.start('startup');
-	assert.match(startup.context, /kalfa task show --handoff --task <id> has it whole\):\n- feat-own: goal feat-own .{500,}… \(5 Section\(s\)\)\n {2}Done when: finish feat-own .{500,}…\n {2}Next: next feat-own .{500,}…\n/);
+	assert.match(startup.context, /kalfa planner task show --handoff --task <id> has it whole\):\n- feat-own: goal feat-own .{500,}… \(5 Section\(s\)\)\n {2}Done when: finish feat-own .{500,}…\n {2}Next: next feat-own .{500,}…\n/);
 
 	// What a Reset types: /clear, then the continue word.
 	await worker.start('clear');
 	for (const { context } of [await worker.say('continue'), await worker.start('compact')]) {
 		assert.ok(context.length <= CAP, `${context.length} characters`);
-		assert.match(context, /This Handoff is too long for this place, so a text that ends in … is cut\. Read it whole before you go on: kalfa task show --handoff --task feat-own\nTask feat-own: goal feat-own /);
+		assert.match(context, /This Handoff is too long for this place, so a text that ends in … is cut\. Read it whole before you go on: kalfa planner task show --handoff --task feat-own\nTask feat-own: goal feat-own /);
 		assert.match(context, /\nDone when: finish feat-own [^]*\nNext: next feat-own /);
-		assert.match(context, /the Handoff of Task feat-own \(kalfa task show --handoff --task feat-own\)/);
+		assert.match(context, /the Handoff of Task feat-own \(kalfa planner task show --handoff --task feat-own\)/);
 	}
 
 	const orchestrator = sessionOf(machine, 'orchestrator');
@@ -151,5 +151,5 @@ test('the Recap after days away stays under the cap too', async () => {
 	const { context } = await sessionOf(machine, 'none').start('startup');
 	assert.ok(context.length <= CAP, `${context.length} characters`);
 	assert.match(context, /^The Operator comes back to this repository after 10 days/);
-	assert.match(context, /the Recap \(kalfa recap\)/);
+	assert.match(context, /the Recap \(kalfa planner recap\)/);
 });

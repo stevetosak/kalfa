@@ -52,7 +52,7 @@ test('meter levels: none below the compact point, then one per REPEAT_EVERY from
 test('the meter speaks once per level, and counts again after the context shrank', () => {
 	const at160 = input({ ...tool, last: last(160_000, 1) });
 	const first = decide(at160);
-	assert.match(note(at160) ?? '', /160k tokens \(compact point 150k\)[\s\S]*kalfa section close[\s\S]*do not ask them to[\s\S]*Do not hand off/);
+	assert.match(note(at160) ?? '', /160k tokens \(compact point 150k\)[\s\S]*kalfa planner section close[\s\S]*do not ask them to[\s\S]*Do not hand off/);
 	assert.equal(note({ ...at160, state: first.state }), undefined);
 	const past = decide(input({ ...tool, last: last(210_000, 1), state: first.state }));
 	assert.match(past.verdict.action === 'allow' ? (past.verdict.note ?? '') : '', /past the compact point[\s\S]*Do not ask the Operator to compact/);
@@ -91,7 +91,7 @@ test("another session's prompt goes through a cold, large session, which has no 
 	for (const prompt of ['kalfa request a-database: Agent infra answered "A database". Check its proof.', 'kalfa worker result: Task feat-own closed (Done when holds): Make my change.', 'kalfa worker: Agent infra gives this session work.', 'kalfa orchestrator: Agent infra gives this session work with several parts.']) {
 		assert.equal(decide(input({ prompt })).verdict.action, 'allow', prompt);
 	}
-	for (const prompt of ['kalfa request list shows nothing, why?', 'kalfa worker is slow: look at it', 'kalfa orchestrator did what?']) assert.equal(decide(input({ prompt })).verdict.action, 'block', `the Operator's own words: ${prompt}`);
+	for (const prompt of ['kalfa request list shows nothing, why?', 'kalfa agents request list shows nothing, why?', 'kalfa agents worker is slow: look at it', 'kalfa agents orchestrator did what?']) assert.equal(decide(input({ prompt })).verdict.action, 'block', `the Operator's own words: ${prompt}`);
 });
 
 test('notifications, slash commands and a scheduled loop go through; a Monitor expiry is dropped quietly', () => {
@@ -253,7 +253,7 @@ test('the idle guard offers the open Task of the branch, else a fresh session', 
 	const env = { HOME: tempDir() };
 	assert.equal(freshStart(project, env), '/clear starts a fresh, small session.');
 	putRecord(root, { id: 'feat-x', header: { schema: 1, goal: 'g', status: 'open', started: '2026-10-27' }, sections: [] }, env);
-	assert.match(freshStart(project, env), /^Task feat-x is open: record the Section with `kalfa section close`, then \/clear shows its brief and "continue" loads its Handoff/);
+	assert.match(freshStart(project, env), /^Task feat-x is open: record the Section with `kalfa planner section close`, then \/clear shows its brief and "continue" loads its Handoff/);
 	assert.equal(freshStart(undefined, env), '/clear starts a fresh, small session.');
 });
 

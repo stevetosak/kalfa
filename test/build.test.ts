@@ -44,9 +44,9 @@ test('a build writes skills, rules and approvals, keeps the Operator entries, an
 	assert.equal(read(root, '.claude/skills/push-gate/SKILL.md'), '---\nname: push-gate\n---\nGate.\n');
 	assert.equal(
 		read(root, '.claude/rules/kalfa-guardrails-infra.md'),
-		"---\npaths:\n  - core/**/*.yaml\n---\n<!-- Written by kalfa build from the Module 'guardrails'. Change the Module, not this file. -->\n\nPin every image.\n",
+		"---\npaths:\n  - core/**/*.yaml\n---\n<!-- Written by kalfa setup build from the Module 'guardrails'. Change the Module, not this file. -->\n\nPin every image.\n",
 	);
-	assert.match(read(root, '.claude/rules/kalfa-docs-always.md'), /^<!-- Written by kalfa build[\s\S]*Write a Log\.\n$/);
+	assert.match(read(root, '.claude/rules/kalfa-docs-always.md'), /^<!-- Written by kalfa setup build[\s\S]*Write a Log\.\n$/);
 	assert.deepEqual(JSON.parse(read(root, SETTINGS)), { permissions: { allow: ['Bash(ls)'], ask: ['Bash(terraform *)', 'Bash(kubectl apply *)'] }, model: 'x' });
 
 	assert.deepEqual(await run(root), { code: 0, out: 'claude:\n  4 file(s) unchanged' });
@@ -78,7 +78,7 @@ test('a file changed by hand is refused, nothing is written, and --force overwri
 	await run(root);
 	writeFileSync(join(root, '.claude/rules/kalfa-guardrails-infra.md'), 'my edit\n');
 	setModules(root, '[guardrails, docs]');
-	await assert.rejects(run(root), /kalfa build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-infra\.md: changed by hand since the last build/);
+	await assert.rejects(run(root), /kalfa setup build changed nothing:\n- \.claude\/rules\/kalfa-guardrails-infra\.md: changed by hand since the last build/);
 	assert.equal(existsSync(join(root, '.claude/rules/kalfa-docs-always.md')), false);
 	assert.equal((await run(root, '--force')).code, 0);
 	assert.match(read(root, '.claude/rules/kalfa-guardrails-infra.md'), /Pin every image/);
@@ -120,7 +120,7 @@ test('two Modules that write the same file, or an unknown Module, are refused', 
 	await assert.rejects(run(repo('[nope]')), /unknown Module 'nope'/);
 	const bare = gitRepo({ '.gitignore': '.kalfa/\n' });
 	mkdirSync(join(bare, 'sub'));
-	await assert.rejects(build.run([], captureIo(join(bare, 'sub'))), /no kalfa\.yaml .*; run kalfa init/);
+	await assert.rejects(build.run([], captureIo(join(bare, 'sub'))), /no kalfa\.yaml .*; run kalfa setup init/);
 });
 
 // A local upstream with two commits; the Module pins the older one.
@@ -171,4 +171,37 @@ test('a commit the source does not have is refused and leaves no partial cache',
 	const env = { HOME: tempDir() };
 	await assert.rejects(pinnedBuild(`${url}\n    path: skills/grill-me\n    commit: ${'b'.repeat(40)}`, false).run([], captureIo(repo('[grill]'), env)), /git fetch/);
 	assert.deepEqual(execFileSync('find', [join(env.HOME, '.cache/kalfa/sources'), '-mindepth', '2']).toString(), '');
+});
+
+const withCore = tempRepo({
+	'planner/module.yaml': "schema: 1\nkind: core\ndescription: The work data.\ncommands:\n  allow: ['kalfa plan list*']\n",
+	'planner/skills/defer/SKILL.md': 'Defer.\n',
+	'docs/module.yaml': 'schema: 1\ndescription: Docs.\n',
+	'docs/skills/log/SKILL.md': 'Log.\n',
+});
+
+async function buildWithCore(root: string) {
+	const io = captureIo(root);
+	const code = await buildCommand(new Map([['claude', claudeAdapter]]), () => [withCore]).run([], io);
+	return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n') };
+}
+
+test('a core Module is in every build; the gone name plans builds it too, with a notice', async () => {
+	const root = repo('[]');
+	assert.deepEqual(await buildWithCore(root), { code: 0, out: 'claude:\n  approvals: add allow Bash(kalfa plan list*)\n  write .claude/skills/defer/SKILL.md', err: '' });
+	setModules(root, '[plans, docs]');
+	const named = await buildWithCore(root);
+	assert.equal(named.err, 'kalfa: modules: of kalfa.yaml names plans, which is now planner; the core Module planner is always on, so the name can go');
+	assert.equal(read(root, '.claude/skills/defer/SKILL.md'), 'Defer.\n');
+	assert.equal(read(root, '.claude/skills/log/SKILL.md'), 'Log.\n');
+});
+
+test('where git does not ignore its files a core Module is left out with a note, and an optional one is still refused', async () => {
+	const root = repo('[]', '.kalfa/\n.claude/rules/\n!.claude/settings.local.json\n');
+	const { code, out } = await buildWithCore(root);
+	assert.equal(code, 0);
+	assert.match(out, /\nnote: claude: the core Module planner is here without \.claude\/skills\/defer\/, \.claude\/settings\.local\.json, which git does not ignore; add it to \.gitignore to have it$/);
+	assert.equal(existsSync(join(root, '.claude')), false);
+	setModules(root, '[docs]');
+	await assert.rejects(buildWithCore(root), /skills\/log\/SKILL\.md: git does not ignore it/);
 });

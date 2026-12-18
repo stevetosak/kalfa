@@ -16,7 +16,9 @@ test('every kind of file of the current format is known, and its text in the sna
 	assert.deepEqual(unread, [], 'a file of a new kind: give home-files.ts its parser');
 	for (const path of paths) {
 		assert.deepEqual(faultsOf(paths, [{ path, content: Buffer.from(files[path]!) }]), [], path);
-		assert.equal(faultsOf(paths, [{ path, content: Buffer.from('---\na: [\n---\n') }]).length, 1, `${path} with a text that is none`);
+		// What is no Note of kalfa can be a card of booster, which kalfa does not judge before the homes are moved (ADR 0006).
+		const broken = path.includes('/notes/') ? files[path]!.replace('"made"', '"mad"') : '---\na: [\n---\n';
+		assert.equal(faultsOf(paths, [{ path, content: Buffer.from(broken) }]).length, 1, `${path} with a text that is none`);
 	}
 });
 

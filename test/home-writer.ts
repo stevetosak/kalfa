@@ -4,7 +4,8 @@
 // `node home-writer.ts <job> <home's machine folder> <start> <name> <count>`.
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { noteStep } from '../modules/requests/threads.ts';
+import { noteStep } from '../modules/agents/threads.ts';
+import { noteCommand } from '../src/cli/commands/note.ts';
 import { ruleCommand } from '../src/cli/commands/rule.ts';
 import { commitHome } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
@@ -15,6 +16,8 @@ import { captureIo } from './helpers.ts';
 /** The thread, and the summary of the rules, that every process writes. */
 export const SHARED_THREAD = 'shared';
 export const SHARED_RULE = 'One rule for all';
+/** The Note that they all change. */
+export const SHARED_NOTE = 'aa01';
 
 const [job, machine, start, name, count] = process.argv.slice(2) as [string, string, string, string, string];
 const env = { HOME: machine };
@@ -38,6 +41,24 @@ const jobs: Record<string, (id: string) => unknown> = {
 	note: (id) => noteStep(home, SHARED_THREAD, { by: 'infra', at: new Date().toISOString(), text: id }, id),
 	/** A rule whose id every process wants. */
 	rule: (id) => ruleCommand(new Map(), () => []).run(['add', '--layer', 'personal', '--summary', SHARED_RULE], captureIo(machine, env, id)),
+	/** A Note of its own. */
+	addNote: (id) => noteCommand.run(['add', '--layer', 'personal', '--id', id, '--title', id], captureIo(machine, env)),
+	/** A field of the one Note, which no other process changes: each change is made on the Note as it is then. */
+	shapeNote: (id) => noteCommand.run(['change', SHARED_NOTE, ...(name === 'p1' ? ['--title', id] : name === 'p2' ? ['--goal', id] : ['--task', `${id}`])], captureIo(machine, env)),
+	/** Adds its id to the goal of the one Note as booster does: on the version it read, and again on the one it gets back. */
+	applyNote: async (id) => {
+		const run = async (args: string[], stdin = '') => {
+			const io = captureIo(machine, env, stdin);
+			return { code: await noteCommand.run([...args, '--json'], io), answer: JSON.parse(io.stdout.join('')) };
+		};
+		let { note } = (await run(['show', SHARED_NOTE])).answer;
+		for (;;) {
+			const change = { change: SHARED_NOTE, base: note.version, set: { goal: `${note.goal} ${id}` } };
+			const { code, answer } = await run(['apply'], JSON.stringify({ schema: 2, changes: [change] }));
+			if (code === 0) return;
+			note = answer.conflicts[0].note;
+		}
+	},
 	/** booster beside all of them, until the file `<start>.stop` is there: a few notes that change their length all the time, and go now and then. */
 	booster: (id) => {
 		if (existsSync(`${start}.stop`)) process.exit(0);

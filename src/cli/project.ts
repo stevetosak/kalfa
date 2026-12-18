@@ -13,5 +13,5 @@ export function requireProject(io: Io): Project {
 
 /** A Module's own command runs only where the machine settings or the project file turn the Module on. */
 export function requireModule(project: Project | undefined, module: string, env: NodeJS.ProcessEnv): void {
-	if (!isModuleOn(module, project, loadSettings(env))) throw new KalfaError(`the ${module} Module is not on here (add it to modules: in kalfa.yaml, or in the machine settings)`);
+	if (!isModuleOn(module, project, loadSettings(env), env)) throw new KalfaError(`the ${module} Module is not on here (add it to modules: in kalfa.yaml, or in the machine settings)`);
 }

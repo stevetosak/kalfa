@@ -79,23 +79,23 @@ test("background context comes last, into the room the others leave of the harne
 		handlers: { 'prompt.submit': () => ({ background: (room: number) => (rooms.push(room), { context: text, notice: `${name} said`, given: () => given.push(name) }) }) },
 	});
 	const full = { name: 'docs', handlers: { 'prompt.submit': () => ({ context: 'docs' }) } };
-	const context = { ...handlerContext(['plans', 'docs', 'memory']), contextCap: 100 };
-	const result = await dispatch(prompt, registry(late('plans', 'first'), full, late('memory', 'second')), context);
+	const context = { ...handlerContext(['first', 'docs', 'memory']), contextCap: 100 };
+	const result = await dispatch(prompt, registry(late('first', 'first'), full, late('memory', 'second')), context);
 	assert.deepEqual(result.context, ['docs', 'first', 'second']);
 	assert.deepEqual(rooms, [100 - 'docs\n\n'.length, 100 - 'docs\n\nfirst\n\n'.length]);
-	assert.deepEqual([result.notice, given], [['plans said', 'memory said'], []], 'the caller runs `given`, once the harness has the output');
+	assert.deepEqual([result.notice, given], [['first said', 'memory said'], []], 'the caller runs `given`, once the harness has the output');
 	for (const run of result.given) run();
-	assert.deepEqual(given, ['plans', 'memory']);
+	assert.deepEqual(given, ['first', 'memory']);
 
 	for (const ends of [{ block: 'held' }, { stop: 'late' }]) {
-		const ended = await dispatch(prompt, registry(late('plans', 'first'), { name: 'docs', handlers: { 'prompt.submit': () => ends } }), context);
+		const ended = await dispatch(prompt, registry(late('first', 'first'), { name: 'docs', handlers: { 'prompt.submit': () => ends } }), context);
 		assert.deepEqual([ended.context, ended.given, rooms.length], [[], [], 2], 'not asked for');
 	}
 
-	const failing = { name: 'plans', handlers: { 'prompt.submit': () => ({ background: () => { throw new Error('boom'); } }) } };
+	const failing = { name: 'first', handlers: { 'prompt.submit': () => ({ background: () => { throw new Error('boom'); } }) } };
 	const failed = await dispatch(prompt, registry(failing, full), { ...context, contextCap: undefined });
 	assert.deepEqual([failed.context, failed.given], [['docs'], []]);
-	assert.match(failed.notice.join('\n'), /Module plans failed on prompt.submit: boom/);
+	assert.match(failed.notice.join('\n'), /Module first failed on prompt.submit: boom/);
 });
 
 /** Two Modules that each ask a wake at session start and say what they got back on the first prompt. */
@@ -151,4 +151,23 @@ test('a subagent neither sets nor takes a wake, and a checkout that does not ign
 	const result = await dispatch(sessionStart(open, 's1'), modules, handlerContext(['docs'], open));
 	assert.deepEqual(result.notice, []);
 	assert.ok(!existsSync(join(open, '.kalfa')), 'nothing written');
+});
+
+const planner = { name: 'planner', kind: 'core' as const, handlers: { 'command.before': () => ({ context: 'from planner' }), 'session.start': () => undefined } };
+
+test('a core Module runs right after the Core where no list names it; the gone name plans in a list adds nothing to it', async () => {
+	const ran = async (modules: string[] | undefined) => (await dispatch(command, registry(core, docs, planner), handlerContext(modules))).context;
+	assert.deepEqual(await ran(undefined), ['from core', 'from planner']);
+	assert.deepEqual(await ran(['docs', 'plans']), ['from core', 'from planner', 'from docs']);
+});
+
+test('a list that names a gone or a core Module gets one notice at a session start, and none with the other events', async () => {
+	const start: CoreEvent = { harness: 'fake', cwd: '/repo', name: 'session.start', source: 'startup' };
+	const context = { ...handlerContext(['planner', 'docs']), settings: { schema: 1 as const, modules: ['plans'] } };
+	const { notice } = await dispatch(start, registry(core, docs, planner), context);
+	assert.deepEqual(notice, [
+		'kalfa: modules: of the machine settings names plans, which is now planner; the core Module planner is always on, so the name can go. modules: of kalfa.yaml names planner; the core Module planner is always on, so the name can go',
+	]);
+	assert.deepEqual((await dispatch({ ...start, subagent: true }, registry(core, docs, planner), context)).notice, []);
+	assert.deepEqual((await dispatch(command, registry(core, planner), { ...context, project: undefined })).notice, []);
 });

@@ -61,8 +61,8 @@ export async function scanOutgoing(git: Git, home: string, head: string, known: 
 	const commit = joinedCommit(git, head, commits.size, base);
 	// Whether the files have it still: the ones of `head` against what is clean or at the remote.
 	const { findings: inFiles } = await scanCommits(git, { tips: [commit], not: base, edits: commit }, scanForSecrets);
-	if (inFiles.length) return { findings: inFiles, wayOut: `${CLEAN_FILE} (the files are in ${home}). Then kalfa sync sends what waits, with the value in no commit` };
-	return { findings, wayOut: 'It is in no file any more: kalfa sync makes the commits from there on into one without it, and sends that', joined: { commit, commits: commits.size } };
+	if (inFiles.length) return { findings: inFiles, wayOut: `${CLEAN_FILE} (the files are in ${home}). Then kalfa sync now sends what waits, with the value in no commit` };
+	return { findings, wayOut: 'It is in no file any more: kalfa sync now makes the commits from there on into one without it, and sends that', joined: { commit, commits: commits.size } };
 }
 
 /** Puts the joined commit in the place of `head`, for at most `waitMs` of waiting for the home's lock; the files and the index stay as they are. False when a write came first. */

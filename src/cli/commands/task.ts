@@ -1,4 +1,4 @@
-// `kalfa task` and `kalfa section`: the agent writes the Task Record through
+// `kalfa planner task` and `kalfa planner section`: the agent writes the Task Record through
 // these commands, so the record stays valid and the Core events are raised on
 // every harness.
 import { existsSync, readFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ import { loadSettings } from '../../core/settings.ts';
 import { missingBranches } from '../../core/task-branches.ts';
 import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
-import { type Command, parseCommandArgs, UsageError } from '../command.ts';
+import { type Command, type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { jsonOption, printJson, taskDetailJson, taskJson } from '../json.ts';
 import { requireProject } from '../project.ts';
@@ -37,14 +37,14 @@ export function taskId(project: Project, flag: string | undefined, env: NodeJS.P
 	const own = ownTaskId(project.root, env);
 	if (own) return own;
 	if (!currentBranch(project.root)) throw new KalfaError('no branch is checked out; name the Task with --task <id>');
-	throw new KalfaError(`this ${env[ROLE_ENV]} session has no Task in this repository; run the command in its main checkout, or name the Task with --task <id> (kalfa task list)`);
+	throw new KalfaError(`this ${env[ROLE_ENV]} session has no Task in this repository; run the command in its main checkout, or name the Task with --task <id> (kalfa planner task list)`);
 }
 
 export const openRecord = (project: Project, id: string, env: NodeJS.ProcessEnv): TaskRecord => requireOpen(readRecord(project.root, id, env), id);
 
 /** The record as it was read, when it is there and open. */
 function requireOpen(record: TaskRecord | undefined, id: string): TaskRecord {
-	if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa task start "<goal>" --done-when "<finish line>"`);
+	if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa planner task start "<goal>" --done-when "<finish line>"`);
 	if (record.header.status !== 'open') throw new KalfaError(`Task '${id}' is closed`);
 	return record;
 }
@@ -92,8 +92,8 @@ async function missingWithCode(records: readonly TaskRecord[], root: string, env
 	return code ? missingBranches(records, root, env, code) : missing;
 }
 
-export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions = () => [], homeSyncOf?: HomeSyncOf): Command {
-	const subcommands: Record<string, (args: string[], io: Io) => Promise<number>> = {
+export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions = () => [], homeSyncOf?: HomeSyncOf): CommandGroup {
+	const subcommands = {
 		async start(args, io) {
 			const { values, positionals } = parseCommandArgs(args, { ...taskOption, plan: { type: 'string' }, 'done-when': { type: 'string' } }, true);
 			const goal = positionals.join(' ').trim();
@@ -131,7 +131,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			let before: string | undefined;
 			const { path } = changeRecord(project.root, id, io.env, 'reconciled', (record) => {
 				if (!record) throw new KalfaError(`no Task Record '${id}'`);
-				if (record.header.status !== 'closed') throw new KalfaError(`Task '${id}' is open; close it with kalfa task close, then do its Cleanup`);
+				if (record.header.status !== 'closed') throw new KalfaError(`Task '${id}' is open; close it with kalfa planner task close, then do its Cleanup`);
 				before = record.header.reconciled;
 				return before ? record : { ...record, header: { ...record.header, reconciled: localDay(new Date()) } };
 			});
@@ -167,18 +167,20 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			return 0;
 		},
 		migrate: (args, io) => migrateTasks(nameThreads, args, io),
-	};
+	} satisfies Record<string, Run>;
 
-	return {
-		summary: 'Start, close, mark reconciled, show or list the Task Records of this repository, or move them into the Memory home',
-		usage: 'kalfa task start "<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]\n       kalfa task close [--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)\n       kalfa task reconciled [--task <id>]   (after the Cleanup of a closed Task)\n       kalfa task show [--handoff | --json] [--task <id>]\n       kalfa task list [--json]\n       kalfa task migrate [--back] [--dry-run]   (the records that are still in .kalfa/ go to the Memory home, with a backup; --back takes them out again)',
-		async run(args, io) {
-			const [sub, ...rest] = args;
-			const run = sub && Object.hasOwn(subcommands, sub) ? subcommands[sub] : undefined;
-			if (!run) throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			return run(rest, io);
-		},
-	};
+	return commandGroup({
+		name: 'task',
+		old: 'task',
+		commands: [
+			{ name: 'list', audience: 'person', summary: 'The Tasks of this repository', usage: '[--json]', run: subcommands.list },
+			{ name: 'show', audience: 'person', summary: 'One Task, with its Sections', usage: '[--handoff | --json] [--task <id>]', run: subcommands.show },
+			{ name: 'start', audience: 'agent', summary: 'Start a Task on this branch', usage: '"<goal>" --done-when "<finish line>" [--plan <path>] [--task <id>]', run: subcommands.start },
+			{ name: 'close', audience: 'agent', summary: 'Close a Task, with its result', usage: '[--task <id>]   (closing parts on stdin; **Done when:** holds — <proof> | not met — <why>)', run: subcommands.close },
+			{ name: 'reconciled', audience: 'agent', summary: 'Note that the Cleanup of a closed Task is done', usage: '[--task <id>]   (after the Cleanup of a closed Task)', run: subcommands.reconciled },
+			{ name: 'migrate', audience: 'agent', summary: 'Move the Task Records into the Memory home', usage: '[--back] [--dry-run]   (the records that are still in .kalfa/ go to the Memory home, with a backup; --back takes them out again)', run: subcommands.migrate },
+		],
+	});
 }
 
 /** A Recap after days away tells why the work went this way from the Decisions; a Section without them leaves a gap. */
@@ -187,17 +189,17 @@ export const NO_DECISIONS = 'kalfa: this Section has no **Decisions:** part. If 
 /** The characters of a Section's title in the home's history. */
 const TITLE_IN_HISTORY = 80;
 
-export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): Command {
-	return {
-		summary: 'Record a closed Section in the Task Record (its parts as Markdown on stdin)',
-		usage: 'kalfa section close "<title>" [--task <id>] [--switch] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF\n   (--switch: the work moves on, so Auto mode resets the session when the turn ends, and it goes on by itself from the Next; --go-on: the older name of --switch)',
+export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): CommandGroup {
+	const close: Command = {
+		name: 'close',
+		audience: 'agent',
+		summary: 'Record a closed Section in the Task Record',
+		usage: '"<title>" [--task <id>] [--switch] <<\'EOF\'\n**Done:** …\n**Found:** …\n**Next:** …\nEOF\n   (--switch: the work moves on, so Auto mode resets the session when the turn ends, and it goes on by itself from the Next; --go-on: the older name of --switch)',
 		async run(args, io) {
-			const [sub, ...rest] = args;
-			if (sub !== 'close') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
 			// --keep was the opt-out before the Reset became opt-in (2026-12-04); it is the default now and still parses.
 			// --go-on was the autonomous run's switch before every switch went on by itself (2026-12-10).
 			// --wait made the Reset wait for the Operator until 2026-12-11; it still parses and changes nothing.
-			const { values, positionals } = parseCommandArgs(rest, { ...taskOption, switch: { type: 'boolean' }, 'go-on': { type: 'boolean' }, wait: { type: 'boolean' }, keep: { type: 'boolean' } }, true);
+			const { values, positionals } = parseCommandArgs(args, { ...taskOption, switch: { type: 'boolean' }, 'go-on': { type: 'boolean' }, wait: { type: 'boolean' }, keep: { type: 'boolean' } }, true);
 			const moves = values.switch || values['go-on'];
 			if (values.keep && moves) throw new UsageError('--keep cannot go with --switch or --go-on');
 			const title = positionals.join(' ').trim();
@@ -217,4 +219,5 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			return 0;
 		},
 	};
+	return commandGroup({ name: 'section', old: 'section', commands: [close] });
 }

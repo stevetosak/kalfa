@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -122,4 +122,18 @@ test('a repository that gets an origin keeps its records where they are; two of 
 	assert.equal(readPlace(env, twin), undefined);
 	git(twin, 'remote', 'set-url', 'origin', 'git@github.com:o/twin.git');
 	assert.ok(putRecord(twin, record('feat-y'), env).includes('/github.com/o/twin/'));
+});
+
+test('a record in the checkout is put in place whole: who reads it without the lock has the old text or the new one, and never an empty file', () => {
+	const root = repo();
+	const path = putOldRecord(root, record('here', 'The old goal'));
+	const reader = openSync(path, 'r');
+	try {
+		changeRecord(root, 'here', env, 'a new goal', (before) => ({ ...before!, header: { ...before!.header, goal: 'The new goal' } }));
+		assert.equal(readFileSync(reader, 'utf8'), renderRecord(record('here', 'The old goal')));
+	} finally {
+		closeSync(reader);
+	}
+	assert.equal(readRecord(root, 'here', env)!.header.goal, 'The new goal');
+	assert.deepEqual(readdirSync(oldPlace(root, 'tasks')), ['here.md'], 'nothing is left beside it');
 });

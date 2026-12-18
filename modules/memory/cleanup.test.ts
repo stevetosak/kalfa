@@ -37,9 +37,9 @@ test('the Cleanup lists each finding on one line, the Task as the source, and en
 	assert.match(steps[0]!, /^Cleanup of Task feat-x \(ADR 0003\).*do not ask the Operator\.$/);
 	assert.ok(steps.includes('- First: one more of one'), steps.join('\n'));
 	assert.ok(steps.some((l) => l.includes('--source "Task feat-x (github.com/someone/project)"')));
-	assert.ok(steps.some((l) => l.includes('kalfa rule add')), 'a finding that is a rule goes to its Rule pack');
+	assert.ok(steps.some((l) => l.includes('kalfa rules add')), 'a finding that is a rule goes to its Rule pack');
 	assert.ok(steps.some((l) => l.includes('Hub of its subject')), 'each finding is linked into its Hub');
-	assert.equal(steps.at(-1), 'Then mark the record: `kalfa task reconciled --task feat-x`.');
+	assert.equal(steps.at(-1), 'Then mark the record: `kalfa planner task reconciled --task feat-x`.');
 	assert.ok(!steps.some((l) => l.startsWith('Memory upkeep')), 'no layer over its budget, no upkeep');
 });
 
@@ -50,7 +50,7 @@ test('a record with no finding still gets the reconciled command, and the upkeep
 	assert.ok(!steps.some((l) => l.startsWith('For each finding')));
 	const upkeepAt = steps.findIndex((l) => l.startsWith('Memory upkeep'));
 	assert.ok(upkeepAt > 1 && steps.includes('  - open item personal/old-item: Old work.'), steps.join('\n'));
-	assert.equal(steps.at(-1), 'Then mark the record: `kalfa task reconciled --task feat-x`.');
+	assert.equal(steps.at(-1), 'Then mark the record: `kalfa planner task reconciled --task feat-x`.');
 });
 
 test('a missed Cleanup with findings brings the steps when the closing Task has none, with its own Task as the source', () => {
@@ -59,13 +59,13 @@ test('a missed Cleanup with findings brings the steps when the closing Task has 
 	assert.ok(steps.includes('  - Old: old finding'), steps.join('\n'));
 	assert.ok(steps.includes('For each finding:'));
 	assert.ok(steps.some((l) => l.includes(`--source "Task <the finding's Task> (github.com/someone/project)"`)));
-	assert.equal(steps.at(-1), 'Then mark the record: `kalfa task reconciled --task feat-x`.');
+	assert.equal(steps.at(-1), 'Then mark the record: `kalfa planner task reconciled --task feat-x`.');
 });
 
 test('missed Cleanups with no finding bring no steps, only their reconciled commands', () => {
 	const steps = cleanupSteps(TASK, [], [], [{ id: 'feat-old', findings: [] }]).split('\n');
 	assert.ok(steps.includes('- Task feat-old: no finding in a Remember part.'), steps.join('\n'));
-	assert.ok(steps.includes('  Then: `kalfa task reconciled --task feat-old`.'));
+	assert.ok(steps.includes('  Then: `kalfa planner task reconciled --task feat-old`.'));
 	assert.ok(!steps.includes('For each finding:'));
 });
 
@@ -75,6 +75,6 @@ test("with an Agent whose layer is not this repository's, the Cleanup offers the
 	assert.doesNotMatch(plain, /agent/);
 	const steps = cleanupSteps({ ...TASK, agent: 'work' }, [{ from: 'First', text: 'one' }], []);
 	assert.match(steps, /kalfa memory add --type fact\|decision\|open --layer personal\|agent\|project --summary/);
-	assert.match(steps, /kalfa rule add --layer personal\|agent\|project --summary/);
+	assert.match(steps, /kalfa rules add --layer personal\|agent\|project --summary/);
 	assert.match(steps, /agent when it is about the repository of Agent work \(its Store's layer\), project when it is about this repository alone\./);
 });
