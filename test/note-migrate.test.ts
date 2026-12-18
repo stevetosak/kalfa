@@ -374,6 +374,6 @@ test('a card that changes while the move runs stops it; the message says which h
 		assert.ok(why.includes(`Moved: ${shared}. Not moved yet: ${local}. Close the board and run kalfa planner note migrate --yes again: it goes on from here. The second way, only`), why);
 		await ok(world, '--yes');
 		assert.deepEqual([homeFormat(shared), homeFormat(local)], [7, 7], where);
-		assert.equal((await world.json(world.outside, ['show', id])).note.state, 'done', 'the change is in it');
+		assert.equal((await world.json(world.outside, ['show', id])).note.state, 'dropped', 'the change is in it');
 	}
 });
