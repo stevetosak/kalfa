@@ -2,15 +2,15 @@
 // session is the Operator's first interface, an Agent's main session or one they
 // opened with no role in a repository an Agent owns, and it is always free for
 // them: it does little work itself, and everything else, whatever its kind, goes
-// to a worker session (`kalfa worker`, modules/requests). This holds only where
-// `kalfa worker` can run: in a session of the host that starts workers
-// (booster), with the requests Module on. Elsewhere, as in Herdr or a plain
+// to a worker session (`kalfa agents worker`, modules/agents). This holds only where
+// `kalfa agents worker` can run: in a session of the host that starts workers
+// (booster), with the agents Module on. Elsewhere, as in Herdr or a plain
 // terminal, the session does the work itself. A request session gives its
 // thread's larger work to workers by its own rule, an orchestrator session its
 // Task's parts, and a worker starts none.
 // Which sessions the Operator talks to is a rule of its own here, the one
 // place that says it, for the session this runs in and for a live session of
-// the host: the requests Module types only one thing into them, the result of
+// the host: the agents Module types only one thing into them, the result of
 // work that ended, once the session is free (waiting-results.ts); no nudge goes
 // there. The Operator also talks with a worker, on its design or its plan, and
 // with an orchestrator. Results and nudges still go to these as plain prompts,
@@ -26,7 +26,7 @@ import { type HandlerContext, isModuleOn } from './modules.ts';
 import { repoRootOf } from './project.ts';
 
 /** The Module that starts worker sessions. */
-const WORKER_MODULE = 'requests';
+const WORKER_MODULE = 'agents';
 
 /** The rule: the Operator talks to an Agent's main session, and to one with no role in its Agent's repository. */
 const isWithOperator = (agent: SessionAgent | undefined): boolean => agent?.role === 'main' || (!!agent && !agent.role && agent.by === 'owner');
@@ -54,5 +54,5 @@ export function isOperatorHostSession(session: HostAgentSession, env: NodeJS.Pro
 
 /** Whether this session gives its work to worker sessions instead of doing it. */
 export function delegatesWork(context: Pick<HandlerContext, 'project' | 'settings' | 'env'>, hostOf: HostOf = agentHostOf): boolean {
-	return isModuleOn(WORKER_MODULE, context.project, context.settings) && isOperatorSession(context, hostOf);
+	return isModuleOn(WORKER_MODULE, context.project, context.settings, context.env) && isOperatorSession(context, hostOf);
 }

@@ -16,7 +16,7 @@ export function missingBranches(records: readonly TaskRecord[], root: string, en
 	const { here, origin } = branchesOf(root);
 	const sent = (branch: string): string => {
 		const on = code.filter((found) => found.project === key && found.branch === branch).map(({ machine }) => machine);
-		return on.length ? `; its unfinished code is on ${on.join(' and ')}: kalfa pickup ${branch}` : '';
+		return on.length ? `; its unfinished code is on ${on.join(' and ')}: kalfa sync pickup ${branch}` : '';
 	};
 	return new Map(
 		open

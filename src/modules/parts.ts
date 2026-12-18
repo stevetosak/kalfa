@@ -2,7 +2,7 @@
 // its workers and its request threads. The Task Record names them, and each
 // state is read here from the part's own record at the moment it is asked for,
 // so no copy can go stale. A part whose record cannot be read is named with the
-// reason, and the others still show. A thread is the requests Module's record,
+// reason, and the others still show. A thread is the agents Module's record,
 // so this stands here and not in the Core.
 import { existsSync } from 'node:fs';
 import { agentHostOf, type HostOf } from '../core/agent-host.ts';
@@ -16,7 +16,7 @@ import { oneLine } from '../core/one-line.ts';
 import { heldElsewhere } from '../core/own-task.ts';
 import { handoffView, nextLine, notPushed, type TaskRecord, type Verdict, verdictOf, type WorkPart } from '../core/task-record.ts';
 import { readRecord, readRecordOf } from '../core/task-store.ts';
-import { readThread } from '../../modules/requests/threads.ts';
+import { readThread } from '../../modules/agents/threads.ts';
 
 /** The most characters of a part's title, its Next and the reason it cannot be read. */
 const TITLE_MAX = 160;
@@ -98,7 +98,7 @@ function partLine({ kind, id, status, title, verdict, next, to, waits, problem }
 function partLines(parts: readonly PartState[] | undefined, short = false): string[] {
 	if (!parts) return [];
 	if (!parts.length) return ['Parts: none started yet'];
-	return ['Parts, each with its state from its own record now (kalfa task show --handoff --task <id>; kalfa request show <id>):', ...parts.map((part) => partLine(part, short))];
+	return ['Parts, each with its state from its own record now (kalfa planner task show --handoff --task <id>; kalfa agents request show <id>):', ...parts.map((part) => partLine(part, short))];
 }
 
 /** The characters of a commit in a line for people. */
@@ -126,7 +126,7 @@ export function heldWords(record: TaskRecord, env: NodeJS.ProcessEnv): string | 
 }
 
 /** How a Task that is held on another machine goes on here. */
-export const GO_ON_HERE = 'A Task that is held on another machine goes on here only when the Operator says so (kalfa worker or kalfa orchestrator, with --here)';
+export const GO_ON_HERE = 'A Task that is held on another machine goes on here only when the Operator says so (kalfa agents worker or kalfa agents orchestrator, with --here)';
 
 /** What the record of a Task does not say itself, where it is of another machine: who has it there, and where its last Section was made. */
 function awayLines(record: TaskRecord, root: string, env: NodeJS.ProcessEnv): string[] {
@@ -155,7 +155,7 @@ function largest(least: number, most: number, fits: (n: number) => boolean): num
 export function handoffPart(record: TaskRecord, root: string, env: NodeJS.ProcessEnv): ContextPart {
 	const away = awayLines(record, root, env);
 	const parts = partsOf(record, root, env);
-	const show = `kalfa task show --handoff --task ${record.id}`;
+	const show = `kalfa planner task show --handoff --task ${record.id}`;
 	const lead = `This Handoff is too long for this place, so a text that ends in … is cut. Read it whole before you go on: ${show}`;
 	return {
 		kind: 'handoff',

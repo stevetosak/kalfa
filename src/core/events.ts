@@ -43,11 +43,11 @@ export type CoreEvent = EventBase &
 		/** The agent has ended its turn. The shim runs its handlers apart from the harness, so nothing that they give back reaches anyone. */
 		| { name: 'turn.end' }
 		/**
-		 * Raised by `kalfa section close` after the Section is written. `switch`: the work moves on, so Auto mode
+		 * Raised by `kalfa planner section close` after the Section is written. `switch`: the work moves on, so Auto mode
 		 * resets the session when the turn ends, and the session goes on by itself.
 		 */
 		| { name: 'section.close'; task: string; record: string; section: Section; switch?: boolean }
-		/** Raised by `kalfa task close` after the record is closed. */
+		/** Raised by `kalfa planner task close` after the record is closed. */
 		| { name: 'task.close'; task: string; record: string }
 	);
 

@@ -5,7 +5,7 @@
 // `archive/`. Each write is a change of the home: under its lock from the read
 // to the commit, so two changes of one record both stay.
 // A repository whose records are still in `<repo>/.kalfa/` works there until
-// `kalfa task migrate` moves them. Which of the two holds is written down, one
+// `kalfa planner task migrate` moves them. Which of the two holds is written down, one
 // file per main checkout in kalfa's data folder, and no folder that exists says
 // it: a stray file in the old place turns no repository back. Without that file
 // the old place holds while it has a record; a repository with no record yet
@@ -13,7 +13,7 @@
 // machine and out of the home, because a clone on another machine can still
 // have records of its own.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
@@ -31,7 +31,7 @@ const placeSchema = z.strictObject({
 	schema: z.literal(1),
 	/** The main checkout it is about. */
 	checkout: z.string().min(1),
-	/** The project whose layer holds its Task Records: the key of the repository when this was written. A repository that gets another origin keeps them there until `kalfa task migrate`. */
+	/** The project whose layer holds its Task Records: the key of the repository when this was written. A repository that gets another origin keeps them there until `kalfa planner task migrate`. */
 	key: z.string().refine(isProjectKey, 'a project key, such as github.com/owner/repo'),
 	since: z.iso.datetime(),
 	/** The backup of the migration that moved them, by its folder; none for a repository that started in the home. */
@@ -258,7 +258,6 @@ function write({ main, layer, tasks }: TaskStore, record: NewText, what: string)
 		return written;
 	}
 	stateDir(main);
-	mkdirSync(tasks, { recursive: true });
-	writeFileSync(path, renderRecord(record));
+	writeWholeLocked(path, renderRecord(record));
 	return { ...record, path };
 }

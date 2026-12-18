@@ -1,4 +1,4 @@
-// What `kalfa install` writes into `~/.claude/settings.json`: one hook per Core
+// What `kalfa setup install` writes into `~/.claude/settings.json`: one hook per Core
 // event, the status-tap wrapped around the Operator's status line, the
 // machine Modules' approvals and the settings kalfa owns. Every other entry stays as it is, and the order
 // of the other tools' hooks is kept.
@@ -94,7 +94,7 @@ function setStatusLine(data: Data, tap: string | undefined): Data {
 	}
 	if (own) {
 		const why = unwrappable(own);
-		if (why) throw new KalfaError(`the status line command cannot be wrapped: ${why}; put it in a script and run kalfa install again`);
+		if (why) throw new KalfaError(`the status line command cannot be wrapped: ${why}; put it in a script and run kalfa setup install again`);
 	}
 	const command = own ? `${tap} ${own}` : tap;
 	return command === line.command ? data : { ...data, statusLine: { ...line, command } };

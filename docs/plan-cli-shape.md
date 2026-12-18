@@ -218,13 +218,13 @@ No output changes here but the help, the errors and the notice.
 
 **Done when:** each row of the map runs under its new name, and under its old one with equal stdout, exit code and JSON, proved by a test that reads the map from the code; a command of a Module that is off is refused, but for those that say otherwise; the installed booster, the hooks and the Herdr plugin work unchanged; local checks and the sync tests pass.
 
-- [ ] **One tree of commands** in `src/cli/`: path, audience, summary, usage, old names, and whether it runs with its Module off. The Modules give their branches; `src/cli/main.ts` finds the command, checks the Module and prints the help and the errors.
-- [ ] **The core Modules in the tree**: `planner`, `setup` and `rules` are marked as core in the tree itself, so they are always on for the dispatcher of commands. `kind: core` in `module.yaml` is not built here: part 2 of the Plan of ADR 0006 brings it, and its branch merges after this part and then replaces the mark.
-- [ ] **The old names**: the notice after everything else, none with `--json` or for a program, and the count for `kalfa setup doctor`. `request worker <id>` becomes `agents worker --for <id>`.
-- [ ] **`requests` becomes `agents`**: the folder, the `module.yaml`, the list of the registry, and the map of Module names that are gone, which ADR 0006 uses for `plans` too.
-- [ ] **Approvals**: each Module allows its new names beside the old ones. The refusal of a release in an agent's shell is tested with both names.
-- [ ] **What kalfa writes itself** has the new names: hooks, the Herdr plugin, the texts of sessions and errors, and the skills.
-- [ ] **The glossary** gets Audience, and ADR 0005 a pointer for the Module's name.
+- [x] **One tree of commands** in `src/cli/`: path, audience, summary, usage, old names, and whether it runs with its Module off. The Modules give their branches; `src/cli/main.ts` finds the command, checks the Module and prints the help and the errors.
+- [x] **The core Modules in the tree**: `planner`, `setup` and `rules` are marked as core in the tree itself, so they are always on for the dispatcher of commands. `kind: core` in `module.yaml` is not built here: part 2 of the Plan of ADR 0006 brings it, and its branch merges after this part and then replaces the mark. Done there for `planner`: the tree takes the kind of its Module. `setup` and `rules` have no Module folder, so the tree marks them, and `kalfa setup` runs with any Module folder.
+- [x] **The old names**: the notice after everything else, none with `--json` or for a program, and the count for `kalfa setup doctor`. `request worker <id>` becomes `agents worker --for <id>`.
+- [x] **`requests` becomes `agents`**: the folder, the `module.yaml`, the list of the registry, and the map of Module names that are gone, which ADR 0006 uses for `plans` too.
+- [x] **Approvals**: each Module allows its new names beside the old ones. The refusal of a release in an agent's shell is tested with both names.
+- [x] **What kalfa writes itself** has the new names: hooks, the Herdr plugin, the texts of sessions and errors, and the skills.
+- [x] **The glossary** gets Audience, and ADR 0005 a pointer for the Module's name.
 
 ## 3. The output
 

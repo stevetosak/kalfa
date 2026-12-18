@@ -5,7 +5,7 @@
 // clean-up, while in the home every code bundle would stay for weeks.
 import { existsSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { formatText } from '../../src/core/memory/home-format.ts';
+import { refFormatText } from '../../src/core/memory/home-format.ts';
 import { manifestText } from './code-bundle.ts';
 import { type Git, gitIn } from './git-run.ts';
 import { homeGit } from './home-git.ts';
@@ -87,10 +87,10 @@ export class SentRefs {
 		return /^040000 tree (\w+)\t/.exec(this.git.run(['ls-tree', commit, BUNDLES]))?.[1];
 	}
 
-	/** A commit without a parent that holds the state and the folder, in the number of this kalfa's home format. */
+	/** A commit without a parent that holds the state and the folder, with its format file. */
 	stateCommit(state: MachineState, bundles: string | undefined): string {
 		const files = [
-			{ path: FORMAT_FILE, object: this.blob(formatText) },
+			{ path: FORMAT_FILE, object: this.blob(refFormatText) },
 			{ path: STATE_FILE, object: this.blob(machineText(state)) },
 		];
 		return this.git.run(['commit-tree', '-m', state.machine, this.tree([...files, ...(bundles ? [{ path: BUNDLES, object: bundles, isTree: true }] : [])])]).trim();

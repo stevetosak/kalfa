@@ -1,6 +1,6 @@
 ---
 name: log
-description: Writes the Log of a kalfa Task before its pull request, from a draft that `kalfa docs draft` makes out of the Task Record, or records why the work needs none. Use at the end of a Task, after `kalfa task close`, before `gh pr create`, when the docs gate refuses a PR for the Definition of Done, or when the user says write the Log or close the docs.
+description: Writes the Log of a kalfa Task before its pull request, from a draft that `kalfa docs draft` makes out of the Task Record, or records why the work needs none. Use at the end of a Task, after `kalfa planner task close`, before `gh pr create`, when the docs gate refuses a PR for the Definition of Done, or when the user says write the Log or close the docs.
 ---
 
 # Write the Log of a Task

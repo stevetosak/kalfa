@@ -1,16 +1,16 @@
 // The herdr Module's commands. `kalfa herdr continue` starts the successor of
 // this session on an open Task (see successor.ts); the `successor` skill asks
 // the Operator before it runs it, and exit 3 means a usage limit is near and
-// nothing started. `kalfa board` shows every agent session across the Herdr
-// workspaces and closes the finished ones (see board.ts). `kalfa space open`
+// nothing started. `kalfa herdr board` shows every agent session across the Herdr
+// workspaces and closes the finished ones (see board.ts). `kalfa herdr space open`
 // opens a repository's Workspace from a Preset, and with `--task` a worktree
-// for that Task (see space.ts); `kalfa space new` asks for the same values in
+// for that Task (see space.ts); `kalfa herdr space new` asks for the same values in
 // a form (see space-form.ts).
 import type { Adapter } from '../../src/adapters/adapter.ts';
-import { type Command, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { type Command, type CommandGroup, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { openRecord, taskId } from '../../src/cli/commands/task.ts';
-import { requireModule, requireProject } from '../../src/cli/project.ts';
+import { requireProject } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { placeOfProject } from '../../src/core/memory/homes.ts';
 import { loadProject } from '../../src/core/project.ts';
@@ -44,14 +44,19 @@ function harness(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv,
 	return found;
 }
 
-export function herdrCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrCommandDeps = {}): Command {
+/** The branch of the herdr Module. */
+export function herdrCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrCommandDeps = {}): ModuleCommands {
+	return commandGroup({ name: 'herdr', summary: 'Agent sessions and workspaces in Herdr', commands: [boardCommand(adapters), spaceCommand(adapters), continueCommand(adapters, deps)] });
+}
+
+function continueCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrCommandDeps): Command {
 	return {
-		summary: 'herdr Module: start the next session on an open Task (a new Herdr tab, else in the background)',
-		usage: 'kalfa herdr continue [--task <id>] [--harness <name>] [--name <session name>] [--model <model>] [--force]\n       (exit 3: a usage limit is near and nothing started; --force starts anyway)',
+		name: 'continue',
+		audience: 'agent',
+		summary: 'Start the next session on an open Task',
+		usage: '[--task <id>] [--harness <name>] [--name <session name>] [--model <model>] [--force]\n       (exit 3: a usage limit is near and nothing started; --force starts anyway)',
 		async run(args, io) {
-			const [sub, ...rest] = args;
-			if (sub !== 'continue') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			const { values } = parseCommandArgs(rest, {
+			const { values } = parseCommandArgs(args, {
 				task: { type: 'string' },
 				harness: { type: 'string' },
 				name: { type: 'string' },
@@ -59,7 +64,6 @@ export function herdrCommand(adapters: ReadonlyMap<string, Adapter>, deps: Herdr
 				force: { type: 'boolean' },
 			});
 			const project = requireProject(io);
-			requireModule(project, 'herdr', io.env);
 			const record = openRecord(project, taskId(project, values.task, io.env), io.env);
 			const adapter = harness(adapters, io.env, values.harness);
 			const result = continueTask({
@@ -87,11 +91,14 @@ export interface BoardCommandDeps {
 	now?: () => number;
 }
 
-/** `kalfa board`: every agent session across the Herdr workspaces; `--clean` lists the finished workspaces, `--clean --yes` closes them. */
+/** `kalfa herdr board`: every agent session across the Herdr workspaces; `--clean` lists the finished workspaces, `--clean --yes` closes them. */
 export function boardCommand(adapters: ReadonlyMap<string, Adapter>, deps: BoardCommandDeps = {}): Command {
 	return {
-		summary: 'herdr Module: every agent session across the Herdr workspaces, with its Task, state, context, idle time, cache and Next; --clean closes finished workspaces',
-		usage: 'kalfa board [--clean [--yes]]   (--clean lists the workspaces whose Tasks are all closed; --yes closes them, after the Operator\'s yes)',
+		name: 'board',
+		audience: 'person',
+		summary: 'Every agent session in Herdr, with its Task and state',
+		old: [{ name: 'board' }],
+		usage: '[--clean [--yes]]   (--clean lists the workspaces whose Tasks are all closed; --yes closes them, after the Operator\'s yes)',
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { clean: { type: 'boolean' }, yes: { type: 'boolean' } });
 			if (values.yes && !values.clean) throw new UsageError('--yes goes with --clean');
@@ -100,7 +107,7 @@ export function boardCommand(adapters: ReadonlyMap<string, Adapter>, deps: Board
 			try {
 				snapshot = readSnapshot(exec);
 			} catch (error) {
-				throw new KalfaError(`kalfa board reads its sessions from Herdr, and herdr failed: ${errorText(error)}`);
+				throw new KalfaError(`kalfa herdr board reads its sessions from Herdr, and herdr failed: ${errorText(error)}`);
 			}
 			const lookups = diskLookups(adapters, io.env, (deps.now ?? Date.now)(), loadProject(io.cwd));
 			const finished = finishedWorkspaces(snapshot, lookups);
@@ -153,39 +160,55 @@ function parseFirstPrompt(text: string | undefined, none: boolean | undefined): 
 /** The harness this command runs in, if any. */
 export const currentHarness = (adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv) => [...adapters.values()].find((a) => a.detect(env))?.name;
 
-/** `kalfa space open <repo>`: the repository's Workspace from a Preset; with `--task`, a worktree, a branch and a Task Record. `kalfa space new`: the same, from a form. */
-export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: SpaceCommandDeps = {}): Command {
-	return {
-		summary: "herdr Module: open a repository's Workspace in Herdr from a Preset; --task opens a worktree for a Task; new asks in a form",
+/** `kalfa herdr space open <repo>`: the repository's Workspace from a Preset; with `--task`, a worktree, a branch and a Task Record. `kalfa herdr space new`: the same, from a form. */
+export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: SpaceCommandDeps = {}): CommandGroup {
+	const contextOf = (io: Io): SpaceContext => {
+		const project = loadProject(io.cwd);
+		const settings = spaceSettings(loadSettings(io.env), project);
+		return { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun, env: io.env, place: placeOfProject(io.env, project) };
+	};
+	const fromForm: Command = {
+		name: 'new',
+		audience: 'person',
+		summary: 'Open a Task or a Workspace, through a form',
 		usage: [
-			'kalfa space new [--mode new|open] [--hold-on-error]',
-			'  a form: asks each value below with a default, shows the matching space open command, and opens it after a yes.',
+			'[--mode new|open] [--hold-on-error]',
+			'  a form: asks each value of space open with a default, shows the matching space open command, and opens it after a yes.',
 			'  --mode new: a new Task (no mode question); --mode open: an open Task or the Workspace. --hold-on-error: an error waits for Enter (a popup).',
-			`kalfa space popup <${PLUGIN_PANES.join('|')}>   (the Herdr plugin's action: opens that popup pane in the Workspace's folder)`,
-			'kalfa space open <repo> [--preset <name>] [--model [<tab>=]<model>]… [--prompt "<text>" | --no-prompt]',
-			'kalfa space open <repo> --task <branch> ["<goal>" --done-when "<finish line>" [--plan <path>] [--base <ref>]] [--preset <name>] [--model …] [--prompt … | --no-prompt]',
-			'  <repo>: a path, or a bare name looked up in settings.herdr.space-dirs. An open Workspace is only focused, unless --preset is given.',
-			'  --task: a worktree in <repo>.worktrees/<task> next to the repository; a new Task needs its goal and --done-when.',
-			"  --base: the start of a new branch (default: origin's default branch).",
-			'  --model: <model> for every agent tab, <tab>=<model> for the tab with that label (or Adapter name, when it has no label).',
-			'  --prompt / --no-prompt: the first agent tab starts on this text / on no prompt (default: the successor prompt for a Task, else none).',
 		].join('\n'),
+		run: async (args, io) => spaceForm(args, io, contextOf(io), deps.prompter),
+	};
+	const popup: Command = {
+		name: 'popup',
+		audience: 'program',
+		summary: 'Open the form in a popup of Herdr',
+		usage: `<${PLUGIN_PANES.join('|')}>   (the Herdr plugin's action: opens that popup pane in the Workspace's folder)`,
 		async run(args, io) {
-			const [sub, ...rest] = args;
-			if (sub !== 'open' && sub !== 'new' && sub !== 'popup') throw new UsageError(sub ? `unknown subcommand '${sub}'` : 'give a subcommand');
-			if (sub === 'popup') {
-				const [pane, ...extra] = rest;
-				if (!pane || extra.length) throw new UsageError(`kalfa space popup takes one pane: ${PLUGIN_PANES.join(' or ')}`);
-				io.out(openPopup(deps.exec ?? herdrCli, io.env, io.cwd, pane));
-				return 0;
-			}
-			const project = loadProject(io.cwd);
-			const settings = spaceSettings(loadSettings(io.env), project);
-			const context: SpaceContext = { settings, adapters, harness: currentHarness(adapters, io.env), exec: deps.exec ?? herdrCli, git: deps.git ?? gitRun, env: io.env, place: placeOfProject(io.env, project) };
-			if (sub === 'new') return spaceForm(rest, io, context, deps.prompter);
-
+			const [pane, ...extra] = args;
+			if (!pane || extra.length) throw new UsageError(`kalfa herdr space popup takes one pane: ${PLUGIN_PANES.join(' or ')}`);
+			io.out(openPopup(deps.exec ?? herdrCli, io.env, io.cwd, pane));
+			return 0;
+		},
+	};
+	const open: Command = {
+		name: 'open',
+		audience: 'person',
+		summary: 'Open the Workspace of a repository, or of a Task',
+		usage: [
+			'<repo> [--preset <name>] [--model [<tab>=]<model>]… [--prompt "<text>" | --no-prompt]',
+			[
+				'<repo> --task <branch> ["<goal>" --done-when "<finish line>" [--plan <path>] [--base <ref>]] [--preset <name>] [--model …] [--prompt … | --no-prompt]',
+				'  <repo>: a path, or a bare name looked up in settings.herdr.space-dirs. An open Workspace is only focused, unless --preset is given.',
+				'  --task: a worktree in <repo>.worktrees/<task> next to the repository; a new Task needs its goal and --done-when.',
+				"  --base: the start of a new branch (default: origin's default branch).",
+				'  --model: <model> for every agent tab, <tab>=<model> for the tab with that label (or Adapter name, when it has no label).',
+				'  --prompt / --no-prompt: the first agent tab starts on this text / on no prompt (default: the successor prompt for a Task, else none).',
+			].join('\n'),
+		],
+		async run(args, io) {
+			const context = contextOf(io);
 			const { values, positionals } = parseCommandArgs(
-				rest,
+				args,
 				{
 					preset: { type: 'string' },
 					task: { type: 'string' },
@@ -205,7 +228,7 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 			if (!values.task && (goal || doneWhen || values.plan || values.base)) throw new UsageError('a goal, --done-when, --plan and --base go with --task');
 
 			const request: SpaceRequest = {
-				main: resolveRepo(repo, io.cwd, settings['space-dirs'], io.env),
+				main: resolveRepo(repo, io.cwd, context.settings['space-dirs'], io.env),
 				preset: values.preset,
 				task: values.task ? { branch: values.task, goal: goal || undefined, doneWhen: doneWhen || undefined, plan: values.plan, base: values.base } : undefined,
 				models: parseModels(values.model),
@@ -215,14 +238,15 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 			return 0;
 		},
 	};
+	return commandGroup({ name: 'space', old: 'space', commands: [fromForm, open, popup] });
 }
 
-/** `kalfa space new`: the form's answers, the matching command, and the space after a yes. */
+/** `kalfa herdr space new`: the form's answers, the matching command, and the space after a yes. */
 async function spaceForm(args: string[], io: Io, context: SpaceContext, given: Prompter | undefined): Promise<number> {
 	const { values } = parseCommandArgs(args, { mode: { type: 'string' }, 'hold-on-error': { type: 'boolean' } });
 	const start = values.mode;
 	if (start !== undefined && !(FORM_STARTS as readonly string[]).includes(start)) throw new UsageError(`--mode ${start}: give ${FORM_STARTS.join(' or ')}`);
-	if (!given && !(process.stdin.isTTY && process.stdout.isTTY)) throw new KalfaError('kalfa space new asks questions and needs a terminal; use kalfa space open with flags');
+	if (!given && !(process.stdin.isTTY && process.stdout.isTTY)) throw new KalfaError('kalfa herdr space new asks questions and needs a terminal; use kalfa herdr space open with flags');
 	const prompter = given ?? inquirerPrompter;
 	try {
 		const request = await askSpace(prompter, { settings: context.settings, harness: context.harness, git: context.git, cwd: io.cwd, env: io.env }, start as FormStart | undefined);
@@ -241,7 +265,7 @@ async function spaceForm(args: string[], io: Io, context: SpaceContext, given: P
 		}
 		if (!values['hold-on-error']) throw error;
 		// A popup closes when its command exits: any error stays until the Operator has read it.
-		io.err(`kalfa space: ${error instanceof Error ? error.message : String(error)}`);
+		io.err(`kalfa herdr space: ${error instanceof Error ? error.message : String(error)}`);
 		await prompter.input('Press Enter to close').catch(() => '');
 		return 1;
 	}

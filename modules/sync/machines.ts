@@ -23,6 +23,7 @@ import { hostSessionSchema } from '../../src/core/host-session.ts';
 import { machineName } from '../../src/core/machine-name.ts';
 import { isProjectKey } from '../../src/core/memory/home.ts';
 import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
+import { FORMAT_FILE, KNOWN_MACHINES } from '../../src/core/memory/home-raise.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { recordId } from '../../src/core/memory/record.ts';
 import { oneLine } from '../../src/core/one-line.ts';
@@ -36,17 +37,16 @@ import { homeGit, readBlobs } from './home-git.ts';
 import { isSyncOn } from './settings.ts';
 import { readOwnRef, typedPath } from './sync-folder.ts';
 
+export { FORMAT_FILE, KNOWN_MACHINES };
+
 /** Where the machines' refs are on the remote, one by the name of each machine. */
 export const MACHINES = 'refs/kalfa/machines/';
-/** The same in a home, as they were at the last fetch. */
-export const KNOWN_MACHINES = 'refs/remotes/kalfa/machines/';
 
-/** Where the unfinished code is on the remote: `<machine>/<checkout>`, each with one commit without a parent that holds the git bundle. No fetch asks for it but that of `kalfa pickup`. */
+/** Where the unfinished code is on the remote: `<machine>/<checkout>`, each with one commit without a parent that holds the git bundle. No fetch asks for it but that of `kalfa sync pickup`. */
 export const CODE = 'refs/kalfa/code/';
 export const CODE_FILE = 'code.bundle';
 
-/** The files of a machine's ref: the number of the home's format, and the state; then a folder for each checkout with unfinished code, which has the manifest of its bundle, or says that it has none. */
-export const FORMAT_FILE = 'format.yaml';
+/** The files of a machine's ref beside FORMAT_FILE, the number of their format: the state; then a folder for each checkout with unfinished code, which has the manifest of its bundle, or says that it has none. */
 export const STATE_FILE = 'machine.yaml';
 export const BUNDLES = 'bundles';
 export const MANIFEST_FILE = 'bundle.yaml';
@@ -271,7 +271,7 @@ export const twinLine = ({ name, problem }: OtherMachine): string => `The remote
 /** A machine that said nothing for this long has no line at a session start. */
 const SILENT_MS = 30 * 24 * 3_600_000;
 
-/** The lines on the other machines, for a session start and `kalfa doctor`. */
+/** The lines on the other machines, for a session start and `kalfa setup doctor`. */
 export function machinesLines({ others, twin }: Machines, now = new Date()): string[] {
 	return [...others.filter(({ at }) => now.getTime() - Date.parse(at) < SILENT_MS).map((machine) => machineLine(machine, { now })), ...(twin ? [`${twinLine(twin)} ${twinHelp(twin.name)}`] : [])];
 }

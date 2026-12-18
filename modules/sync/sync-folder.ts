@@ -32,7 +32,7 @@ export const seenPath = (home: string, key: string): string => join(folder(home)
 export const codeDir = (home: string): string => join(folder(home), 'code');
 /** The repository that has what this machine last sent of itself and of its code (sent-refs.ts). Not the home, which would keep each of these objects. */
 export const sentDir = (home: string): string => join(folder(home), 'sent.git');
-/** The lock of the one `kalfa pickup` that runs, its folder, which each run makes anew, and the worktree that it is making (new-worktree.ts). */
+/** The lock of the one `kalfa sync pickup` that runs, its folder, which each run makes anew, and the worktree that it is making (new-worktree.ts). */
 export const pickupLockPath = (home: string): string => join(folder(home), 'pickup.lock');
 export const pickupDir = (home: string): string => join(folder(home), 'pickup');
 export const makingPath = (home: string): string => join(folder(home), 'making.json');

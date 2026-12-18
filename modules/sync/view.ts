@@ -24,7 +24,7 @@ export const ARRIVE_GAP_MS = 2 * 60_000;
 
 /** A reason can name every file that cannot be read. */
 const REASON_MAX = 300;
-/** The files of a stop that the line names; kalfa sync shows them all. */
+/** The files of a stop that the line names; kalfa sync now shows them all. */
 const FILES_SHOWN = 5;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -35,7 +35,7 @@ const reason = (text: string): string => oneLine(text, REASON_MAX).replace(/\.$/
 function stopLine({ at, files }: Stop, now: Date): string {
 	const named = files.slice(0, FILES_SHOWN).map(({ path, why }) => `${path} (${why})`);
 	const more = files.length > named.length ? ` and ${files.length - named.length} more` : '';
-	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: kalfa sync shows both texts and what to do.`;
+	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: kalfa sync now shows both texts and what to do.`;
 }
 
 /** How the sync of this machine stands and what the others last said, without a sync. `busy`: another process is at one that this session did not wait for. `project`: the one of the session, whose code is named first. */
@@ -43,7 +43,7 @@ export function syncView(env: NodeJS.ProcessEnv, { now = new Date(), busy = fals
 	return { ...ownView(env, now, busy), ...othersView(env, now, project) };
 }
 
-/** The bundles of other machines that a session start names, and the ones of this machine that did not go out; kalfa pickup and kalfa away name them all. */
+/** The bundles of other machines that a session start names, and the ones of this machine that did not go out; kalfa sync pickup and kalfa sync away name them all. */
 const CODE_SHOWN = 4;
 
 /** At most CODE_SHOWN lines, and how many more there are. */
@@ -57,8 +57,8 @@ function othersView(env: NodeJS.ProcessEnv, now: Date, project: string | undefin
 		const found = codeThere(env, machines);
 		const code = [...found.filter(isOwn), ...found.filter((other) => !isOwn(other))];
 		const fault = machines.twin ? undefined : unsentLine(env);
-		const held = [...(fault ? [fault] : []), ...firstLines(heldHere(env), 'kalfa away')];
-		const lines = [...machinesLines(machines, now), ...firstLines(code.map((other) => codeLine(other, now)), 'kalfa pickup')];
+		const held = [...(fault ? [fault] : []), ...firstLines(heldHere(env), 'kalfa sync away')];
+		const lines = [...machinesLines(machines, now), ...firstLines(code.map((other) => codeLine(other, now)), 'kalfa sync pickup')];
 		return { ...(held.length && { held }), ...(lines.length && { machines: lines }), ...(code.length && { code: codeElsewhere(code) }) };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
@@ -92,7 +92,7 @@ function ownView(env: NodeJS.ProcessEnv, now: Date, busy: boolean): SyncView {
 	const held = waiting > 0 && unsent !== undefined;
 	const waits = waiting ? `${plural(waiting, 'commit')} ${waiting === 1 ? 'waits' : 'wait'} here${held ? `, because the last push did not go through: ${reason(unsent)}${wayOut ? `. ${wayOut}` : ''}` : ''}` : 'nothing waits here';
 	if (busy) return { line: `Shared home: ${last}; ${waits}. Another sync is still at work, so what another machine sent since can be missing here.` };
-	if (fault) return { line: `Shared home: ${last}; ${waits}. What another machine sent since is not here, because the last try did not come to its end: ${reason(fault)}. kalfa sync tries again at once.` };
+	if (fault) return { line: `Shared home: ${last}; ${waits}. What another machine sent since is not here, because the last try did not come to its end: ${reason(fault)}. kalfa sync now tries again at once.` };
 	return { line: `Shared home: ${last}; ${waits}.`, short: held ? undefined : `Shared home ${last}${waiting ? `, ${waits}` : ''}` };
 }
 

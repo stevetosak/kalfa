@@ -72,7 +72,7 @@ export function branchOf(git: Git, { gitDir }: GitPaths): BranchHead | undefined
 	const unmerged = [...new Set(git.paths(['ls-files', '--unmerged', '-z']).map((entry) => shownPath(entry.slice(entry.indexOf('\t') + 1))))];
 	if (unmerged.length) throw new NoBundle(`git could not merge ${unmerged.join(', ')}`);
 	const [head, headAt] = linesOf(git.run(['show', '--no-patch', '--no-show-signature', '--format=%H%n%cI', 'HEAD'])) as [string, string];
-	if (moveIn(gitDir, { branch, head })) throw new NoBundle(`a kalfa pickup was stopped half way there; kalfa pickup ${branch} finishes it`);
+	if (moveIn(gitDir, { branch, head })) throw new NoBundle(`a kalfa sync pickup was stopped half way there; kalfa sync pickup ${branch} finishes it`);
 	return { branch, head, headAt: new Date(headAt).toISOString() };
 }
 

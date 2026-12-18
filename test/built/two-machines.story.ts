@@ -2,7 +2,7 @@
 // Operator's work stops on one machine and goes on on the other and back, with
 // its memory, its requests and the code that nobody committed. Each step is
 // what a person, an agent or booster does, in processes of the built kalfa and
-// through the hooks that `kalfa install` wrote; the parts have tests of their
+// through the hooks that `kalfa setup install` wrote; the parts have tests of their
 // own in modules/sync. Every text of the Local projects has the word LOCAL, so
 // the remote can be searched for it at the end.
 import assert from 'node:assert/strict';
@@ -69,15 +69,15 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		mkdirSync(one.local, { recursive: true });
 		writeFileSync(join(one.local, 'agents.yaml'), registry({ heron: HERON, ibis: IBIS, [`${LOCAL}-camp`]: CAMP, [`${LOCAL}-den`]: DEN }));
 		main = one.session('main-1', { dir: heronOf.one, agent: 'heron' });
-		main.kalfa(['rule', 'add', '--layer', 'personal', '--id', 'short-lines', '--summary', 'Keep each line short']);
-		main.kalfa(['rule', 'add', '--layer', 'personal', '--id', 'count-eggs', '--summary', 'How eggs are counted', '--skill', 'Use when you count eggs'], 'Count them twice.');
+		main.kalfa(['rules', 'add', '--layer', 'personal', '--id', 'short-lines', '--summary', 'Keep each line short']);
+		main.kalfa(['rules', 'add', '--layer', 'personal', '--id', 'count-eggs', '--summary', 'How eggs are counted', '--skill', 'Use when you count eggs'], 'Count them twice.');
 		main.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'personal', '--id', 'birds-fly', '--summary', 'Birds fly'], 'Most of them.');
 		main.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'project', '--id', 'herons-wade', '--summary', 'Herons wade'], 'In still water.');
 
 		camp = one.session('camp-1', { dir: join(one.home, `work/${LOCAL}-camp`), agent: `${LOCAL}-camp`, role: 'worker' });
 		camp.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'project', '--id', `${LOCAL}-naps`, '--summary', `The ${LOCAL} naps`], `A ${LOCAL} sleeps at noon.`);
-		camp.kalfa(['task', 'start', `Feed the ${LOCAL}`, '--done-when', `the ${LOCAL} is fed`, '--task', `feed-the-${LOCAL}`]);
-		camp.kalfa(['request', 'new', '--to', `${LOCAL}-den`, '--summary', `A den for the ${LOCAL}`], `The ${LOCAL} is cold.`);
+		camp.kalfa(['planner', 'task', 'start', `Feed the ${LOCAL}`, '--done-when', `the ${LOCAL} is fed`, '--task', `feed-the-${LOCAL}`]);
+		camp.kalfa(['agents', 'request', 'new', '--to', `${LOCAL}-den`, '--summary', `A den for the ${LOCAL}`], `The ${LOCAL} is cold.`);
 		putCard(one, camp.dir, 'card-1', `Buy leaves for the ${LOCAL}`);
 		putCard(one, heronOf.one, 'card-2', 'Look at the far bank');
 		one.calls();
@@ -89,7 +89,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.match(preview, /The secret scan found nothing in it/);
 		assert.equal(existsSync(one.shared), false);
 		assert.match(one.syncInit(SHARE, '--yes'), /The Shared home is in step: 1 commit went to the remote/);
-		one.kalfa(one.home, ['install']);
+		one.kalfa(one.home, ['setup', 'install']);
 		assert.equal(git(w.memory, 'rev-list', '--count', 'memory'), '1');
 		assert.equal(tip(), headOf(one));
 	});
@@ -101,7 +101,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		const before = filesOf(two.local);
 		two.syncInit(SHARE);
 		two.syncInit(SHARE, '--yes');
-		two.kalfa(two.home, ['install']);
+		two.kalfa(two.home, ['setup', 'install']);
 		assert.deepEqual(filesOf(two.local), before, 'its own home stays as it was');
 		assert.deepEqual(filesOf(two.shared), filesOf(one.shared));
 		assert.match(readFileSync(join(two.home, '.claude/rules/kalfa-personal/always.md'), 'utf8'), /Keep each line short/);
@@ -111,9 +111,9 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		one.timePasses();
 		assert.match(main.starts().context, /Machine two: last synced this minute; no worker, orchestrator or request session in work/);
 		main.gets('Make the nest bigger, and cut the reeds');
-		main.kalfa(['worker', '--branch', 'feat/nest', 'Make the nest bigger', '--done-when', 'the nest holds four eggs']);
+		main.kalfa(['agents', 'worker', '--branch', 'feat/nest', 'Make the nest bigger', '--done-when', 'the nest holds four eggs']);
 		worker = one.started();
-		main.kalfa(['worker', '--branch', 'feat/reeds', 'Cut the reeds', '--done-when', 'the reeds are cut']);
+		main.kalfa(['agents', 'worker', '--branch', 'feat/reeds', 'Cut the reeds', '--done-when', 'the reeds are cut']);
 		reeds = one.started();
 		await main.turnEnds();
 
@@ -122,10 +122,10 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		worker.writes({ 'nest.txt': 'twigs\nmore twigs\n' });
 		worker.git('commit', '-qam', 'a wider nest');
 		await worker.closesSection('The nest is wider', { found: 'it leans', decisions: 'four eggs, not six', next: 'ask for a branch, then line the nest' });
-		worker.kalfa(['request', 'new', '--to', 'ibis', '--summary', 'A branch for the nest'], 'Please hold the nest.');
+		worker.kalfa(['agents', 'request', 'new', '--to', 'ibis', '--summary', 'A branch for the nest'], 'Please hold the nest.');
 		const asked = one.started();
 		asked.starts();
-		asked.kalfa(['request', 'take', THREAD]);
+		asked.kalfa(['agents', 'request', 'take', THREAD]);
 		await asked.turnEnds();
 
 		worker.compacts('The lining is half done.');
@@ -142,7 +142,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		camp.starts();
 		camp.gets(`How is the ${LOCAL}?`);
 		await camp.closesSection(`The ${LOCAL} eats`, { found: `the ${LOCAL} likes leaves`, next: `more leaves for the ${LOCAL}` }, '--task', `feed-the-${LOCAL}`);
-		camp.kalfa(['rule', 'add', '--layer', 'personal', '--id', `${LOCAL}-rule`, '--summary', `Wake no ${LOCAL}`]);
+		camp.kalfa(['rules', 'add', '--layer', 'personal', '--id', `${LOCAL}-rule`, '--summary', `Wake no ${LOCAL}`]);
 		camp.kalfa(['memory', 'add', '--type', 'fact', '--layer', 'personal', '--id', `${LOCAL}-fact`, '--summary', `A ${LOCAL} has four feet`]);
 		camp.writes({ 'nest.txt': `a bed for the ${LOCAL}\n` });
 		const before = tip();
@@ -158,25 +158,25 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		here = two.session('main-2', { dir: heronOf.two, agent: 'heron' });
 		const { context } = here.starts();
 		assert.match(context, /Machine one: last synced this minute; in work: a worker on Task feat-nest \(heron\), a worker on Task feat-reeds \(heron\), a request session on request a-branch-for-the-nest \(ibis\)/);
-		assert.match(context, /Unfinished code on one: heron, branch feat\/nest \(Task feat-nest\): 1 commit that origin does not have and edits, .*; 1 file that git does not know is there alone\. To go on with it here: kalfa pickup feat\/nest/);
+		assert.match(context, /Unfinished code on one: heron, branch feat\/nest \(Task feat-nest\): 1 commit that origin does not have and edits, .*; 1 file that git does not know is there alone\. To go on with it here: kalfa sync pickup feat\/nest/);
 		assert.match(context, /- feat-nest: Make the nest bigger\n {2}Held on one, another machine: .*\n {2}Not here: the branch feat\/nest is not on this machine, nor on origin .*\n {2}Next: ask for a branch, then line the nest/);
 		assert.match(context, /Herons wade/);
 		ibis = two.session('main-3', { dir: join(two.home, 'code/birds/ibis'), agent: 'ibis' });
 		assert.match(ibis.starts().context, /- a-branch-for-the-nest \(taken, heron → ibis\) \[taken on one, asked on one\]/);
 	});
 
-	await step('nothing starts on two by itself; kalfa pickup brings the code, and --here the Task and the request', async () => {
-		assert.match(here.refused(['worker', '--branch', 'feat/nest', 'Make the nest bigger', '--done-when', 'x']), /held by booster session main-1 on one, another machine, so nothing starts for it here/);
-		assert.match(ibis.refused(['request', 'nudge', THREAD]), /held by booster session .* on one, another machine/);
+	await step('nothing starts on two by itself; kalfa sync pickup brings the code, and --here the Task and the request', async () => {
+		assert.match(here.refused(['agents', 'worker', '--branch', 'feat/nest', 'Make the nest bigger', '--done-when', 'x']), /held by booster session main-1 on one, another machine, so nothing starts for it here/);
+		assert.match(ibis.refused(['agents', 'request', 'nudge', THREAD]), /held by booster session .* on one, another machine/);
 		assert.deepEqual(two.calls(), []);
 
 		const picked = await here.picksUp('feat/nest');
 		assert.match(picked, /These files stayed on one, since git does not know them there: sketch\.txt/);
-		assert.match(picked, /To go on with it here: kalfa worker --branch feat\/nest --here/);
+		assert.match(picked, /To go on with it here: kalfa agents worker --branch feat\/nest --here/);
 		assert.equal(inUse(two), 'one');
 		here.gets('Go on with the nest here');
 		assert.equal(inUse(two), 'two');
-		here.kalfa(['worker', '--branch', 'feat/nest', '--here']);
+		here.kalfa(['agents', 'worker', '--branch', 'feat/nest', '--here']);
 		went = two.started();
 		assert.equal(went.reads('nest.txt'), 'twigs\nmore twigs\nhalf a lining\n');
 		assert.equal(went.reads('lining.txt'), 'moss\n');
@@ -184,16 +184,16 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.equal(went.git('diff', '--cached', '--name-only'), '', 'the edits are no part of a commit yet');
 		assert.deepEqual(['sketch.txt', 'own.env'].map((file) => existsSync(join(went.dir, file))), [false, false]);
 		assert.match(went.starts().context, /- feat-nest: Make the nest bigger \(2 Section\(s\)\)/);
-		const checkpoint = /Last Checkpoint: .*: (\S+\.md)$/m.exec(went.kalfa(['recap']))?.[1];
+		const checkpoint = /Last Checkpoint: .*: (\S+\.md)$/m.exec(went.kalfa(['planner', 'recap']))?.[1];
 		assert.match(readFileSync(checkpoint!, 'utf8'), /The lining is half done/);
 
-		ibis.kalfa(['request', 'nudge', THREAD, '--here']);
+		ibis.kalfa(['agents', 'request', 'nudge', THREAD, '--here']);
 		const answers = two.started();
 		answers.starts();
-		answers.kalfa(['request', 'worker', THREAD, '--branch', 'feat/oak', 'Find a branch', '--done-when', 'the branch holds']);
+		answers.kalfa(['agents', 'worker', '--for', THREAD, '--branch', 'feat/oak', 'Find a branch', '--done-when', 'the branch holds']);
 		const climber = two.started();
 		await climber.closesTask('feat-oak', 'the oak carries it');
-		answers.kalfa(['request', 'answer', THREAD], 'The third branch of the oak.');
+		answers.kalfa(['agents', 'request', 'answer', THREAD], 'The third branch of the oak.');
 		await here.turnEnds();
 		assert.equal(tip(), headOf(two));
 	});
@@ -205,8 +205,8 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		went.git('add', 'nest.txt', 'lining.txt');
 		went.git('commit', '-qm', 'the lining');
 		await went.closesSection('The nest is lined', { found: 'moss is warm', next: 'count the eggs' });
-		here.kalfa(['rule', 'change', 'short-lines', '--summary', 'Keep each line under eighty characters']);
-		here.kalfa(['rule', 'change', 'count-eggs'], 'Count them three times.');
+		here.kalfa(['rules', 'change', 'short-lines', '--summary', 'Keep each line under eighty characters']);
+		here.kalfa(['rules', 'change', 'count-eggs'], 'Count them three times.');
 		await went.turnEnds();
 		assert.match(here.starts().context, /Shared home: last synced .*; \d commits wait here\. What another machine sent since is not here, because the last try did not come to its end: .*Network is unreachable/);
 		w.memoryIs('there');
@@ -229,7 +229,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.match(context, /the secret scan found what must not leave this machine: projects\/.*\/tasks\/feat-nest\.md, line \d+ \(github\)/);
 		assert.ok(!context.includes(secret));
 		two.edit(taskFile(two, 'feat-nest'), secret, 'what the vault holds');
-		assert.match(here.kalfa(['sync']), /The Shared home is in step/);
+		assert.match(here.kalfa(['sync', 'now']), /The Shared home is in step/);
 		assert.equal(tip(), headOf(two));
 	});
 
@@ -249,12 +249,12 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 	});
 
 	await step('the code comes back over the old edits, which are kept, and the Task closes with a push', async () => {
-		assert.match(back.refused(['pickup', 'feat/nest']), /booster session .* \(worker\) works in .*, so nothing was changed there/);
+		assert.match(back.refused(['sync', 'pickup', 'feat/nest']), /booster session .* \(worker\) works in .*, so nothing was changed there/);
 		one.closes(worker.id);
 		assert.match(await back.picksUp('feat/nest'), /What was here before is kept for 30 days under refs\/kalfa\/kept\/feat\/nest\//);
 		assert.equal(inUse(one), 'two');
 		back.gets('Finish the nest');
-		back.kalfa(['worker', '--branch', 'feat/nest', '--here']);
+		back.kalfa(['agents', 'worker', '--branch', 'feat/nest', '--here']);
 		last = one.started();
 		assert.equal(last.dir, worker.dir);
 		assert.equal(last.reads('nest.txt'), 'twigs\nmore twigs\na lining\nthree eggs, counted\n');
@@ -263,16 +263,16 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.equal(last.git('show', `${kept}:nest.txt`), 'twigs\nmore twigs\nhalf a lining');
 
 		last.starts();
-		const handoff = last.kalfa(['task', 'show', '--handoff', '--task', 'feat-nest']);
+		const handoff = last.kalfa(['planner', 'task', 'show', '--handoff', '--task', 'feat-nest']);
 		assert.match(handoff, /Sections closed: The nest is measured; The nest is wider; The nest is lined; The eggs are counted/);
 		assert.match(handoff, /Next: a fourth egg, then close the Task/);
-		assert.match(last.kalfa(['request', 'show', THREAD]), /The third branch of the oak/);
-		last.kalfa(['request', 'done', THREAD]);
+		assert.match(last.kalfa(['agents', 'request', 'show', THREAD]), /The third branch of the oak/);
+		last.kalfa(['agents', 'request', 'done', THREAD]);
 		last.writes({ 'nest.txt': 'twigs\nmore twigs\na lining\nfour eggs\n' });
 		last.git('commit', '-qam', 'the fourth egg');
 		last.git('push', '-q', 'origin', 'feat/nest');
 		await last.closesTask('feat-nest', 'four eggs lie in it');
-		last.kalfa(['task', 'reconciled', '--task', 'feat-nest']);
+		last.kalfa(['planner', 'task', 'reconciled', '--task', 'feat-nest']);
 		assert.ok(one.calls().some((line) => line.startsWith(`prompt ${back.id} kalfa worker result `)), 'its result comes to the session that went on with it');
 		await last.turnEnds();
 		one.closes(last.id);
@@ -294,7 +294,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		await here.turnEnds();
 		assert.equal(went.git('rev-parse', 'HEAD'), git(origins[0]!, 'rev-parse', 'feat/nest'));
 		assert.deepEqual([codeOf(one), codeOf(two)], [[], []]);
-		assert.match(here.kalfa(['pickup']), /No other machine has unfinished code that is not here/);
+		assert.match(here.kalfa(['sync', 'pickup']), /No other machine has unfinished code that is not here/);
 		assert.doesNotMatch(here.starts().context, /went on on one/);
 	});
 
@@ -311,7 +311,7 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.match(context, /Shared home: .*tasks\/feat-reeds\.md/s);
 		assert.deepEqual(filesOf(two.shared), before, 'the live files stay');
 
-		const told = here.refused(['sync']);
+		const told = here.refused(['sync', 'now']);
 		const path = /(\/\S*\/merge)\b/.exec(told)?.[1];
 		assert.ok(path, told);
 		// The Sections of both in the order of their times, with one Next for the two.
@@ -319,20 +319,22 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		const [far, near] = [2, 3].map((side) => git(path, 'show', `:${side}:${file}`).split('\n## ')) as [string[], string[]];
 		writeFileSync(join(path, file), `${[far[0], near[1]!.replace('cut the far ones', 'the far ones, in autumn'), far[1]!.replace('wait for autumn', 'the far ones, in autumn')].join('\n## ')}\n`);
 		git(path, 'add', file);
-		here.kalfa(['sync']);
+		here.kalfa(['sync', 'now']);
 		one.timePasses();
 		back.starts();
-		for (const machine of [one, two]) assert.match(machine.kalfa(machine === one ? heronOf.one : heronOf.two, ['task', 'show', '--handoff', '--task', 'feat-reeds']), /Sections closed: The near reeds are cut; The far reeds are looked at\n[^]*Next: the far ones, in autumn/);
+		for (const machine of [one, two]) assert.match(machine.kalfa(machine === one ? heronOf.one : heronOf.two, ['planner', 'task', 'show', '--handoff', '--task', 'feat-reeds']), /Sections closed: The near reeds are cut; The far reeds are looked at\n[^]*Next: the far ones, in autumn/);
 	});
 
 	await step('at the end both machines hold the same, find no fault, and the remote has nothing of a Local project, no path of a HOME and not the secret', async () => {
 		await back.turnEnds();
-		here.kalfa(['sync']);
-		back.kalfa(['sync']);
+		here.kalfa(['sync', 'now']);
+		back.kalfa(['sync', 'now']);
 		assert.deepEqual(filesOf(two.shared), filesOf(one.shared));
 		assert.equal(headOf(two), headOf(one));
 		for (const [machine, dir] of [[one, heronOf.one], [two, heronOf.two], [one, camp.dir]] as const) {
-			const doctor = machine.kalfa(dir, ['doctor']);
+			// A core Module is in every build, also of a repository that named none.
+			machine.kalfa(dir, ['setup', 'build']);
+			const doctor = machine.kalfa(dir, ['setup', 'doctor']);
 			assert.doesNotMatch(doctor, /problem|waiting|wait here/);
 			assert.match(doctor, /Shared home: last synced this minute; nothing waits here/);
 			assert.equal(machine.kalfa(dir, ['memory', 'lint']).trim(), 'no findings');

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { requestsModule } from '../modules/requests/handlers.ts';
+import { agentsModule } from '../modules/agents/handlers.ts';
 import { isAgentPrompt } from '../src/core/agent-host.ts';
 import { continuePrompt } from '../src/core/continue-word.ts';
 import { writeMachineEventTable } from '../src/core/fast-path.ts';
@@ -34,7 +34,7 @@ const env = { ...process.env, ...noSession, ...machine, KALFA_NODE: stub };
 
 function shimRuns(cwd: string, event: string, extra: NodeJS.ProcessEnv = {}): boolean {
 	const out = execFileSync('bash', [shim, 'fake', event], { cwd, input: '{"x":1}', env: { ...env, ...extra } }).toString();
-	if (out) assert.equal(out, `ran ${join(bin, 'kalfa.mjs')} hook fake ${event}\n{"x":1}`);
+	if (out) assert.equal(out, `ran ${join(bin, 'kalfa.mjs')} setup hook fake ${event}\n{"x":1}`);
 	return out !== '';
 }
 
@@ -161,7 +161,7 @@ test('a prompt starts Node while a result waits for its booster session, or for 
 
 test('a prompt that names a result starts Node also when the result is gone, so the late one can be stopped; no other prompt does', () => {
 	const dirs = machineSettings();
-	writeMachineEventTable(dirs, [requestsModule]);
+	writeMachineEventTable(dirs, [agentsModule]);
 	const root = tempRepo();
 	const runs = (prompt: string) =>
 		execFileSync('bash', [shim, 'fake', 'prompt.submit'], { cwd: root, input: JSON.stringify({ session_id: 's', prompt }), env: { ...env, ...dirs, BOOSTER_SESSION_ID: 's1' } }).toString() !== '';
@@ -195,7 +195,7 @@ test('a project table older than the machine settings starts Node', () => {
 	assert.equal(shimRuns(root, 'tool.after', dirs), true);
 });
 
-test('with the PATH of an app, which has no Node, the shim runs the one kalfa install recorded', () => {
+test('with the PATH of an app, which has no Node, the shim runs the one kalfa setup install recorded', () => {
 	const dirs = machineSettings('');
 	writeFileSync(join(dirs.XDG_CONFIG_HOME!, 'kalfa', 'node'), `${stub}\n`);
 	const bare = { ...dirs, PATH: pathOf('bash', 'cat', 'readlink'), KALFA_NODE: undefined };
@@ -225,7 +225,7 @@ test("a turn's end starts no Node where no Module waits for it; where one does, 
 	assert.ok(!existsSync(ended) && took < 1_000, `the hook took ${took} ms`);
 	for (const end = Date.now() + 10_000; !existsSync(ended) && Date.now() < end; ) await new Promise((resolve) => setTimeout(resolve, 50));
 	const [args, input, leads] = readFileSync(ended, 'utf8').split('\n');
-	assert.equal(args, `${join(bin, 'kalfa.mjs')} hook fake turn.end`);
+	assert.equal(args, `${join(bin, 'kalfa.mjs')} setup hook fake turn.end`);
 	assert.equal(input!.length, 200_000 + '{"text":""}'.length);
 	assert.equal(leads, '1');
 });
@@ -243,7 +243,7 @@ const UNTYPED = [
 	'\n  <cross-session-message from="uds:/run/x.sock">hello</cross-session-message>',
 	'<agent-message from="a1">done</agent-message>',
 ];
-const TYPED = ['continue', 'c', '/where-was-i', 'say "kalfa worker: x" to it', '"prompt":"kalfa worker: x"', 'kalfa worker feat-x is done?', 'kalfa request list', '<div> is too wide', 'continue: the other one', 'a\nkalfa worker: b', ''];
+const TYPED = ['continue', 'c', '/where-was-i', 'say "kalfa worker: x" to it', '"prompt":"kalfa worker: x"', 'kalfa agents worker feat-x is done?', 'kalfa agents request list', '<div> is too wide', 'continue: the other one', 'a\nkalfa worker: b', ''];
 
 test('the prompts that nobody typed are the ones that kalfa or the harness makes', () => {
 	const isUntyped = (prompt: string) => new RegExp(UNTYPED_PROMPT.replace('[[:space:]]', '\\s')).test(JSON.stringify({ session_id: 's', cwd: '/repo', prompt }));

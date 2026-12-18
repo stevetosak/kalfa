@@ -10,7 +10,7 @@ import { parseVersioned, type VersionedFormat } from '../versioned-file.ts';
 /**
  * What a record file can hold. A Hub maps one subject with links to its
  * records (ADR 0003). `rule` is only read: the records of the old Standing
- * memory, until `kalfa rule migrate` moves them into the Rule packs.
+ * memory, until `kalfa rules migrate` moves them into the Rule packs.
  */
 export const RECORD_TYPES = ['fact', 'decision', 'open', 'hub', 'rule'] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
@@ -22,7 +22,7 @@ export type NewRecordType = (typeof NEW_RECORD_TYPES)[number];
 export const isNewRecordType = (type: string): type is NewRecordType => (NEW_RECORD_TYPES as readonly string[]).includes(type);
 
 /** Why a write refuses the rule type, and where a rule goes instead. */
-export const RULE_IS_NOT_MEMORY = 'a rule is not a Memory record (ADR 0003): write it with kalfa rule add --layer personal|project';
+export const RULE_IS_NOT_MEMORY = 'a rule is not a Memory record (ADR 0003): write it with kalfa rules add --layer personal|project';
 
 /**
  * Only `active` records load. `proposed` is only read: the records that waited

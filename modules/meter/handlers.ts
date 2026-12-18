@@ -37,7 +37,7 @@ const settings = z.strictObject({
 /** What the Operator can do instead of writing the whole context again. */
 export function freshStart(project: Project | undefined, env: NodeJS.ProcessEnv): string {
 	const record = project && ownOpenTask(project.root, env);
-	if (record) return `Task ${record.id} is open: record the Section with \`kalfa section close\`, then /clear shows its brief and \"continue\" loads its Handoff in a fresh, small session.`;
+	if (record) return `Task ${record.id} is open: record the Section with \`kalfa planner section close\`, then /clear shows its brief and \"continue\" loads its Handoff in a fresh, small session.`;
 	return '/clear starts a fresh, small session.';
 }
 
@@ -192,7 +192,7 @@ export function sectionClose(event: CoreEvent, context: HandlerContext, deps: Re
 /** Auto mode at a Task close: the Reset follows the Cleanup, when the turn ends; the session then goes on. */
 export function taskClose(event: CoreEvent, context: HandlerContext, deps: ResetDeps): HandlerResult | undefined {
 	if (event.name !== 'task.close' || event.subagent) return undefined;
-	// The Task of a worker or an orchestrator is its whole work: no next work to go on with, and the requests Module closes the session when it is done.
+	// The Task of a worker or an orchestrator is its whole work: no next work to go on with, and the agents Module closes the session when it is done.
 	if (taskRoleOf(context.env)) return undefined;
 	const { refused } = startReset(pointOf(event, context, event.task, 'task'), deps);
 	if (refused) return undefined;

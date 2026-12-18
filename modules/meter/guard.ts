@@ -76,7 +76,7 @@ export function largeLevel(context: number): number {
 }
 
 /** What Auto mode does, for the agent: at session start and in the note at a large context. */
-export const AUTO_RULE = `Close a Section (\`kalfa section close\`) at each logical end, with what the next work needs in Found and Next. Where the work moves to another subject or part, pass \`--switch\`: from ${k(RESET_FROM)} this session then resets (/clear) when your turn ends, without the Operator, and goes on by itself from the Next; a Task close resets it the same way, and \`kalfa meter reset\` at another break. When the next step waits for the Operator (a question, a yes, a test), write it in the Next: the new session asks it at once. Never ask the Operator to compact.`;
+export const AUTO_RULE = `Close a Section (\`kalfa planner section close\`) at each logical end, with what the next work needs in Found and Next. Where the work moves to another subject or part, pass \`--switch\`: from ${k(RESET_FROM)} this session then resets (/clear) when your turn ends, without the Operator, and goes on by itself from the Next; a Task close resets it the same way, and \`kalfa meter reset\` at another break. When the next step waits for the Operator (a question, a yes, a test), write it in the Next: the new session asks it at once. Never ask the Operator to compact.`;
 
 /** The rule in one short line for session start, where every character counts against the harness's hook cap. */
 export const AUTO_START = `Auto mode (kalfa meter): close a Section at each logical end; from ${k(RESET_FROM)}, \`--switch\` (the work moves on) or a Task close resets this session when your turn ends, and it goes on by itself from the Next, asking at once what waits for the Operator. Never ask the Operator to compact.`;
@@ -89,7 +89,7 @@ export function largeNote(context: number): string {
 /** The note at a new level, outside Auto mode: the size, and to keep the Task Record current. */
 export function meterNote(context: number, level: number, compactAt: number): string {
 	if (level === 1) {
-		return `Context: ${k(context)} tokens (compact point ${k(compactAt)}). Every request re-sends all of it. Close a Section at each logical end (\`kalfa section close\` if a Task is open), with what the next work needs in Found and Next. The Operator compacts when they choose: do not ask them to. Do not hand off.`;
+		return `Context: ${k(context)} tokens (compact point ${k(compactAt)}). Every request re-sends all of it. Close a Section at each logical end (\`kalfa planner section close\` if a Task is open), with what the next work needs in Found and Next. The Operator compacts when they choose: do not ask them to. Do not hand off.`;
 	}
 	return `Context: ${k(context)} tokens, past the compact point. Keep the Task Record current: close a Section at the next logical end. Do not ask the Operator to compact. Do not hand off.`;
 }

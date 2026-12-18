@@ -11,4 +11,5 @@ plans:
   - docs/plan-agent-per-repository.md
   - docs/plan-memory-sync.md
   - docs/plan-introspection.md
+  - docs/plan-planner-module.md
   - docs/plan-cli-shape.md

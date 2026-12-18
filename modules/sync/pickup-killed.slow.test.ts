@@ -1,4 +1,4 @@
-// A `kalfa pickup` that is killed, at each command of git that changes the
+// A `kalfa sync pickup` that is killed, at each command of git that changes the
 // checkout or its repository for good: the same command again finishes it, and nothing of the first run is left. git is a
 // program in front of the real one that ends kalfa before one of its commands,
 // or in the middle of one that writes files.
@@ -63,7 +63,7 @@ interface Kill {
 	mode: 'before' | 'within';
 }
 
-/** Runs `kalfa pickup feat/x` on machines that stay as they are for each run. */
+/** Runs `kalfa sync pickup feat/x` on machines that stay as they are for each run. */
 function killer(root: string, { env, app }: Place) {
 	const dir = join(root, 'kill');
 	const bin = join(dir, 'bin');

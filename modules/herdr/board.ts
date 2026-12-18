@@ -1,7 +1,7 @@
 // The board: every agent session Herdr runs, across its workspaces, joined
 // with the Task its pane works on and the usage of its harness session. Herdr
 // gives the workspaces, tabs, panes and agents; the Task comes from the pane's
-// repository and branch, as `kalfa task` finds it; the context, idle time and
+// repository and branch, as `kalfa planner task` finds it; the context, idle time and
 // cache state come from the session's transcript, through its Adapter.
 // kalfa keeps no state of its own here. A workspace is finished when the
 // repositories of its panes have Task Records and none of them is open; it is
@@ -167,7 +167,7 @@ export function renderBoard(snapshot: Snapshot, lookups: Lookups, finished: Read
 		return [[head, ...agents.flatMap((a) => sessionLine(snapshot, a, lookups))].join('\n')];
 	});
 	const count = snapshot.agents.length;
-	const summary = `${count} agent session${count === 1 ? '' : 's'} in ${snapshot.workspaces.length} workspace${snapshot.workspaces.length === 1 ? '' : 's'}${finished.size ? `; ${finished.size} finished (kalfa board --clean)` : ''}.`;
+	const summary = `${count} agent session${count === 1 ? '' : 's'} in ${snapshot.workspaces.length} workspace${snapshot.workspaces.length === 1 ? '' : 's'}${finished.size ? `; ${finished.size} finished (kalfa herdr board --clean)` : ''}.`;
 	return [summary, ...blocks].join('\n\n');
 }
 
@@ -187,7 +187,7 @@ export function cleanWorkspaces(exec: HerdrExec, snapshot: Snapshot, finished: R
 			lines.push(`- ${where}: closed`);
 		}
 	}
-	if (!yes) lines.push('', 'Closing ends the sessions in them. After the Operator\'s yes: kalfa board --clean --yes');
+	if (!yes) lines.push('', 'Closing ends the sessions in them. After the Operator\'s yes: kalfa herdr board --clean --yes');
 	return lines;
 }
 

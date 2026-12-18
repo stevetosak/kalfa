@@ -2,7 +2,7 @@
 // worktree beside the home, never in the live files, and only a result whose
 // every file can be read leaves it. What git cannot join, and what it joins to
 // something that kalfa cannot read, waits there for a person: the agent joins
-// the texts with the Operator, and the next `kalfa sync` checks the result like
+// the texts with the Operator, and the next `kalfa sync now` checks the result like
 // any other. No rule joins two texts here.
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';

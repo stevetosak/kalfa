@@ -32,8 +32,10 @@ function placeLine({ key, shared }: NotesPlace): string {
 }
 
 export const notesCommand: Command = {
-	summary: "Name the folder that holds a Project's notes, for booster, which writes them",
-	usage: 'kalfa notes [<folder>… | --all] [--json]   (the place for the notes of the project in each folder, this one when none is given; --all: every place that holds notes)',
+	name: 'notes',
+	audience: 'program',
+	summary: 'The folder of the notes of a project, for booster',
+	usage: '[<folder>… | --all] [--json]   (the place for the notes of the project in each folder, this one when none is given; --all: every place that holds notes)',
 	async run(args, io) {
 		const { values, positionals } = parseCommandArgs(args, { ...jsonOption, all: { type: 'boolean' } }, true);
 		if (values.all && positionals.length) throw new UsageError('give folders or --all, not both');

@@ -1,10 +1,13 @@
 // A Module's code side: its handlers per Core event. Its declarative side
-// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa build`.
+// (skills, rules, Capabilities, pins) is `module.yaml`, read by `kalfa setup build`.
 import type { z } from 'zod';
 import type { Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';
 import type { CoreEvent, CoreEventName, HandlerResult } from './events.ts';
 import type { HomeSync } from './home-sync.ts';
+import { currentNames } from './listed-modules.ts';
+import { isCoreModule, type ModuleKind } from './module-source.ts';
+import { modulesRoot } from './package-root.ts';
 import type { Project } from './project.ts';
 import type { RuleLayouts } from './rules/session.ts';
 import type { Settings } from './settings.ts';
@@ -35,6 +38,8 @@ export type Handler = (event: CoreEvent, context: HandlerContext) => Promise<Han
 
 export interface ModuleDefinition {
 	name: string;
+	/** As in its `module.yaml`; the Dispatcher runs a core Module everywhere without a read of that file. */
+	kind?: ModuleKind;
 	handlers: Partial<Record<CoreEventName, Handler>>;
 	/**
 	 * Events whose handler failure stops the action instead of letting it pass
@@ -115,21 +120,21 @@ export function isWakeOnly(module: ModuleDefinition, name: CoreEventName, contex
 	}
 }
 
-/** What turns a Module on: the machine settings (in every repository) or the project file. */
-export type ModuleSwitch = 'machine' | 'project';
+/** What turns a Module on: that it is a core Module, the machine settings (in every repository) or the project file. */
+export type ModuleSwitch = 'core' | 'machine' | 'project';
 
-/** What turns the Module on here; empty when it is off. */
+/** The lists that turn the Module on here, also by a name of it that is gone. */
 export function moduleSwitches(name: string, project: Project | undefined, machine: Settings): ModuleSwitch[] {
 	const switches: ModuleSwitch[] = [];
-	if (machine.modules.includes(name)) switches.push('machine');
-	if (project?.file?.modules.includes(name)) switches.push('project');
+	if (currentNames(machine.modules).includes(name)) switches.push('machine');
+	if (currentNames(project?.file?.modules ?? []).includes(name)) switches.push('project');
 	return switches;
 }
 
-/** The Module runs here: the machine settings or the project file turn it on. */
-export function isModuleOn(name: string, project: Project | undefined, machine: Settings): boolean {
-	return moduleSwitches(name, project, machine).length > 0;
+/** The Module runs here: the machine settings or the project file turn it on, or it is a core Module. */
+export function isModuleOn(name: string, project: Project | undefined, machine: Settings, env: NodeJS.ProcessEnv): boolean {
+	return moduleSwitches(name, project, machine).length > 0 || isCoreModule(modulesRoot(env), name);
 }
 
-/** The Core's own handlers; they run in every repository, first. */
+/** The Core's own handlers; they run in every repository, before those of every Module. */
 export const CORE_MODULE = 'core';

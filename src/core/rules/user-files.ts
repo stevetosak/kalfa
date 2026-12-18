@@ -2,7 +2,7 @@
 // 0003). The rules folder the Adapter names is kalfa's alone, so kalfa writes
 // every file in it and removes every other; a skill-form rule is a link to its
 // folder in the pack, and only the links `install.yaml` records are kalfa's.
-// `kalfa install` writes them and records them; after that each `kalfa rule`
+// `kalfa setup install` writes them and records them; after that each `kalfa rules`
 // write and each session start write them again, so the next session has the
 // current rules.
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';

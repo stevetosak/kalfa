@@ -70,7 +70,7 @@ const headerSchema = z.strictObject({
 		.optional(),
 	/** The request thread a worker session's Task does the work of (ADR 0005); its close reports there. */
 	thread: recordId.optional(),
-	/** The session that started the worker or the orchestrator of this Task for the Operator's own work (`kalfa worker`, `kalfa orchestrator`); its close reports there. */
+	/** The session that started the worker or the orchestrator of this Task for the Operator's own work (`kalfa agents worker`, `kalfa agents orchestrator`); its close reports there. */
 	starter: hostSessionSchema.optional(),
 	/** The session that has this Task as its own where the Task has no branch, an orchestrator's or that of a worker with a name: the last one where it started more than once; it stays after the close. For readers of the record: the session itself finds its Task by its line of work (own-task.ts). */
 	session: hostSessionSchema.optional(),
@@ -340,7 +340,7 @@ export function handoffView(record: TaskRecord, more: readonly string[] = [], ma
 	const last = sections.at(-1);
 	const lines = [`Task ${record.id}: ${cut(header.goal)} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
 	if (header['done-when']) lines.push(`Done when: ${cut(header['done-when'])}`);
-	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa request show ${header.thread}); the Task's close reports there`);
+	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa agents request show ${header.thread}); the Task's close reports there`);
 	if (header.starter) lines.push(`Started by ${sessionWords(header.starter)}; the Task's close reports there`);
 	lines.push(`Record: ${record.path}`, ...more);
 	if (sections.length) lines.push(`Sections closed: ${cut(sections.map((s) => s.title).join('; '))}`);

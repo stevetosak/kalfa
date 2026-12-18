@@ -1,5 +1,5 @@
 // What the memory Module searches (ADR 0002): the Memory records and the
-// deferred items (the plans Module's list) of the layers a session sees, the
+// deferred items (the planner Module's list) of the layers a session sees, the
 // Task Records (the ones beside the open work, and the archive in the Memory
 // home), the repository's tracked Markdown and the old archives.
 // Each file becomes one or more chunks: a record or an item is one chunk, a Task Record
@@ -15,7 +15,7 @@ import { parseMemoryRecord } from '../../src/core/memory/record.ts';
 import type { Project } from '../../src/core/project.ts';
 import { parseRecord } from '../../src/core/task-record.ts';
 import { archiveOf, markdownIn, readPlace, tasksLayer, taskStore } from '../../src/core/task-store.ts';
-import { parseItem } from '../plans/deferred.ts';
+import { parseItem } from '../planner/deferred.ts';
 
 export const SOURCE_KINDS = ['memory', 'deferred', 'task', 'doc', 'archive'] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];

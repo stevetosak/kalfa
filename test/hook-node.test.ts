@@ -42,11 +42,11 @@ test('install records the Node as PATH names it, and only once; uninstall remove
 
 test("doctor's line: recorded, not recorded, gone", () => {
 	const env = { HOME: tempDir(), PATH: dirname(process.execPath) };
-	assert.match(hookNodeLine(env), /problem: not recorded.*run kalfa install/);
+	assert.match(hookNodeLine(env), /problem: not recorded.*run kalfa setup install/);
 	recordHookNode(env, false);
 	assert.match(hookNodeLine(env), /\(used when the PATH of a hook has none\)$/);
 	writeFileSync(hookNodePath(env), '/nowhere/node\n');
-	assert.equal(hookNodeLine(env), 'problem: the recorded Node is gone (/nowhere/node); run kalfa install');
+	assert.equal(hookNodeLine(env), 'problem: the recorded Node is gone (/nowhere/node); run kalfa setup install');
 });
 
 test('a hook runs KALFA_NODE, else the Node on PATH, else the recorded one; with none it says what to do', () => {
@@ -54,7 +54,7 @@ test('a hook runs KALFA_NODE, else the Node on PATH, else the recorded one; with
 	const bare = { HOME: home, PATH: pathOf() };
 	const none = start(bare);
 	assert.equal(none.status, 127);
-	assert.match(none.stderr, /^kalfa: no Node for this hook: PATH has none .* Run kalfa install in a shell that finds node\.\n$/);
+	assert.match(none.stderr, /^kalfa: no Node for this hook: PATH has none .* Run kalfa setup install in a shell that finds node\.\n$/);
 
 	recordHookNode({ HOME: home, PATH: dirname(process.execPath) }, false);
 	assert.equal(start(bare).stdout, 'node ran\n', 'the recorded one');

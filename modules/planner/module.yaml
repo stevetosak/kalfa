@@ -1,0 +1,29 @@
+schema: 1
+kind: core
+description: The work data of every repository. Tasks with their Sections, Plans and the Recap at session start, the continue word and the Checkpoints; the view of the open work (active and proposed Plans, open Tasks, deferred items, Plan faults), the account of where the work stood (/where-was-i, from kalfa planner recap) and the capture of deferred work as a deferred item (kalfa defer, private in the Memory home) or a proposed Plan.
+needs:
+  - capability: context-injection
+    without: no Plans, Tasks, Recap or count of deferred items at session start; the agent runs kalfa planner plan list, kalfa planner task list and kalfa defer list itself
+  - capability: task-list
+    without: a closed Section stays in the Task Record only
+  - capability: compaction
+    without: a compaction keeps what the harness chooses, and the Task gets no Checkpoint
+commands:
+  allow:
+    - kalfa planner plan list*
+    - kalfa planner plan show *
+    - kalfa planner plan check
+    - kalfa planner task list
+    - kalfa planner task show*
+    - kalfa planner recap*
+    - kalfa planner note list*
+    - kalfa planner note show *
+    # The old names (ADR 0007), until no caller has one.
+    - kalfa plan list*
+    - kalfa plan show *
+    - kalfa plan check
+    - kalfa task list
+    - kalfa task show*
+    - kalfa recap*
+    - kalfa defer list*
+    - kalfa defer show *

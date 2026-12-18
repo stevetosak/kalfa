@@ -1,4 +1,4 @@
-// What `kalfa sync` says and asks (ADR 0004): how a machine starts to sync, a
+// What the commands of `kalfa sync` say and ask (ADR 0004): how a machine starts to sync, a
 // sync at once with the repair of a merge that waits, and the bundle for two
 // machines without a network between them. The work is in init.ts and sync.ts.
 // kalfa loads this file only for these commands, since what it needs would make
@@ -88,7 +88,7 @@ function stopLines({ stop }: SyncResult): string[] {
 		'',
 		`To repair it, join the texts with the Operator in the worktree ${dir}: edit each file there so that it keeps what both sides say, then`,
 		`  git -C '${dir}' add <file>      (git rm <file> for one that is to go)`,
-		'Then run kalfa sync again: it checks the result, takes in what was written meanwhile, and finishes.',
+		'Then run kalfa sync now again: it checks the result, takes in what was written meanwhile, and finishes.',
 		'To start again from both texts: kalfa sync drop',
 	];
 }
@@ -329,7 +329,7 @@ const yesCommand = (list: readonly string[], target: SyncTarget): string =>
 const asideLine = (aside: string | undefined): string[] => (aside ? [`A Shared home that no session used, since there was no sync list, lies in ${aside} now`] : []);
 
 /** The Module is on from now on, and what it needs in the settings of the harnesses comes with the next install. */
-const INSTALL_NEXT = 'Now run kalfa install: it brings the hooks up to date, with the one at the end of a turn that sends what waits, and lets an agent run kalfa sync, kalfa away and kalfa pickup without a question';
+const INSTALL_NEXT = 'Now run kalfa setup install: it brings the hooks up to date, with the one at the end of a turn that sends what waits, and lets an agent run kalfa sync now, kalfa sync away and kalfa sync pickup without a question';
 
 const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, writeRules, hostOf, ask = askWithoutLogin }) => {
 	const { values } = parseCommandArgs(args, { remote: { type: 'string' }, key: { type: 'string' }, share: { type: 'string', multiple: true }, 'copy-to': { type: 'string' }, yes: { type: 'boolean' } });
@@ -355,7 +355,7 @@ const init: Run = async (args, io, { threadsOf, outsideOf, project, prompter, wr
 	if (settled && known) {
 		if ((choice.remote && parseRemote(choice.remote).url !== settled.remote.url) || (choice.key && resolve(atHome(choice.key)) !== settled.key)) throw new KalfaError(`this machine has a remote already, ${settled.remote.url}: change it in ${path}`);
 		if (!values.yes) {
-			io.out(`This machine is set up for ${settled.remote.url}${syncTarget(io.env) ? '. To sync now: kalfa sync' : ', but the Module is off in its settings. To turn it on and sync: kalfa sync init --yes'}`);
+			io.out(`This machine is set up for ${settled.remote.url}${syncTarget(io.env) ? '. To sync now: kalfa sync now' : ', but the Module is off in its settings. To turn it on and sync: kalfa sync init --yes'}`);
 			return 0;
 		}
 		connect(io.env, known, settled);
@@ -471,5 +471,5 @@ const forget: Run = async (args, io) => {
 	return 0;
 };
 
-/** The commands by their word; `kalfa sync` alone syncs at once. */
+/** The commands by their word; `kalfa sync now` alone syncs at once. */
 export const syncCommands: Record<string, Run> = { '': now, init, drop, forget, export: exportFile, import: importFile, [BACKGROUND]: background };

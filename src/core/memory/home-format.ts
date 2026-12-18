@@ -12,25 +12,42 @@ import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
 
 /**
- * The format this kalfa writes. Raise it with every change of a file format of
- * the home: records, Rule packs, Task Records, the Agent registry, request
- * threads, deferred items, and what the refs of a machine hold in the sync: its
- * state and the manifests of its Code bundles, with the number beside them, and
- * the code in refs of its own. test/home-format.test.ts fails on a change without
- * it; a new kind of file in the home joins that test. booster's notes are none
- * of them: kalfa never reads one, and their form is booster's to change.
+ * The newest format this kalfa knows: it reads and writes a home with this
+ * number or an older one. Raise it with every change of a file format of the
+ * home: records, Rule packs, Task Records, the Agent registry, request threads,
+ * Notes and their topics. test/home-format.test.ts fails on a change without it;
+ * a new kind of file in the home joins that test.
+ *
+ * The number that a home has is another thing (ADR 0006). 7 is the first one in
+ * which Notes are written, and a home with cards or deferred items in their old
+ * form stays at BEFORE_NOTES until they are moved: home-raise.ts says which
+ * number a write gives a home.
  */
-export const HOME_FORMAT = 6;
+export const HOME_FORMAT = 7;
+
+/** The last number of a home whose cards and deferred items are in their old form. */
+export const BEFORE_NOTES = 6;
+
+/**
+ * The format of what the refs of a machine hold in the sync: its state and the
+ * manifests of its Code bundles, with the number beside them, and the code in
+ * refs of its own. It counts with the home's numbers, because an older kalfa
+ * compares it with the one it knows. Raise it to HOME_FORMAT with a change of
+ * one of these files, and only then: the machines with an older kalfa cannot
+ * read the state of this one afterwards.
+ */
+const REF_FORMAT = 6;
 
 export const formatPath = (home: string): string => join(home, 'format.yaml');
 
-/** The format file of this kalfa, for a home and for a machine's ref. */
-export const formatText = `# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: ${HOME_FORMAT}\n`;
+const formatText = (format: number): string => `# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: ${format}\n`;
 
-const formatSchema = z.looseObject({ format: z.int().min(1) });
+/** The format file in a machine's ref. `knows` says which home this machine's kalfa can read; an older kalfa passes over the key. */
+export const refFormatText = `# The format of what this machine says of itself, and the newest format of a Memory home that its kalfa knows (ADR 0006).\nformat: ${REF_FORMAT}\nknows: ${HOME_FORMAT}\n`;
 
-/** The number in the text of a format file, of this home or of a fetched one. */
-export function parseFormat(text: string, path: string): number {
+const formatSchema = z.looseObject({ format: z.int().min(1), knows: z.int().min(1).optional() });
+
+function parseFormatFile(text: string, path: string): z.infer<typeof formatSchema> {
 	let data: unknown;
 	try {
 		data = parse(text);
@@ -39,8 +56,14 @@ export function parseFormat(text: string, path: string): number {
 	}
 	const file = formatSchema.safeParse(data);
 	if (!file.success) throw new KalfaError(`${path}: the format file of a Memory home holds \`format: <number>\``);
-	return file.data.format;
+	return file.data;
 }
+
+/** The number in the text of a format file, of this home or of a fetched one. */
+export const parseFormat = (text: string, path: string): number => parseFormatFile(text, path).format;
+
+/** The newest format that the kalfa of a machine knows, by the format file of its ref; none from a kalfa that did not say it yet. */
+export const parseKnown = (text: string, path: string): number | undefined => parseFormatFile(text, path).knows;
 
 /** The home's number; none in a home that no kalfa has written to since the number exists. */
 export function homeFormat(home: string): number | undefined {
@@ -48,9 +71,9 @@ export function homeFormat(home: string): number | undefined {
 	return existsSync(path) ? parseFormat(readFileSync(path, 'utf8'), path) : undefined;
 }
 
-/** What a write adds to the home: the format file, when it is missing or older than this kalfa. A newer number stays. */
-export function formatWrites(home: string): { path: string; text: string }[] {
-	return (homeFormat(home) ?? 0) < HOME_FORMAT ? [{ path: formatPath(home), text: formatText }] : [];
+/** What a write that gives the home the number `to` adds to it: the format file, when it is missing or has an older one. A newer number stays. */
+export function formatWrites(home: string, to: number): { path: string; text: string }[] {
+	return (homeFormat(home) ?? 0) < to ? [{ path: formatPath(home), text: formatText(to) }] : [];
 }
 
 /**

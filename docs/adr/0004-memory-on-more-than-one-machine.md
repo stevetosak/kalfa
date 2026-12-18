@@ -500,6 +500,9 @@ leave the settings, and `kalfa install` follows. There is no command for it,
 since nobody is expected to need it twice. What went to the remote stays in its
 history until the repository is deleted.
 
+[ADR 0006](0006-planner-and-the-note.md) changes what follows on booster's notes:
+kalfa reads and writes them itself, as Notes, with a command for each write.
+
 **booster's notes travel through the Shared home.** booster keeps the Operator's
 notes in its state folder, as cards of its board. It will write each one as a
 file of its own in the layer of its Project, at the place a kalfa command names,

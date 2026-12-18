@@ -213,7 +213,7 @@ test('a move that was stopped half way is finished, a file that changed meanwhil
 	};
 	const m = await prepared();
 	const refused = await makeCodeBundle(m.one, join(m.bundle, 'one'));
-	assert.match(refused.state === 'stopped' ? refused.reason : '', /a kalfa pickup was stopped half way there; kalfa pickup feat\/x finishes it/);
+	assert.match(refused.state === 'stopped' ? refused.reason : '', /a kalfa sync pickup was stopped half way there; kalfa sync pickup feat\/x finishes it/);
 	assert.ok(finishMove(m.one));
 	assert.equal(read(m.one, 'new.txt'), 'a long text\n'.repeat(1000));
 	assert.equal(read(m.one, 'sub/b.txt'), 'changed on two\n');
@@ -221,7 +221,7 @@ test('a move that was stopped half way is finished, a file that changed meanwhil
 
 	const changed = await prepared();
 	write(changed.one, { 'new.txt': 'mine\n' });
-	assert.throws(() => finishMove(changed.one), /changed since a kalfa pickup was stopped half way there: new\.txt; move them away, and the same command finishes it/);
+	assert.throws(() => finishMove(changed.one), /changed since a kalfa sync pickup was stopped half way there: new\.txt; move them away, and the same command finishes it/);
 	assert.equal(read(changed.one, 'sub/b.txt'), 'then changed\n');
 	rmSync(join(changed.one, 'new.txt'));
 	assert.ok(finishMove(changed.one));

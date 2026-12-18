@@ -8,18 +8,22 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
+import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/planner/deferred.ts';
 import { type CodeBundle, codeBundleFormat, manifestText } from '../modules/sync/code-bundle.ts';
 import { BUNDLES, CODE_FILE, HELD_FILE, type HeldCode, heldFormat, heldText, machineFormat, MACHINES, type MachineState, machineText, MANIFEST_FILE, STATE_FILE, type WorkSession } from '../modules/sync/machines.ts';
 import { codeRef } from '../modules/sync/sent-refs.ts';
-import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/requests/threads.ts';
+import { renderThread, scanThreads, type Thread, threadFormat, threadPath } from '../modules/agents/threads.ts';
 import { daysIn, daysText, layerDaysDir } from '../src/core/active-days.ts';
 import { readRegistry, registryFormat, registryPath } from '../src/core/agents.ts';
 import type { HostSession } from '../src/core/host-session.ts';
-import { commitHome, homeProblems, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
+import { commitHome, deferredDir, homeProblems, type Layer, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
-import { formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat } from '../src/core/memory/home-format.ts';
+import { BEFORE_NOTES, formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat, refFormatText } from '../src/core/memory/home-format.ts';
+import { FORMAT_FILE, NOTE_SCHEMA } from '../src/core/memory/home-raise.ts';
 import { type MemoryRecord, recordFormat, renderMemoryRecord } from '../src/core/memory/record.ts';
+import { type Note, noteFormats, renderNote, renderTopic, type Topic } from '../src/core/planner/note.ts';
+import { notePath, scanNotes, topicPath } from '../src/core/planner/note-files.ts';
+import type { NotePlace } from '../src/core/planner/note-places.ts';
 import { type PackRule, packPath, packRuleHeader, packText, scanPack, skillHeader } from '../src/core/rules/pack.ts';
 import { CORE_PARTS, DONE_WHEN_PART, parseRecord, renderRecord, type Section, type TaskHeader, type TaskRecord, taskRecordFormat } from '../src/core/task-record.ts';
 import { archiveOf, copiesIn, readRecordOf } from '../src/core/task-store.ts';
@@ -71,6 +75,27 @@ const item: Required<DeferredItem> = {
 	header: { schema: 1, status: 'taken', summary: 'Later.', created: day, condition: 'when it is needed', closed: day } satisfies Required<DeferredItem['header']>,
 	body: 'Why it waits.',
 };
+const nine = '2026-12-13T10:00:00.123456789Z';
+const note: Required<Note> = {
+	schema: NOTE_SCHEMA,
+	id: '3f9a01bc',
+	key: 'example.org/team/app',
+	state: 'done',
+	title: 'A Note',
+	words: [{ text: 'Words.', written: nine }],
+	body: 'What an agent wrote.',
+	goal: 'A goal.',
+	doneWhen: 'it works',
+	topic: '77aa00ff',
+	condition: 'when it is needed',
+	yours: ['title', 'goal', 'doneWhen', 'place'],
+	task: { id: 'feat-x', key: 'example.org/team/lib' } satisfies Required<NonNullable<Note['task']>>,
+	ready: { at: nine, machine: 'one' } satisfies Required<NonNullable<Note['ready']>>,
+	closed: { at: nine, result: 'It became feat-x.' } satisfies Required<NonNullable<Note['closed']>>,
+	made: { at: day, machine: 'one' } satisfies Required<Note['made']>,
+	booster: { schema: 1, rank: 1.5 },
+};
+const topic: Required<Topic> = { schema: NOTE_SCHEMA, id: '77aa00ff', key: 'example.org/team/app', name: 'A topic', about: 'What it is about.', yours: ['name', 'about'], made: nine, booster: { schema: 1 } };
 const thread: Required<Thread> = {
 	id: 'a-request',
 	home: '/home',
@@ -118,8 +143,10 @@ const rules: PackRule[] = [
 // No command writes the registry; the Operator does.
 const registry = 'schema: 1\nagents:\n  work:\n    store: example.org/team/app\n    systems:\n      - cluster\n';
 
-/** The files a kalfa of this format writes: their fields and values, and the text of one file of each kind. */
-function formatsNow() {
+const notesOf = (layer: Layer): NotePlace => ({ layer: 'project', key: layer.label, home: layer.home, dir: join(layer.dir, 'notes'), deferred: deferredDir(layer), shared: false, label: layer.label });
+
+/** The files this kalfa writes to a home with the number `format`: their fields and values, and the text of one file of each kind. */
+function formatsNow(format = HOME_FORMAT) {
 	// The pattern behind a date or a time is zod's own way to check it, and can change with zod.
 	const fields = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input', override: ({ jsonSchema }) => void (jsonSchema.format && delete jsonSchema.pattern) });
 	const home = '/home';
@@ -131,20 +158,22 @@ function formatsNow() {
 		{ path: join(archiveOf(layer).tasks, `${task.id}.md`), text: renderRecord(task) },
 		{ path: join(layerDaysDir(layer), 'one'), text: daysText([day, '2026-12-12']) },
 		{ path: itemPath(layer, item.id), text: renderItem(item) },
+		...(format > BEFORE_NOTES ? [{ path: notePath(notesOf(layer), note.id), text: renderNote(note) }, { path: topicPath(notesOf(layer), topic.id), text: renderTopic(topic) }] : []),
 		{ path: threadPath(home, thread.id), text: renderThread(thread) },
 		...rules.map((rule) => ({ path: packPath(layer, rule.id, rule.form), text: packText(rule) })),
-		...formatWrites(home),
+		...formatWrites(home, format),
 	];
 	const now = {
 		fields: {
 			...Object.fromEntries([recordFormat, taskRecordFormat, registryFormat, threadFormat, deferredFormat, machineFormat, codeBundleFormat, heldFormat].map(({ name, schema }) => [name, fields(schema)])),
 			'Task Record parts': [...CORE_PARTS, DONE_WHEN_PART],
+			...(format > BEFORE_NOTES && Object.fromEntries(Object.entries(noteFormats).map(([name, schema]) => [name, fields(schema)]))),
 			rule: fields(packRuleHeader),
 			'skill rule': fields(skillHeader),
 		},
 		files: Object.fromEntries(files.map(({ path, text }) => [path.slice(home.length + 1), text])),
 		// In the refs that the sync has for each machine, beside a format file in the first one; they are no files of a home.
-		'ref of a machine': { [STATE_FILE]: machineText(machine), [`${BUNDLES}/${checkout}/${MANIFEST_FILE}`]: manifestText(bundle), [`${BUNDLES}/${checkout}/${HELD_FILE}`]: heldText(held) },
+		'ref of a machine': { ...(format > BEFORE_NOTES && { [FORMAT_FILE]: refFormatText }), [STATE_FILE]: machineText(machine), [`${BUNDLES}/${checkout}/${MANIFEST_FILE}`]: manifestText(bundle), [`${BUNDLES}/${checkout}/${HELD_FILE}`]: heldText(held) },
 		refs: { [`${MACHINES}one`]: STATE_FILE, [codeRef('one', checkout)]: CODE_FILE },
 	};
 	return JSON.parse(JSON.stringify(now)) as typeof now;
@@ -164,6 +193,10 @@ test('a file format of the Memory home changes only with a new number', () => {
 	);
 });
 
+test('a home that was not moved gets the files of its own number from this kalfa too', () => {
+	assert.deepEqual(formatsNow(BEFORE_NOTES), JSON.parse(readFileSync(snapshotPath(BEFORE_NOTES), 'utf8')));
+});
+
 test('a home of every format there was is read whole', () => {
 	const formats = readdirSync(SNAPSHOTS).map((name) => Number(name.slice(0, -'.json'.length))).sort((a, b) => a - b);
 	assert.deepEqual(formats, Array.from({ length: HOME_FORMAT }, (_, n) => n + 1));
@@ -180,6 +213,8 @@ test('a home of every format there was is read whole', () => {
 		assert.deepEqual([records.records.length, pack.rules.length, items.items.length, threads.threads.length], [1, format >= 4 ? rules.length : 3, 1, 1], `format ${format}`);
 		if (format >= 4) assert.deepEqual([records.records[0]?.header.machine, ...pack.rules.flatMap((rule) => rule.machine ?? [])], ['one', 'one', 'one', 'one']);
 		assert.equal(readRegistry(home).length, 1);
+		const notes = scanNotes([notesOf(layer)]);
+		assert.deepEqual([notes.faults, notes.notes.length, notes.topics.length], [[], format > BEFORE_NOTES ? 2 : 1, format > BEFORE_NOTES ? 1 : 0], 'a deferred item is read as a Note');
 		const path = join(layer.dir, 'tasks', 'feat-x.md');
 		assert.equal(parseRecord(readFileSync(path, 'utf8'), path, 'feat-x').sections.length, 1);
 		const inHome = format >= 3;

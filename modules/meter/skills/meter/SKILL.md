@@ -11,5 +11,5 @@ prompt reaches the model, so this text is normally never read.
 If you read it, the hook did not answer and the setting did not change. Say
 so to the Operator in one line, and name the likely cause: the `meter` Module
 is not on in this repository's `kalfa.yaml`, the prompt hook is not wired
-(`kalfa doctor`), or `kalfa build` has not run since the Module was turned on.
+(`kalfa setup doctor`), or `kalfa setup build` has not run since the Module was turned on.
 Do nothing else.
