@@ -15,7 +15,7 @@ const registry = withFolderModules(modules, moduleDirsOrOwn(process.env));
 export const commands: CommandTree = {
 	modules: [
 		plannerCommands(adapters, registry, nameThreadSessions, loadHomeSync),
-		setupCommands(adapters, registry, moduleDirs, machineSteps, loadHomeSync),
+		setupCommands(adapters, registry, moduleDirs, machineSteps, loadHomeSync, () => commands.modules),
 		ruleCommand(adapters, moduleDirs),
 		...moduleCommands.map((commandsOf) => commandsOf(adapters)),
 		syncCommand(adapters, threadsToShare, syncLoaders),

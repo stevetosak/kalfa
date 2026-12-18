@@ -22,7 +22,7 @@ import { readPack } from '../src/core/rules/pack.ts';
 import { sessionRules } from '../src/core/rules/session.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { coreModule } from '../src/modules/core.ts';
-import { captureIo, gitRepo, tempRepo } from './helpers.ts';
+import { captureIo, factLines, gitRepo, tempRepo } from './helpers.ts';
 
 const adapters = new Map<string, Adapter>([['claude', claudeAdapter]]);
 const pkg = tempRepo({ 'package.json': '{}\n', 'dist/kalfa-hook': '', 'dist/adapters/claude/status-tap': '' });
@@ -157,10 +157,12 @@ test('kalfa agents list shows each Agent and this session\'s; --json pins the re
 	assert.equal(
 		io.stdout.join('\n'),
 		[
-			'infra: store github.com/o/infra',
-			'  live systems: cluster',
-			'work: store github.com/o/work',
-			'tools: no store yet',
+			'Agents · 3',
+			'',
+			'infra       github.com/o/infra',
+			'  systems   cluster',
+			'work        github.com/o/work',
+			'tools       no store yet',
 			'\nThis session: Agent work (it owns this repository; store github.com/o/work), no role (the session host named none)',
 		].join('\n'),
 	);
@@ -181,7 +183,7 @@ test('kalfa agents list shows each Agent and this session\'s; --json pins the re
 	assert.deepEqual(JSON.parse(twice.stdout[0]!).problems, ['github.com/o/app has 2 owners (a, b); a repository has one']);
 	const none = captureIo(repo('app'), machine(null));
 	await listAgents.run([], none);
-	assert.match(none.stdout[0]!, /^no Agents: name them in .*agents\.yaml/);
+	assert.match(none.stdout[0]!, /^Agents · none here\n\nName them in .*agents\.yaml/);
 });
 
 test("kalfa setup doctor names each project of booster's list that no Agent owns, and goes on without booster", async () => {
@@ -191,7 +193,7 @@ test("kalfa setup doctor names each project of booster's list that no Agent owns
 	const doctor = async (projects: () => BoosterProject[] | undefined) => {
 		const io = captureIo(work, env);
 		await doctorCommand(adapters, () => [], () => pkg, new Map(), projects).run([], io);
-		return io.stdout.join('\n');
+		return factLines(io.stdout.join('\n'));
 	};
 	const out = await doctor(() => [
 		{ name: 'work', dir: work },
@@ -250,12 +252,13 @@ test("kalfa setup build removes the rules an earlier build wrote for an Agent be
 
 		const io = captureIo(root, session);
 		await buildCommand(adapters, () => []).run([], io);
+		const lines = io.stdout.join('\n').split('\n');
 		for (const path of Object.keys(earlier)) {
 			assert.ok(!existsSync(join(root, path)), `${path} stayed in ${name}`);
-			assert.ok(io.stdout.includes(`  remove ${path}`), io.stdout.join('\n'));
+			assert.ok(lines.includes(`  remove ${path}`), lines.join('\n'));
 		}
 		assert.ok(existsSync(join(root, '.claude/rules/kalfa-project/always.md')), "the repository's own rules stay");
-		assert.ok(io.stdout.includes(`  keep ${changed} (no Module writes it any more, but it was changed by hand)`), io.stdout.join('\n'));
+		assert.ok(lines.includes(`  keep ${changed} (no Module writes it any more, but it was changed by hand)`), lines.join('\n'));
 		assert.deepEqual(Object.keys(readBuildState(root).harnesses.claude!.files), ['.claude/rules/kalfa-project/always.md']);
 	}
 });

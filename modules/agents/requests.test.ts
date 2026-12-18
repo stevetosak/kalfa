@@ -233,8 +233,8 @@ test('list and show, as text and as JSON', async () => {
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Listed'], 'Body text.', host);
 	await request(app, base, ['new', '--to', 'infra', '--summary', 'Gone'], 'x', host);
 	await request(app, base, ['drop', 'gone', 'no'], '', host);
-	assert.equal((await request(app, base, ['list'], '', host)).out, '- listed (open, work → infra): Listed');
-	assert.match((await request(app, base, ['list', '--all'], '', host)).out, /- gone \(dropped, work → infra\): Gone/);
+	assert.equal((await request(app, base, ['list'], '', host)).out, 'Requests · 1 live, 1 ended\n\nopen   listed   work → infra   Listed');
+	assert.match((await request(app, base, ['list', '--all'], '', host)).out, /^dropped +gone +work → infra +Gone$/m);
 	const list = JSON.parse((await request(infra, base, ['list', '--json'], '', host)).out);
 	assert.equal(list.schema, 2);
 	assert.deepEqual(list.problems, []);
@@ -242,7 +242,7 @@ test('list and show, as text and as JSON', async () => {
 	assert.deepEqual(list.requests[0].last.verb, 'request');
 	const shown = JSON.parse((await request(infra, base, ['show', 'listed', '--json'], '', host)).out);
 	assert.equal(shown.request.messages[0].text, 'Body text.');
-	assert.match((await request(infra, base, ['show', 'listed'], '', host)).out, /^listed: Listed\nAgent work asks Agent infra; open; hop 1; created .*\n\n--- request by work, .*\nBody text\.$/);
+	assert.match((await request(infra, base, ['show', 'listed'], '', host)).out, /^listed · Listed\n\nstatus +open\nfrom +work\nto +infra\ncreated +\S+\n\n--- request by work, .*\nBody text\.$/);
 });
 
 test('the session start of an Agent lists its live threads; a worker and a session with no Agent get none', async () => {

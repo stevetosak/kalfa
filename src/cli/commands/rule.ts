@@ -19,6 +19,7 @@ import { loadSettings, memoryBudgets } from '../../core/settings.ts';
 import { commandGroup, type ModuleCommands, parseCommandArgs, type Run, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { buildProject } from './build.ts';
+import { firstOf, type Group, type Item, plural, printList, say } from '../output.ts';
 import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../layers.ts';
 import { machineChange, machineFrom, machineLines, machineOption } from '../machine-option.ts';
 
@@ -52,7 +53,7 @@ function findRule(io: Io, id: string, name: LayerChoice | undefined): { layer: L
 		const rule = pack.find((r) => r.id === id);
 		return rule ? [{ layer, rule, pack }] : [];
 	});
-	if (!found.length) throw new KalfaError(`no rule '${id}'${name ? ` in the ${name} layer` : ''} (kalfa rules list)`);
+	if (!found.length) throw new KalfaError(`no rule '${id}'${name ? ` in the ${name} layer` : ''}\nAll of them: kalfa rules list`);
 	return onlyOne(found, id, name);
 }
 
@@ -71,24 +72,24 @@ function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
  * failure here leaves the rule saved and says what to run.
  */
 function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): void {
-	if (layers.some((layer) => layer.local)) io.out('The rule holds in the Local projects of this machine: it is in no file, and each of their sessions gets it in its session report');
+	if (layers.some((layer) => layer.local)) say(io, 'The rule holds in the Local projects of this machine: it is in no file, and each of their sessions gets it in its session report');
 	if (layers.some((layer) => layer.name === 'personal' && !layer.local)) {
 		const { written, problems } = refreshEachHarness(io.env, adapters.values());
 		for (const problem of problems) io.err(`kalfa rules: ${problem}`);
-		io.out(written.length ? `Personal rules written for ${written.join(', ')}` : "Personal rules: no harness has kalfa setup install's rule files yet; kalfa setup install writes them, and until then they load from the session report");
+		say(io, written.length ? `Personal rules written for ${written.join(', ')}` : "Personal rules: no harness has kalfa setup install's rule files yet; kalfa setup install writes them, and until then they load from the session report");
 	}
 	const agent = layers.find((layer) => layer.agent);
-	if (agent) io.out(`The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa setup build; until then it loads from the session report there`);
+	if (agent) say(io, `The repository of Agent ${agent.agent}, ${agent.label}, gets the rule as files at its own kalfa setup build; until then it loads from the session report there`);
 	const project = loadProject(io.cwd);
 	if (!project || !layers.some((layer) => layer.name === 'project' && layer.label === projectKey(project.root))) return;
 	if (!project.file) {
-		io.out("Project rules: this repository has no kalfa.yaml, so they load from the session report (kalfa setup init, then kalfa setup build, writes them as files)");
+		say(io, "Project rules: this repository has no kalfa.yaml, so they load from the session report (kalfa setup init, then kalfa setup build, writes them as files)");
 		return;
 	}
 	try {
 		const run = buildProject(project, adapters, moduleDirs(io.env), io.env, { offline: true });
-		io.out('Project rules: kalfa setup build');
-		for (const line of run.report) io.out(`  ${line}`);
+		say(io, 'Project rules: kalfa setup build');
+		say(io, ...run.report.map((line) => `  ${line}`));
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
 		io.err(`kalfa rules: the rule is saved, but kalfa setup build did not run: ${error.message}`);
@@ -98,10 +99,18 @@ function writeFiles(io: Io, layers: readonly Layer[], adapters: ReadonlyMap<stri
 const formText = (rule: PackRule) => (rule.form === 'path' ? `path ${rule.paths!.join(', ')}` : rule.form === 'skill' ? `skill: ${rule.description}` : 'always');
 const describe = (rule: PackRule) => (rule.machine === undefined ? formText(rule) : `on ${rule.machine}, ${formText(rule)}`);
 
+/** A rule in the list: the work or the files that bring it, where it does not load always. */
+const ruleItem = (rule: PackRule): Item => ({
+	state: rule.form,
+	id: rule.id,
+	text: `${rule.machine === undefined ? '' : `(on ${rule.machine}) `}${firstLine(rule.text)}`,
+	more: rule.form === 'always' ? [] : [['when', rule.form === 'path' ? rule.paths!.join(', ') : rule.description!]],
+});
+
 /** What a written rule that names a machine does there and here. */
 function machineNote(io: Io, layer: Layer, { machine }: PackRule): void {
-	for (const line of machineLines(io.env, machine)) io.out(line);
-	if (machine !== undefined && layer.name === 'project') io.out(`No build writes it into the repository: the sessions on ${machine} get it in their session report`);
+	for (const line of machineLines(io.env, machine)) say(io, line);
+	if (machine !== undefined && layer.name === 'project') say(io, `No build writes it into the repository: the sessions on ${machine} get it in their session report`);
 }
 
 /**
@@ -119,7 +128,7 @@ function migrateRules(io: Io, home: string, dryRun: boolean): Layer[] {
 	const clashes = moves.flatMap(({ layer, records, pack }) => records.filter((r) => pack.some((rule) => rule.id === r.id)).map((r) => `${layer.label}: ${r.id}`));
 	if (clashes.length) throw new KalfaError(`these rules are already in their Rule pack, so nothing was moved: ${clashes.join(', ')}`);
 	if (!moves.length) {
-		io.out('no active rule records; nothing to move');
+		say(io, 'no active rule records; nothing to move');
 		return [];
 	}
 	const records: Array<{ path: string; text: string }> = [];
@@ -130,18 +139,18 @@ function migrateRules(io: Io, home: string, dryRun: boolean): Layer[] {
 			const closed: MemoryRecord = { ...record, header: checkHeader({ ...record.header, status: 'closed' }), body: record.body ? `${record.body}\n\n${pointer}` : pointer };
 			records.push({ path: recordPath(layer, record.id), text: renderMemoryRecord(closed) });
 		}
-		io.out(`${layer.label}: ${write.length} rule record(s) → ${packPath(layer, '<id>', 'always')}`);
+		say(io, `${layer.label}: ${write.length} rule record(s) → ${packPath(layer, '<id>', 'always')}`);
 		return { layer, write };
 	});
 	const total = changes.reduce((n, c) => n + c.write.length, 0);
 	if (dryRun) {
-		io.out(`dry run: ${total} rule(s) would move; nothing was written`);
+		say(io, `dry run: ${total} rule(s) would move; nothing was written`);
 		return [];
 	}
 	commitPack(changes, `migrate ${total} rule record(s) to the Rule packs`, { write: records });
-	io.out(`Moved ${total} rule(s); each record is closed with a pointer to its file`);
+	say(io, `Moved ${total} rule(s); each record is closed with a pointer to its file`);
 	const projects = changes.filter((c) => c.layer.name === 'project').map((c) => c.layer.label);
-	if (projects.length) io.out(`Run kalfa setup build in each of these repositories to write their rules as files (until then they load from the session report): ${projects.join(', ')}`);
+	if (projects.length) say(io, `Run kalfa setup build in each of these repositories to write their rules as files (until then they load from the session report): ${projects.join(', ')}`);
 	return changes.map((c) => c.layer);
 }
 
@@ -168,7 +177,7 @@ const subcommands = {
 			commitPack([{ layer, write: [rule] }], `add rule ${rule.id} (${layer.label}, ${rule.form})`);
 			return rule;
 		});
-		io.out(`Added the rule ${rule.id} (${describe(rule)}) to the ${layer.label} layer: ${packPath(layer, rule.id, rule.form)}`);
+		say(io, `Added the rule ${rule.id} (${describe(rule)}) to the ${layer.label} layer: ${packPath(layer, rule.id, rule.form)}`);
 		machineNote(io, layer, rule);
 		return [layer];
 	},
@@ -190,7 +199,7 @@ const subcommands = {
 			commitPack([{ layer, write: [rule], remove: rule.form === old.form ? [] : [old] }], `change rule ${id} (${layer.label}, ${rule.form})`);
 			return { layer, rule };
 		});
-		io.out(`Changed the rule ${id} (${describe(rule)}) in the ${layer.label} layer`);
+		say(io, `Changed the rule ${id} (${describe(rule)}) in the ${layer.label} layer`);
 		machineNote(io, layer, rule);
 		return [layer];
 	},
@@ -206,22 +215,19 @@ const subcommands = {
 			commitPack([{ layer, remove: [rule] }], `remove rule ${id} (${layer.label}): ${reason}`);
 			return layer;
 		});
-		io.out(`Removed the rule ${id} from the ${layer.label} layer; the Memory home's history keeps it`);
+		say(io, `Removed the rule ${id} from the ${layer.label} layer; the Memory home's history keeps it`);
 		return [layer];
 	},
 
 	async list(args, io) {
-		const { values } = parseCommandArgs(args, { layer: { type: 'string' } });
-		const name = layerName(values.layer);
-		let shown = 0;
-		for (const layer of layersFor(io, name)) {
-			const pack = readPack(layer);
-			if (!pack.length) continue;
-			io.out(`${layer.label}${layer.agent ? ` (Agent ${layer.agent})` : ''}:`);
-			for (const rule of pack) io.out(`  ${rule.id}  ${describe(rule)}  ${firstLine(rule.text)}`);
-			shown += pack.length;
-		}
-		if (!shown) io.out('no rules here');
+		const { values } = parseCommandArgs(args, { layer: { type: 'string' }, all: { type: 'boolean' } });
+		const rules = layersFor(io, layerName(values.layer)).flatMap((layer) => readPack(layer).map((rule) => ({ layer, rule })));
+		const { shown, left } = firstOf(rules, values.all, 'rules');
+		const groups = [...new Set(rules.map(({ layer }) => layer))].map((layer): Group => {
+			const own = rules.filter((each) => each.layer === layer).length;
+			return { title: `${layer.label}${layer.agent ? ` (Agent ${layer.agent})` : ''} · ${own}`, items: shown.filter((each) => each.layer === layer).map(({ rule }) => ruleItem(rule)) };
+		});
+		printList(io, { title: ['Rules', rules.length ? `${rules.length} in ${plural(groups.length, 'layer')}` : 'none here'], groups, left });
 		return [];
 	},
 
@@ -246,17 +252,23 @@ export function ruleCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: 
 		old: 'rule',
 		summary: 'The rules that agents follow, per layer',
 		commands: [
-			{ name: 'list', audience: 'person', summary: 'The rules of the layers that load here', usage: '[--layer personal|project|agent]', run: run(subcommands.list) },
+			{ name: 'list', audience: 'person', summary: 'The rules of the layers that load here', usage: '[--layer personal|project|agent] [--all]', options: [['--all', 'every rule, where there are more than 50']], run: run(subcommands.list) },
 			{
 				name: 'add',
 				audience: 'agent',
 				summary: 'Add a rule to the Rule pack of a layer',
-				usage: "--layer personal|project|agent --summary \"<the rule, one line>\" [--path <glob>]… [--skill \"<the work it applies to>\"] [--id <id>] [--machine <name>]\n         (reasons, or a skill's procedure, on stdin; give </dev/null for none; --machine: the one machine it holds on, and no other loads it)",
+				usage: '--layer personal|project|agent --summary "<the rule, one line>" [--path <glob>]… [--skill "<the work it applies to>"] [--id <id>] [--machine <name>]',
+				about: "The reasons, or a skill's procedure, come on stdin; give </dev/null for none.",
+				options: [
+					['--path', 'it loads with the files that match, not always'],
+					['--skill', 'it loads as a skill, for the work that is named'],
+					['--machine', 'the one machine it holds on; no other one loads it'],
+				],
 				run: run(subcommands.add),
 			},
-			{ name: 'change', audience: 'agent', summary: 'Change the text or the form of a rule', usage: '<id> [--layer …] [--summary "<…>"] [--path <glob>]… [--always] [--skill "<…>"] [--machine <name>|--all-machines]   (new reasons on stdin replace the old; </dev/null keeps them)', run: run(subcommands.change) },
+			{ name: 'change', audience: 'agent', summary: 'Change the text or the form of a rule', usage: '<id> [--layer …] [--summary "<…>"] [--path <glob>]… [--always] [--skill "<…>"] [--machine <name>|--all-machines]', about: 'New reasons on stdin replace the old ones; </dev/null keeps them.', run: run(subcommands.change) },
 			{ name: 'remove', audience: 'agent', summary: 'Take a rule out of its Rule pack', usage: '<id> "<why it no longer holds>" [--layer …]', run: run(subcommands.remove) },
-			{ name: 'migrate', audience: 'agent', summary: 'Move the old rule records into the Rule packs', usage: '[--dry-run]   (once: every active rule record of every layer moves into its Rule pack)', run: run(subcommands.migrate) },
+			{ name: 'migrate', audience: 'agent', summary: 'Move the old rule records into the Rule packs', usage: '[--dry-run]', about: 'Once: every active rule record of every layer moves into its Rule pack.', run: run(subcommands.migrate) },
 		],
 	});
 }

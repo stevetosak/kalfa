@@ -34,7 +34,7 @@ test('an unknown option exits 2 with the command usage', async () => {
 test('doctor outside a repository', async () => {
 	const io = captureIo(tempDir());
 	assert.equal(await main(['setup', 'doctor'], io), 0);
-	assert.match(io.stdout.join('\n'), /not found, defaults[\s\S]*project: none/);
+	assert.match(io.stdout.join('\n'), /not found, defaults[\s\S]*\nproject {3,}none/);
 });
 
 test('doctor names the enabled Modules', async () => {

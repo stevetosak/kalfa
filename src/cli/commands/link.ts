@@ -7,6 +7,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { KalfaError } from '../../core/errors.ts';
 import { samePath } from '../../core/same-path.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
+import { printText, say } from '../output.ts';
 
 export const LINKED = { kalfa: 'kalfa.mjs', 'kalfa-hook': 'kalfa-hook' } as const;
 
@@ -34,7 +35,8 @@ export function linkCommand(packageRoot: () => string): Command {
 		audience: 'person',
 		summary: 'Run kalfa from this checkout, by links on the PATH',
 		old: [{ name: 'link' }],
-		usage: '(KALFA_BIN_DIR overrides ~/.local/bin)',
+		usage: '',
+		about: 'The links go to ~/.local/bin, or to the folder that KALFA_BIN_DIR names.',
 		async run(args, io) {
 			parseCommandArgs(args, {});
 			const dist = join(packageRoot(), 'dist');
@@ -50,10 +52,13 @@ export function linkCommand(packageRoot: () => string): Command {
 			for (const { path, target } of plan) {
 				if (linkTarget(path) !== undefined) continue;
 				symlinkSync(target, path);
-				io.out(`link ${path} → ${target}`);
+				say(io, `link ${path} → ${target}`);
 			}
-			io.out(`kalfa runs from ${packageRoot()}`);
-			if (!isOnPath(bin, io.env)) io.out(`${bin} is not on PATH, so a shell does not find kalfa: add it in your shell's login profile (zsh, the shell of macOS: export PATH="${bin}:$PATH" in ~/.zprofile) and open a new shell`);
+			say(io, `kalfa runs from ${packageRoot()}`);
+			if (!isOnPath(bin, io.env)) {
+				say(io, `${bin} is not on PATH, so a shell does not find kalfa. Add this line to your shell's login profile (~/.zprofile for zsh, the shell of macOS) and open a new shell:`);
+				printText(io, `  export PATH="${bin}:$PATH"`);
+			}
 			return 0;
 		},
 	};
@@ -80,9 +85,9 @@ export function unlinkCommand(packageRoot: () => string): Command {
 				}
 				rmSync(path);
 				removed++;
-				io.out(`remove ${path}`);
+				say(io, `remove ${path}`);
 			}
-			if (!removed) io.out('no links to this checkout');
+			if (!removed) say(io, 'no links to this checkout');
 			return 0;
 		},
 	};

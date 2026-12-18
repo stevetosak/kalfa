@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
+import { say } from '../../src/cli/output.ts';
 import { buildNote } from '../../src/cli/task-worktree.ts';
 import { agentHostOf, type HostAgentSession, type HostOf } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
@@ -263,13 +264,13 @@ export const pickup: Run = async (args, io, deps) => {
 	if (from && !machinesOf(io.env)!.others.some(({ name }) => name === from)) throw new KalfaError(`no other machine is named ${from} (kalfa sync machines)`);
 	const [name] = positionals;
 	if (!name) {
-		io.out(listLines(io.env, from, new Date()).join('\n'));
+		say(io, ...listLines(io.env, from, new Date()));
 		return 0;
 	}
 	const lock = tryFileLock(pickupLockPath(home));
 	if (!lock) throw new KalfaError('another kalfa sync pickup is at work on this machine; try again when it is done');
 	try {
-		io.out((await pickUp(io, home, name, from, deps)).join('\n'));
+		say(io, ...(await pickUp(io, home, name, from, deps)));
 		return 0;
 	} finally {
 		lock.release();

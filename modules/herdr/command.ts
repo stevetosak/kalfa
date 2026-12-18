@@ -10,6 +10,7 @@ import type { Adapter } from '../../src/adapters/adapter.ts';
 import { type Command, type CommandGroup, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { openRecord, taskId } from '../../src/cli/commands/task.ts';
+import { printList, printText, say } from '../../src/cli/output.ts';
 import { requireProject } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { placeOfProject } from '../../src/core/memory/homes.ts';
@@ -17,7 +18,7 @@ import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
 import { checkLimits, type LimitVerdict, limitsPath } from '../../src/core/usage-limits.ts';
 import { type GitRun, gitRun } from '../../src/core/worktree.ts';
-import { cleanWorkspaces, diskLookups, finishedWorkspaces, readSnapshot, renderBoard, type Snapshot } from './board.ts';
+import { boardList, cleanWorkspaces, diskLookups, finishedWorkspaces, readSnapshot, type Snapshot } from './board.ts';
 import { errorText, type HerdrExec, herdrCli } from './launcher.ts';
 import { inquirerPrompter, type Prompter } from '../../src/cli/prompter.ts';
 import { type FirstPrompt, type ModelChoice, openSpace, resolveRepo, type SpaceContext, type SpaceRequest, spaceSettings } from './space.ts';
@@ -54,7 +55,9 @@ function continueCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrComm
 		name: 'continue',
 		audience: 'agent',
 		summary: 'Start the next session on an open Task',
-		usage: '[--task <id>] [--harness <name>] [--name <session name>] [--model <model>] [--force]\n       (exit 3: a usage limit is near and nothing started; --force starts anyway)',
+		usage: '[--task <id>] [--harness <name>] [--name <session name>] [--model <model>] [--force]',
+		about: 'The exit code is 3 when a usage limit is near and nothing started.',
+		options: [['--force', 'starts anyway']],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, {
 				task: { type: 'string' },
@@ -79,8 +82,8 @@ function continueCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrComm
 				io.err(`kalfa herdr: ${result.reason}. Nothing started; the Task waits in its record.`);
 				return LIMIT_EXIT;
 			}
-			io.out(result.output);
-			io.out(`Usage: ${result.note}.`);
+			say(io, result.output);
+			say(io, `Usage: ${result.note}.`);
 			return 0;
 		},
 	};
@@ -98,7 +101,11 @@ export function boardCommand(adapters: ReadonlyMap<string, Adapter>, deps: Board
 		audience: 'person',
 		summary: 'Every agent session in Herdr, with its Task and state',
 		old: [{ name: 'board' }],
-		usage: '[--clean [--yes]]   (--clean lists the workspaces whose Tasks are all closed; --yes closes them, after the Operator\'s yes)',
+		usage: '[--clean [--yes]]',
+		options: [
+			['--clean', 'the workspaces whose Tasks are all closed'],
+			['--yes', 'closes them, with the sessions in them'],
+		],
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { clean: { type: 'boolean' }, yes: { type: 'boolean' } });
 			if (values.yes && !values.clean) throw new UsageError('--yes goes with --clean');
@@ -111,7 +118,8 @@ export function boardCommand(adapters: ReadonlyMap<string, Adapter>, deps: Board
 			}
 			const lookups = diskLookups(adapters, io.env, (deps.now ?? Date.now)(), loadProject(io.cwd));
 			const finished = finishedWorkspaces(snapshot, lookups);
-			io.out(values.clean ? cleanWorkspaces(exec, snapshot, finished, values.yes === true).join('\n') : renderBoard(snapshot, lookups, finished));
+			if (values.clean) say(io, ...cleanWorkspaces(exec, snapshot, finished, values.yes === true));
+			else printList(io, boardList(snapshot, lookups, finished));
 			return 0;
 		},
 	};
@@ -171,22 +179,24 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 		name: 'new',
 		audience: 'person',
 		summary: 'Open a Task or a Workspace, through a form',
-		usage: [
-			'[--mode new|open] [--hold-on-error]',
-			'  a form: asks each value of space open with a default, shows the matching space open command, and opens it after a yes.',
-			'  --mode new: a new Task (no mode question); --mode open: an open Task or the Workspace. --hold-on-error: an error waits for Enter (a popup).',
-		].join('\n'),
+		usage: '[--mode new|open] [--hold-on-error]',
+		about: 'It asks for each value of kalfa herdr space open with a default, shows that command, and opens the space after a yes.',
+		options: [
+			['--mode', 'new: a new Task; open: an open Task or the Workspace; without it the form asks'],
+			['--hold-on-error', 'an error waits for Enter, for a popup'],
+		],
 		run: async (args, io) => spaceForm(args, io, contextOf(io), deps.prompter),
 	};
 	const popup: Command = {
 		name: 'popup',
 		audience: 'program',
 		summary: 'Open the form in a popup of Herdr',
-		usage: `<${PLUGIN_PANES.join('|')}>   (the Herdr plugin's action: opens that popup pane in the Workspace's folder)`,
+		usage: `<${PLUGIN_PANES.join('|')}>`,
+		about: 'The action of the Herdr plugin: it opens that popup pane in the folder of the Workspace.',
 		async run(args, io) {
 			const [pane, ...extra] = args;
 			if (!pane || extra.length) throw new UsageError(`kalfa herdr space popup takes one pane: ${PLUGIN_PANES.join(' or ')}`);
-			io.out(openPopup(deps.exec ?? herdrCli, io.env, io.cwd, pane));
+			say(io, openPopup(deps.exec ?? herdrCli, io.env, io.cwd, pane));
 			return 0;
 		},
 	};
@@ -196,14 +206,15 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 		summary: 'Open the Workspace of a repository, or of a Task',
 		usage: [
 			'<repo> [--preset <name>] [--model [<tab>=]<model>]… [--prompt "<text>" | --no-prompt]',
-			[
-				'<repo> --task <branch> ["<goal>" --done-when "<finish line>" [--plan <path>] [--base <ref>]] [--preset <name>] [--model …] [--prompt … | --no-prompt]',
-				'  <repo>: a path, or a bare name looked up in settings.herdr.space-dirs. An open Workspace is only focused, unless --preset is given.',
-				'  --task: a worktree in <repo>.worktrees/<task> next to the repository; a new Task needs its goal and --done-when.',
-				"  --base: the start of a new branch (default: origin's default branch).",
-				'  --model: <model> for every agent tab, <tab>=<model> for the tab with that label (or Adapter name, when it has no label).',
-				'  --prompt / --no-prompt: the first agent tab starts on this text / on no prompt (default: the successor prompt for a Task, else none).',
-			].join('\n'),
+			'<repo> --task <branch> ["<goal>" --done-when "<finish line>" [--plan <path>] [--base <ref>]] [--preset <name>] [--model …] [--prompt … | --no-prompt]',
+		],
+		options: [
+			['<repo>', 'a path, or a bare name that is looked up in settings.herdr.space-dirs; an open Workspace is only focused, unless --preset is given'],
+			['--task', 'a worktree in <repo>.worktrees/<task> next to the repository; a new Task needs its goal and --done-when'],
+			['--base', "the start of a new branch; origin's default branch when not given"],
+			['--model', '<model> for every agent tab, <tab>=<model> for the tab with that label, or that Adapter where it has no label'],
+			['--prompt', 'the first agent tab starts on this text; when not given, on the successor prompt for a Task, else on none'],
+			['--no-prompt', 'the first agent tab starts on no prompt'],
 		],
 		async run(args, io) {
 			const context = contextOf(io);
@@ -234,7 +245,7 @@ export function spaceCommand(adapters: ReadonlyMap<string, Adapter>, deps: Space
 				models: parseModels(values.model),
 				firstPrompt: parseFirstPrompt(values.prompt, values['no-prompt']),
 			};
-			io.out(openSpace(request, context).join('\n'));
+			say(io, ...openSpace(request, context));
 			return 0;
 		},
 	};
@@ -251,12 +262,12 @@ async function spaceForm(args: string[], io: Io, context: SpaceContext, given: P
 	try {
 		const request = await askSpace(prompter, { settings: context.settings, harness: context.harness, git: context.git, cwd: io.cwd, env: io.env }, start as FormStart | undefined);
 		const command = spaceOpenCommand(request, io.env);
-		io.out(`The same with flags:\n  ${command}`);
+		printText(io, `The same with flags:\n  ${command}`);
 		if (!(await prompter.confirm('Open this space?', { default: true }))) {
-			io.out('Nothing opened.');
+			say(io, 'Nothing opened.');
 			return 0;
 		}
-		io.out(openSpace(request, context).join('\n'));
+		say(io, ...openSpace(request, context));
 		return 0;
 	} catch (error) {
 		if (cancelled(error)) {

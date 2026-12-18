@@ -2,6 +2,8 @@
 // commands of a person; `--agent`, or an agent's shell, shows those of agents
 // and programs too.
 import { type Command, type CommandGroup, type ModuleCommands } from './command.ts';
+import type { Io } from './io.ts';
+import { type Fact, type Item, printFacts, printHeading, printItems, printTitle, say } from './output.ts';
 import { type CommandTree, entriesBelow, type Entry } from './tree.ts';
 
 export interface HelpView {
@@ -11,19 +13,22 @@ export interface HelpView {
 	isOn: (module: ModuleCommands) => boolean | undefined;
 }
 
-const columns = (rows: readonly (readonly [string, string])[]): string[] => {
-	const width = Math.max(0, ...rows.map(([name]) => name.length));
-	return rows.map(([name, text]) => `  ${name.padEnd(width)}   ${text}`);
-};
+type Row = readonly [name: string, text: string];
 
-const part = (title: string, rows: readonly (readonly [string, string])[]): string[] => (rows.length ? [title, ...columns(rows), ''] : []);
+const itemsOf = (rows: readonly Row[], indent = ''): Item[] => rows.map(([name, text]) => ({ id: `${indent}${name}`, text }));
 
-/** `lines` with the way to the commands that the view leaves out. */
-const withFlag = (view: HelpView, rows: readonly (readonly [string, string])[], flag: readonly [string, string]): string => {
-	const all = view.all ? rows : [...rows, flag];
-	const width = Math.max(...all.map(([name]) => name.length));
-	return all.map(([name, text]) => `${name.padEnd(width)}   ${text}`).join('\n');
-};
+/** `beside`: the rows of every part whose columns stand under each other. */
+function printPart(io: Io, title: string, rows: readonly Row[], beside = rows): void {
+	if (!rows.length) return;
+	printHeading(io, title);
+	printItems(io, itemsOf(rows, '  '), itemsOf(beside, '  '));
+}
+
+/** The last lines: where to read on, with the way to the commands that the view leaves out. */
+function printEnd(io: Io, view: HelpView, rows: readonly Row[], flag: Row): void {
+	say(io, '');
+	printItems(io, itemsOf(view.all ? rows : [...rows, flag]));
+}
 
 const ALSO = 'also what agents and programs run';
 
@@ -32,46 +37,53 @@ const audienceOf = (command: Command, view: HelpView): string => (view.all && co
 
 const shown = (entries: readonly Entry[], view: HelpView): Entry[] => entries.filter(({ command }) => view.all || command.audience === 'person');
 
-const rowsOf = (entries: readonly Entry[], view: HelpView) => shown(entries, view).map(({ name, command }) => [name, `${command.summary}${audienceOf(command, view)}`] as const);
+const rowsOf = (entries: readonly Entry[], view: HelpView): Row[] => shown(entries, view).map(({ name, command }) => [name, `${command.summary}${audienceOf(command, view)}`]);
 
 /** `kalfa --help`: the Modules, by whether they are on here. */
-export function kalfaHelp(tree: CommandTree, version: string, view: HelpView): string {
-	const rows = (modules: readonly ModuleCommands[]) => modules.map(({ name, summary }) => [name, summary] as const);
+export function printKalfaHelp(io: Io, tree: CommandTree, version: string, view: HelpView): void {
+	const rows = (modules: readonly ModuleCommands[]): Row[] => modules.map(({ name, summary }) => [name, summary]);
 	const optional = tree.modules.filter(({ core }) => !core);
-	const state = (wanted: boolean | undefined) => rows(optional.filter((module) => view.isOn(module) === wanted));
+	const printModules = (title: string, modules: readonly ModuleCommands[]) => printPart(io, title, rows(modules), rows(tree.modules));
+	const state = (wanted: boolean | undefined) => optional.filter((module) => view.isOn(module) === wanted);
 	const apart = tree.apart.flatMap((node) => ('commands' in node ? entriesBelow(tree, node.name) : [{ name: node.name, command: node, old: [] }]));
-	return [
-		`kalfa ${version} · workflow and tools for coding agents`,
-		'',
-		'Usage: kalfa <module> <command> [options]',
-		'',
-		...part('Always on', rows(tree.modules.filter(({ core }) => core))),
-		...part('On here', state(true)),
-		...part('Off here', state(false)),
-		...part('On or off, which the settings do not say: they cannot be read (kalfa setup doctor)', state(undefined)),
-		...part('Without a Module for now', rowsOf(apart, view)),
-		withFlag(view, [['kalfa <module> --help', 'the commands of a Module']], ['kalfa --help --agent', ALSO]),
-	].join('\n');
+	printTitle(io, `kalfa ${version} · workflow and tools for coding agents`);
+	say(io, '', 'Usage: kalfa <module> <command> [options]');
+	printModules('Always on', tree.modules.filter(({ core }) => core));
+	printModules('On here', state(true));
+	printModules('Off here', state(false));
+	printModules('On or off, which the settings do not say: they cannot be read (kalfa setup doctor)', state(undefined));
+	printPart(io, 'Without a Module for now', rowsOf(apart, view));
+	printEnd(io, view, [['kalfa <module> --help', 'the commands of a Module']], ['kalfa --help --agent', ALSO]);
 }
 
 /** `kalfa <module> --help`, and the same for a group in it. */
-export function groupHelp(tree: CommandTree, name: string, group: CommandGroup | ModuleCommands, module: ModuleCommands | undefined, view: HelpView): string {
+export function printGroupHelp(io: Io, tree: CommandTree, name: string, group: CommandGroup | ModuleCommands, module: ModuleCommands | undefined, view: HelpView): void {
 	const rows = rowsOf(entriesBelow(tree, name), view);
-	return [
-		`kalfa ${name}${'summary' in group ? ` · ${group.summary}` : ''}`,
-		'',
-		...(module && !module.core && view.isOn(module) === false ? [...turnOn(module.name), ''] : []),
-		...(rows.length ? [...columns(rows), ''] : ['No command here is for a person.', '']),
-		withFlag(view, [['kalfa <module> <command> --help', 'how to use one']], [`kalfa ${name} --help --agent`, ALSO]),
-	].join('\n');
+	printTitle(io, `kalfa ${name}${'summary' in group ? ` · ${group.summary}` : ''}`);
+	say(io, '');
+	if (module && !module.core && view.isOn(module) === false) say(io, ...turnOn(module.name), '');
+	if (rows.length) printItems(io, itemsOf(rows, '  '));
+	else say(io, 'No command here is for a person.');
+	printEnd(io, view, [['kalfa <module> <command> --help', 'how to use one']], [`kalfa ${name} --help --agent`, ALSO]);
 }
 
-const asList = (usage: string | readonly string[]): readonly string[] => (typeof usage === 'string' ? [usage] : usage);
-
 /** Each way to call a command. */
-export const usageLines = ({ name, command }: Entry): string[] => asList(command.usage).map((usage, i) => `${i ? '       ' : 'Usage: '}kalfa ${name}${usage ? ` ${usage}` : ''}`);
+const waysOf = ({ name, command: { usage } }: Entry): string[] => (typeof usage === 'string' ? [usage] : usage).map((way) => `kalfa ${name}${way ? ` ${way}` : ''}`);
 
-export const commandHelp = (entry: Entry): string => [`kalfa ${entry.name} · ${entry.command.summary}`, '', ...usageLines(entry)].join('\n');
+/** The ways to call a command, under an error of a wrong one. */
+export const usageLines = (entry: Entry): string[] => waysOf(entry).map((way, i) => `${i ? '       ' : 'Usage: '}${way}`);
+
+export function printCommandHelp(io: Io, entry: Entry): void {
+	const { about, options = [], summary } = entry.command;
+	printTitle(io, `kalfa ${entry.name} · ${summary}`);
+	say(io, '');
+	printFacts(io, [['Usage:', waysOf(entry)]]);
+	if (about) say(io, '', about);
+	if (options.length) {
+		say(io, '');
+		printFacts(io, options.map(([name, text]): Fact => [`  ${name}`, text]));
+	}
+}
 
 /** What to say of a Module that is off here, and how it goes on. */
 export const turnOn = (module: string): string[] => [`the Module ${module} is off here`, `Turn it on: add ${module} to modules: in kalfa.yaml, or in the machine settings`];

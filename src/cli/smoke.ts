@@ -170,6 +170,9 @@ function kalfa(world: World, args: string[], cwd?: string): string {
 	return out.stdout;
 }
 
+/** What `kalfa setup doctor` says, without its columns and line ends. */
+const doctor = (world: World, cwd?: string): string => kalfa(world, ['setup', 'doctor'], cwd).replace(/\s+/g, ' ');
+
 const read = (world: World, path: string) => readFileSync(join(world.repo, path), 'utf8');
 const userSettings = (world: World) => JSON.parse(readFileSync(join(world.home, USER_SETTINGS), 'utf8'));
 
@@ -232,7 +235,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			const linked = exec(world, process.execPath, [join(world.packageRoot, 'dist', LINKED.kalfa), 'link'], { cwd: world.home });
 			expect(linked.status === 0, `kalfa setup link exited ${linked.status}: ${linked.stderr.trim()}`);
 			expect(kalfa(world, ['--version'], world.home).trim() === version, 'kalfa on PATH is not this version');
-			expect(kalfa(world, ['setup', 'doctor'], world.home).includes(`install: linked to this checkout (${join(world.bin, 'kalfa')})`), 'kalfa setup doctor does not see the link');
+			expect(doctor(world, world.home).includes(`install linked to this checkout (${join(world.bin, 'kalfa')})`), 'kalfa setup doctor does not see the link');
 		},
 	},
 	{
@@ -280,7 +283,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			expect(isDeepStrictEqual(settings.hooks, OPERATOR_SETTINGS.hooks), "the Operator's hook is not kept");
 			const allowed: string[] = settings.permissions?.allow ?? [];
 			expect(['Bash(git status)', 'Bash(smoke-check *)', 'Bash(kalfa defer list*)'].every((entry) => allowed.includes(entry)), `the approvals are ${JSON.stringify(settings.permissions)}`);
-			expect(kalfa(world, ['setup', 'doctor']).includes('build: up to date'), 'kalfa setup doctor does not see the build as up to date');
+			expect(doctor(world).includes('build up to date'), 'kalfa setup doctor does not see the build as up to date');
 		},
 	},
 	{
@@ -307,7 +310,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 		run(world) {
 			const start = exec(world, '/bin/sh', ['-c', installedHook(world, 'SessionStart')], { input: hookPayload(world, 'SessionStart', { source: 'startup' }), env: { PATH: appPath(world) } });
 			expect(start.status === 0 && start.stdout.includes(PLAN_TITLE), `session.start gave no session report (exit ${start.status}): ${start.stderr.trim()}`);
-			expect(/hook programs:\n {2}Node: \S+ \(used when the PATH of a hook has none\)/.test(kalfa(world, ['setup', 'doctor'])), 'kalfa setup doctor does not name the recorded Node');
+			expect(/hook programs Node: \S+ \(used when the PATH of a hook has none\)/.test(doctor(world)), 'kalfa setup doctor does not name the recorded Node');
 		},
 	},
 	{
@@ -376,7 +379,7 @@ const steps: Array<{ name: string; run: (world: World) => void }> = [
 			kalfa(world, ['memory', 'add', '--type', 'fact', '--layer', 'project', '--summary', REMEMBERED, '--source', `Task ${task}`]);
 			kalfa(world, ['planner', 'task', 'reconciled', '--task', task!]);
 			expect(/\nreconciled: \d{4}-\d{2}-\d{2}\n/.test(kalfa(world, ['planner', 'task', 'show', '--task', task!])), 'kalfa planner task reconciled did not mark the record');
-			expect(kalfa(world, ['memory', 'search', 'remembered finding']).includes(`[memory] fact: ${REMEMBERED}`), 'search does not find the remembered record');
+			expect(kalfa(world, ['memory', 'search', 'remembered finding']).includes(REMEMBERED), 'search does not find the remembered record');
 			expect(kalfa(world, ['memory', 'lint']).trim() === 'no findings', 'the lint has findings on fresh records');
 			kalfa(world, ['memory', 'add', '--type', 'hub', '--layer', 'project', '--id', 'root', '--summary', ROOT_HUB]);
 			const start = exec(world, 'sh', ['-c', installedHook(world, 'SessionStart')], { input: hookPayload(world, 'SessionStart', { source: 'startup' }) });

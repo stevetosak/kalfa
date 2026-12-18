@@ -19,7 +19,7 @@ import { loadedRules, planRuleFiles, rulesReport } from '../src/core/rules/files
 import { checkPackRule, commitPack, type PackRule, readPack, scanPack } from '../src/core/rules/pack.ts';
 import { sessionRules } from '../src/core/rules/session.ts';
 import { applyUserRules } from '../src/core/rules/user-files.ts';
-import { captureIo, gitRepo, tempDir, tempRepo } from './helpers.ts';
+import { captureIo, factLines, gitRepo, tempDir, tempRepo } from './helpers.ts';
 
 const adapters = new Map<string, Adapter>([['claude', claudeAdapter]]);
 const modulesDir = tempRepo({ 'guardrails/module.yaml': 'schema: 1\ndescription: Hard rules.\n' });
@@ -181,8 +181,8 @@ test('kalfa rules add, change, list and remove write the pack and commit each ch
 	const scoped = await rule(env, repo, ['add', '--layer', 'project', '--summary', 'Pin every image.', '--path', 'k8s/**', '--path', 'charts/**', '--id', 'pin']);
 	assert.equal(scoped.code, 0, scoped.error);
 	const list = await rule(env, repo, ['list']);
-	assert.match(list.out, /personal:\n {2}stage-files-by-name {2}always {2}Stage files by name\./);
-	assert.match(list.out, /github\.com\/someone\/project:\n {2}pin {2}path k8s\/\*\*, charts\/\*\* {2}Pin every image\./);
+	assert.match(list.out, /personal · 1\nalways +stage-files-by-name +Stage files by name\./);
+	assert.match(list.out, /github\.com\/someone\/project · 1\npath +pin +Pin every image\.\n +when +k8s\/\*\*, charts\/\*\*/);
 
 	// A form change moves the file; the reasons stay when stdin is empty.
 	const skill = await rule(env, repo, ['change', 'stage-files-by-name', '--skill', 'Staging files for a commit.']);
@@ -326,8 +326,8 @@ test('the session start loads a layer from its files, or puts its rules in the r
 test('kalfa setup doctor shows each layer against its files and warns over the count limit', async () => {
 	const { env, repo } = machine();
 	for (let n = 0; n < 16; n++) await rule(env, repo, ['add', '--layer', 'project', '--summary', `Rule number ${n}.`]);
-	const out = (await command(doctor.run, env, repo)).out;
-	assert.match(out, /rules:\n {2}personal: no rules\n {2}github\.com\/someone\/project: 16 rule\(s\): 16 always, 0 by path, 0 skill\(s\)/);
+	const out = factLines((await command(doctor.run, env, repo)).out);
+	assert.match(out, /rules: personal: no rules\n {2}github\.com\/someone\/project: 16 rule\(s\): 16 always, 0 by path, 0 skill\(s\)/);
 	assert.match(out, /warning: 16 rules load always \(limit 15\)/);
 	assert.match(out, /claude: files current/);
 	writeFileSync(join(repo, '.claude/rules/kalfa-project/always.md'), 'edited by hand\n');

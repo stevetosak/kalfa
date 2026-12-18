@@ -79,7 +79,7 @@ test('a record of one machine moves with its name, whatever machine that is', as
 	await ok(local, ['memory', 'label', FACT.project, '--machine', 'elsewhere']);
 	assert.match((await ok(local, ['memory', 'promote', FACT.project])).out, /\nmachine: elsewhere\n/, 'the text that is shown has it');
 	await ok(local, ['memory', 'promote', FACT.project, '--yes']);
-	assert.match((await ok(shared, ['memory', 'show', FACT.project])).out, /\nIt holds on elsewhere only, not on this machine \(box\): no session here loads it\n/);
+	assert.match((await ok(shared, ['memory', 'show', FACT.project])).out, /^machine +It holds on elsewhere only, not on this machine \(box\): no session here loads it$/m);
 	assert.deepEqual(await faults(world, shared), []);
 });
 
@@ -92,7 +92,7 @@ test('records that stay and link to it go on reaching it, and a record it replac
 	assert.deepEqual(await faults(world, local), []);
 	await ok(local, ['memory', 'promote', 'second', '--yes']);
 	assert.match(readFileSync(localPath(world, 'stays', 'project'), 'utf8'), /\nOn \[\[personal:second\]\], as `\[\[second\]\]` says\.\n$/);
-	assert.match((await ok(local, ['memory', 'show', 'stays'])).out, /→ \[fact\] The second text \(second, personal\)/);
+	assert.match((await ok(local, ['memory', 'show', 'stays'])).out, /^→ fact +second +\(personal\) The second text$/m);
 	assert.deepEqual(await faults(world, local), []);
 	// The same from the Personal layer, where a link had no prefix either.
 	await ok(local, ['memory', 'promote', FACT.personal, '--yes']);
@@ -113,7 +113,7 @@ test('its history goes on before the move in a Local project, and a Shared proje
 	// What has its place in the Local home later is another record.
 	commitHome(localHome, { write: [{ path: localPath(world, FACT.project, 'project'), text: 'later\n' }] }, 'later there');
 	rmSync(localPath(world, FACT.project, 'project'));
-	const history = async (cwd: string) => (await ok(cwd, ['memory', 'show', FACT.project])).out.split('History:\n')[1]!.split('\n').map((line) => line.slice(13));
+	const history = async (cwd: string) => (await ok(cwd, ['memory', 'show', FACT.project])).out.split('History\n')[1]!.split('\n').map((line) => line.slice(13));
 	const whole = [`add ${FACT.project} (personal), from a Local home`, `confirm ${FACT.project}: a local proof`, `add fact ${FACT.project} (${PROJECT})`];
 	assert.deepEqual(await history(local), whole);
 	assert.deepEqual(await history(outside), whole);

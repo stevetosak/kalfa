@@ -14,7 +14,8 @@ const prePush: Command = {
 	audience: 'program',
 	summary: 'Refuse a push to a protected branch',
 	runsOff: true,
-	usage: '<remote> [<url>]   (the refs on stdin, as git hands them to the hook)',
+	usage: '<remote> [<url>]',
+	about: 'The refs come on stdin, as git hands them to the hook.',
 	async run(args, io) {
 		const [remote] = args;
 		if (!remote) throw new UsageError('kalfa guardrails pre-push <remote> [<url>]');

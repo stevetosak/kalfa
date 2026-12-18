@@ -19,7 +19,7 @@ import { memoryHome } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
 import { renderRecord, type TaskHeader, type TaskRecord } from '../src/core/task-record.ts';
 import { readPlace, readRecord, removePlace } from '../src/core/task-store.ts';
-import { captureIo, gitRepo, machineNamed } from './helpers.ts';
+import { captureIo, factLines, gitRepo, machineNamed } from './helpers.ts';
 import { cloned, git } from './space-fixtures.ts';
 import { oldPlace, putOldRecord } from './task-fixtures.ts';
 
@@ -353,7 +353,7 @@ test('a repository that got another origin has its records moved to the layer of
 	await migrate(on);
 	const records = Object.fromEntries(Object.entries(filesOf(layer.dir)).filter(([file]) => file !== 'a-fact.md'));
 	git(root, 'remote', 'set-url', 'origin', 'git@github.com:o/renamed.git');
-	const doctor = await ok(on, ['doctor']);
+	const doctor = factLines(await ok(on, ['doctor']));
 	assert.match(doctor, /^ {2}problem: those of \S+ are under its old project key github\.com\/o\/app; there: kalfa planner task migrate --dry-run, then kalfa planner task migrate$/m);
 	assert.match(await migrate(on, '--dry-run'), /^Nothing is changed yet: 8 files of the Task Records go from github\.com\/o\/app to github\.com\/o\/renamed/);
 	assert.match(await migrate(on), /^8 files of the Task Records went from github\.com\/o\/app to github\.com\/o\/renamed/);
@@ -370,7 +370,7 @@ test('doctor names the repositories that are not migrated and the stray files; a
 	const report = async () => {
 		const io = captureIo(root, env);
 		assert.equal(await doctor.run([], io), 0);
-		return io.stdout.join('\n');
+		return factLines(io.stdout.join('\n'));
 	};
 	const lines = async () => (await report()).split('\n').filter((line, i, all) => line.startsWith('Task Records:') || (line.startsWith('  ') && all.slice(0, i).findLast((l) => !l.startsWith(' '))?.startsWith('Task Records:')));
 	const notMigrated = (dir: string, records: string) => `  not in the Memory home yet: ${dir} (${records}); there: kalfa planner task migrate --dry-run, then kalfa planner task migrate`;

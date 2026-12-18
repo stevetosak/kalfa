@@ -233,13 +233,30 @@ Plan of ADR 0006, which changes the same files.
 
 **Done when:** every command of a person prints through the renderer; a test refuses a line over the limit in a pipe, colour outside a terminal, and a summary over its length; `--json` is equal before and after on a copy of real data; the output of the lists named in the ADR is measured again and stands here.
 
-- [ ] **The renderer**: lists, details, errors, help, the width and the limits.
-- [ ] **A short summary** for every command and every Module; the long description goes to `kalfa setup modules <name>`.
-- [ ] `setup` and `rules`.
-- [ ] `memory`, with `--all` for `list`.
-- [ ] `agents` and `sync`.
-- [ ] `herdr`, `meter` and `docs`.
+- [x] **The renderer**: lists, details, errors, help, the width and the limits. It is `src/cli/output.ts`. Only an item of a list is cut. Details, messages and help are wrapped, a text a person wrote stays as it was written, and stderr is neither cut nor wrapped, since booster takes its first line as the reason of a failure. An id or a path is never cut, so a line of one word can be longer than the limit.
+- [x] **A short summary** for every command and every Module; the long description goes to `kalfa setup modules <name>`. A Module without `summary:` in its `module.yaml` shows the first sentence of its description.
+- [x] `setup` and `rules`.
+- [x] `memory`, with `--all` for `list`.
+- [x] `agents` and `sync`.
+- [x] `herdr`, `meter` and `docs`.
 - [ ] `planner`.
+
+The output of the lists in characters, with the longest line in brackets, on a copy
+of real data in a pipe (2026-12-18):
+
+| Command | Before | After |
+|---|---|---|
+| `memory list` | 116,323 (1,097) | 8,160 (160) |
+| `memory search`, 10 hits | 6,057 (382) | 1,678 (160) |
+| `rules list` | 12,795 (596) | 7,808 (160) |
+| `setup modules` | 8,629 (2,721) | 1,422 (160) |
+| `agents request list` | 1,024 (248) | 834 (160) |
+| `agents request list --all` | 3,531 (287) | 2,899 (160) |
+| `sync machines` | 1,324 (1,199) | 1,360 (130) |
+| `agents list` | 612 (102) | 604 (102) |
+| `meter usage --days 1` | 4,067 (206) | 4,090 (160) |
+
+`memory list` shows the 50 of 368 active records that were confirmed last.
 
 ## 4. The callers
 

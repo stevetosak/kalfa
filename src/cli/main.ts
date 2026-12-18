@@ -7,7 +7,7 @@ import { adapters } from '../adapters/index.ts';
 import { followWrite } from '../modules/index.ts';
 import { type ModuleCommands, UsageError } from './command.ts';
 import { commands } from './commands/index.ts';
-import { commandHelp, groupHelp, type HelpView, kalfaHelp, turnOn, usageLines } from './help.ts';
+import { type HelpView, printCommandHelp, printGroupHelp, printKalfaHelp, turnOn, usageLines } from './help.ts';
 import type { Io } from './io.ts';
 import { entriesOnceBelow, find, type Found, nearest, onceAlone } from './tree.ts';
 import { version } from './version.ts';
@@ -76,7 +76,8 @@ function findCalled(argv: readonly string[], asksHelp: boolean): Found {
 export async function main(argv: string[], io: Io): Promise<number> {
 	const [first, ...rest] = argv;
 	if (first === undefined) {
-		io.err(kalfaHelp(commands, version, helpView(argv, io)));
+		// The help in the place of an answer is an error, so a pipe does not take it for one.
+		printKalfaHelp({ ...io, out: io.err }, commands, version, helpView(argv, io));
 		return 2;
 	}
 	if (first === 'version' || first === '--version' || first === '-v') {
@@ -85,7 +86,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
 	}
 	const asksHelp = argv.some((arg) => HELP.has(arg));
 	if (first === 'help' || HELP.has(first) || (first === ALL && asksHelp)) {
-		io.out(kalfaHelp(commands, version, helpView(argv, io)));
+		printKalfaHelp(io, commands, version, helpView(argv, io));
 		return 0;
 	}
 
@@ -99,7 +100,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
 		return 2;
 	}
 	if (found.kind === 'group') {
-		io.out(groupHelp(commands, found.name, found.group, found.module, helpView(argv, io)));
+		printGroupHelp(io, commands, found.name, found.group, found.module, helpView(argv, io));
 		return 0;
 	}
 	if (found.kind === 'none') {
@@ -114,7 +115,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
 		return asksHelp ? 0 : 2;
 	}
 	if (asksHelp) {
-		io.out(commandHelp(found.entry));
+		printCommandHelp(io, found.entry);
 		return 0;
 	}
 	// Before the run, since an uninstall takes the count away with the rest of the cache.
