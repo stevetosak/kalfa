@@ -50,7 +50,9 @@ Both commands list the part in this Task. The worker sees its own Task and the
 receiver its thread, not this session, so each text says what the part gives to
 the others: the name of the field, the form of the output, the commit it builds
 on. Then end the turn. Nothing is gained by waiting in it, since each result
-comes as a prompt of its own.
+comes as a prompt of its own. CI is waited for in the same way, with no turn
+open: by the worker that pushed, or here with a background command whose end
+wakes the session (the skill `wait-for-ci`, where there is one).
 
 ## Act on a result
 
