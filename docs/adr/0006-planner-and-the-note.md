@@ -47,7 +47,7 @@ does: `module.yaml`, the skills, the handlers and the six commands. The handlers
 are today's count of deferred items and the parts of `src/modules/core.ts` that
 report Plans, Tasks and the Recap, load a Handoff for a continue word, and write
 Checkpoints. `src/core/planner/` gets the file forms and their stores: Task
-Records, Plans, the Recap, Checkpoints and Notes. About thirty files of the other
+Records, Plans, the Recap, Checkpoints and Notes. 26 files of the optional
 Modules read Task Records, and the sync and the memory search have to read Notes.
 A Module builds on `src/core` and nothing in `src/core` imports a Module; with the
 forms in the Module's folder that rule would turn around. What stays in the Module
