@@ -9,7 +9,7 @@ import { commitHome, type HomeChange } from '../memory/home.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
 import { isShared, type Place } from '../memory/homes.ts';
 import { thisMachine } from '../machine-name.ts';
-import { changedNote, changedTopic, isRepeated, newNote, type NoteChange, type NoteSet, type TopicSet, type Writer } from './note-changes.ts';
+import { changedNote, changedTopic, type HomeName, isRepeated, newNote, type NoteChange, type NoteSet, type TopicSet, type Writer } from './note-changes.ts';
 import { type Kept, type NoteScan, notePath, notesRefused, scanNotes, topicPath } from './note-files.ts';
 import { type Note, renderNote, renderTopic, type Topic, TOPIC_PREFIX, versionOf } from './note.ts';
 import { everyPlace, machinePlace, type NotePlace, personalPlace, projectPlace } from './note-places.ts';
@@ -30,8 +30,8 @@ export interface ChangeRun {
 export interface Conflict {
 	/** The id of a Note, or `topic-<id>`. */
 	id: string;
-	/** `gone`: nothing has the id any more. */
-	why: 'changed' | 'gone';
+	/** `gone`: nothing has the id any more. `home`: its text would not land in the home that the change expects. */
+	why: 'changed' | 'gone' | 'home';
 	note?: Kept<Note>;
 	topic?: Kept<Topic>;
 }
@@ -55,6 +55,8 @@ interface Step {
 const isTopicName = (name: string): boolean => name.startsWith(TOPIC_PREFIX);
 const nameOf = (change: NoteChange): string => ('add' in change ? change.add.id : 'change' in change ? change.change : 'remove' in change ? change.remove : `${TOPIC_PREFIX}${change.topic}`);
 const baseOf = (change: NoteChange): string | undefined => ('base' in change ? change.base : undefined);
+const expectedHomeOf = (change: NoteChange): HomeName | undefined => ('expectedHome' in change ? change.expectedHome : undefined);
+const homeNameOf = ({ shared }: NotePlace): HomeName => (shared ? 'shared' : 'local');
 
 /** Runs `work` under the lock of each home, always in this order. */
 const underLocks = <T>(homes: readonly string[], work: () => T): T => homes.reduceRight<() => T>((inner, home) => () => withHomeLock<unknown>(home, inner) as T, work)();
@@ -84,9 +86,12 @@ class Changes {
 		const names = changes.map(nameOf);
 		const twice = names.find((name, n) => names.indexOf(name) !== n);
 		if (twice) throw new KalfaError(`${twice} is changed twice: one run changes each Note and topic one time`);
-		const conflicts = changes.flatMap((change) => this.conflictOf(change) ?? []);
-		if (conflicts.length) return { conflicts };
+		const stale = changes.flatMap((change) => this.baseConflictOf(change) ?? []);
+		if (stale.length) return { conflicts: stale };
 		const steps = changes.map((change) => this.stepOf(change));
+		// Before the check: a project that went to the other home is why a topic or a second change no longer fits.
+		const elsewhere = changes.flatMap((change, n) => homeConflictOf(change, steps[n]!) ?? []);
+		if (elsewhere.length) return { conflicts: elsewhere };
 		this.check(steps);
 		this.write(steps.filter(isDifferent));
 		const kept = steps.flatMap(({ name, was, next }) => (next ? [{ name, kept: { value: next.value, version: next.text === undefined ? was!.version : versionOf(next.text), place: next.place, path: next.path } }] : []));
@@ -108,14 +113,14 @@ class Changes {
 		return meant[0];
 	}
 
-	private conflictOf(change: NoteChange): Conflict | undefined {
+	private baseConflictOf(change: NoteChange): Conflict | undefined {
 		const base = baseOf(change);
 		if (base === undefined) return undefined;
 		const name = nameOf(change);
 		const now = this.find(name, base);
 		if (!now) return { id: name, why: 'gone' };
 		if (now.version === base) return undefined;
-		return { id: name, why: 'changed', ...(isTopicName(name) ? { topic: now as Kept<Topic> } : { note: now as Kept<Note> }) };
+		return { id: name, why: 'changed', ...asItIs(name, now) };
 	}
 
 	private stepOf(change: NoteChange): Step {
@@ -225,6 +230,16 @@ class Changes {
 		};
 		commitHome((next ?? was)!.place.home, change, messageOf(steps));
 	}
+}
+
+/** What a conflict shows of the thing as it is now. */
+const asItIs = (name: string, now: Kept<Work>): Pick<Conflict, 'note' | 'topic'> => (isTopicName(name) ? { topic: now as Kept<Topic> } : { note: now as Kept<Note> });
+
+/** Whether the file would be written into another home than the caller expects. What writes nothing, such as an add that repeats, brings no text anywhere. */
+function homeConflictOf(change: NoteChange, step: Step): Conflict | undefined {
+	const expected = expectedHomeOf(change);
+	if (expected === undefined || !step.next || !isDifferent(step) || homeNameOf(step.next.place) === expected) return undefined;
+	return { id: step.name, why: 'home', ...(step.was && asItIs(step.name, step.was)) };
 }
 
 interface Destination {

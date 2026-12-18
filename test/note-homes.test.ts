@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { main } from '../src/cli/main.ts';
 import { twoHomes } from '../src/core/memory/homes.ts';
+import { captureIo } from './helpers.ts';
 import { git, stateOf } from './homes-fixtures.ts';
 import { document, homeWith, inProject, noteMachine, rawCard } from './note-fixtures.ts';
 
@@ -133,4 +135,75 @@ test('a home that was not moved takes nothing, also from the one that was, and a
 	const { version } = notes[1]!;
 	assert.match(await world.refusal(world.outside, ['apply', '--operator'], document([{ change: 'aa02', base: version, set: { key: SHARED } }])), /memory-shared takes no Notes yet/);
 	assert.ok(existsSync(join(local, inProject(SHARED, 'notes/aa02.json'))));
+});
+
+/** The two homes, the Notes as they were listed, and then the Local project shared by `kalfa sync add`. */
+async function sharedAfterTheList() {
+	const world = await twoSides();
+	const { notes, topics } = await world.json(world.outside, ['list', '--everywhere', '--all']);
+	const base = Object.fromEntries([...notes.map(({ id, version }) => [id, version]), ...topics.map(({ id, version }) => [`topic-${id}`, version])]);
+	const io = captureIo(world.inLocal, world.env);
+	assert.equal(await main(['sync', 'add', '--yes'], io), 0, io.stderr.join('\n'));
+	const state = () => [stateOf(world.shared), stateOf(world.local)];
+	const send = async (changes: object[]) => {
+		const { code, out, err } = await world.run(world.outside, ['apply', '--operator', '--json'], document(changes));
+		return { code, err, conflicts: code === 3 ? (JSON.parse(out).conflicts as { id: string; why: string; note?: { shared: boolean }; topic?: { shared: boolean } }[]) : undefined };
+	};
+	return { ...world, base, state, send };
+}
+
+test('a change that names the home its text lands in goes through, in either home and for a move between them', async () => {
+	const { apply, get } = await twoSides();
+	const add = { words: [{ text: 'New' }], booster: { schema: 1, rank: 1 } };
+	for (const [key, home, id] of [[SHARED, 'shared', 'aa01'], [LOCAL, 'local', 'bb01']] as const) {
+		const { notes, topics } = await apply([
+			{ add: { id: `${id}-new`, key, ...add }, expectedHome: home },
+			{ change: id, base: (await get(id)).version, expectedHome: home, set: { title: 'Other' } },
+			{ topic: `${id}-topic`, expectedHome: home, set: { key, name: 'New' } },
+		]);
+		assert.deepEqual([...notes, ...topics].map(({ shared }) => shared), Array(3).fill(home === 'shared'));
+	}
+	assert.equal((await apply([{ add: { id: 'cc01', ...add }, expectedHome: 'local' }])).notes[0]!.layer, 'machine');
+	assert.equal((await apply([{ change: 'bb02', base: (await get('bb02')).version, expectedHome: 'shared', set: { key: SHARED } }])).notes[0]!.shared, true);
+});
+
+test('a project that became Shared after the list takes no text that is expected in the Local home: the exit code 3, and neither home is written', async () => {
+	const { base, state, send, get } = await sharedAfterTheList();
+	const before = state();
+	const local = { expectedHome: 'local' };
+	const refused: [string, object, boolean?][] = [
+		['cc01', { add: { id: 'cc01', key: LOCAL, words: [{ text: 'New' }], booster: { schema: 1 } }, ...local }],
+		['bb01', { change: 'bb01', base: base.bb01, ...local, set: { goal: 'Other', booster: { schema: 1 } } }, true],
+		['bb02', { change: 'bb02', base: base.bb02, ...local, set: { key: LOCAL } }, false],
+		['topic-b1', { topic: 'b1', base: base['topic-b1'], ...local, set: { name: 'Other' } }, true],
+		['topic-b2', { topic: 'b2', ...local, set: { key: LOCAL, name: 'New' } }],
+	];
+	for (const [id, change, shared] of refused) {
+		const { code, conflicts } = await send([change]);
+		assert.deepEqual([code, conflicts!.map((one) => [one.id, one.why, (one.note ?? one.topic)?.shared])], [3, [[id, 'home', shared]]], id);
+	}
+	const { version } = await get('bb02');
+	const good = { change: 'bb02', base: version, ...local, set: { goal: 'Stays here' } };
+	assert.deepEqual((await send([good, ...refused.filter(([id]) => id !== 'bb02').map(([, change]) => change)])).conflicts!.map(({ id }) => id), ['cc01', 'bb01', 'topic-b1', 'topic-b2'], 'one document names each of them');
+	assert.deepEqual(state(), before);
+	assert.equal((await send([good])).code, 0, 'alone the good one goes through');
+});
+
+test('without an expected home, or with the one it has now, a change goes to the project that became Shared, and a repeated add is no conflict', async () => {
+	const { base, apply } = await sharedAfterTheList();
+	const { notes, topics } = await apply([
+		{ add: { id: 'cc01', key: LOCAL, words: [{ text: 'New' }] } },
+		{ change: 'bb01', base: base.bb01, expectedHome: 'shared', set: { goal: 'Other' } },
+		{ topic: 'b1', base: base['topic-b1'], set: { name: 'Other' } },
+	]);
+	assert.deepEqual([...notes, ...topics].map(({ id, shared }) => [id, shared]), [['cc01', true], ['bb01', true], ['b1', true]]);
+	const again = await apply([{ add: { id: 'cc01', key: LOCAL, words: [{ text: 'New' }] }, expectedHome: 'local' }]);
+	assert.deepEqual(again.notes, [notes[0]], 'it writes nothing, and the answer says where the Note is');
+});
+
+test('a stale base is named before the home, and a person gets one line', async () => {
+	const { base, run, outside, send } = await sharedAfterTheList();
+	const change = { change: 'bb01', base: base.bb01, expectedHome: 'local', set: { goal: 'Other' } };
+	assert.deepEqual((await send([{ ...change, base: 'older' }])).conflicts!.map(({ why, note }) => [why, note!.shared]), [['changed', true]]);
+	assert.deepEqual(await run(outside, ['apply', '--operator'], document([change])), { code: 3, out: '', err: 'kalfa planner note: bb01 would land in another Memory home than the change expects; nothing was written' });
 });
