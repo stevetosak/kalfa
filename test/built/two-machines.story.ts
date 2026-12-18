@@ -332,6 +332,8 @@ test('a Task stops on one machine and goes on on the other and back, with its me
 		assert.deepEqual(filesOf(two.shared), filesOf(one.shared));
 		assert.equal(headOf(two), headOf(one));
 		for (const [machine, dir] of [[one, heronOf.one], [two, heronOf.two], [one, camp.dir]] as const) {
+			// A core Module is in every build, also of a repository that named none.
+			machine.kalfa(dir, ['build']);
 			const doctor = machine.kalfa(dir, ['doctor']);
 			assert.doesNotMatch(doctor, /problem|waiting|wait here/);
 			assert.match(doctor, /Shared home: last synced this minute; nothing waits here/);
