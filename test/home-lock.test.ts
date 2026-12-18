@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +119,28 @@ test('processes that change one Note at the same time lose no field, and with a 
 	await inParallel('applyNote', based);
 	assert.deepEqual((await noteOf(based, SHARED_NOTE)).goal.split(' ').slice(1).sort(), WRITTEN, 'each change was made on what the others wrote');
 	assertClean(based.home);
+});
+
+test('a process that writes again and again does not pass one that waits', async () => {
+	const on = machine();
+	const ended = once(writer('busy', on, 'busy', 1_000_000), 'close');
+	const count = () => statSync(`${on.start}.count`, { throwIfNoEntry: false })?.size ?? 0;
+	writeFileSync(on.start, '');
+	const passed: number[] = [];
+	try {
+		while (!count()) await new Promise((done) => setTimeout(done, 5));
+		for (let n = 0; n < 15; n++) {
+			// The other one has the lock again by then.
+			await new Promise((done) => setTimeout(done, 10));
+			const before = count();
+			passed.push(withHomeLock(on.home, () => count() - before));
+		}
+	} finally {
+		writeFileSync(`${on.start}.stop`, '');
+	}
+	assert.equal((await ended)[0], 0);
+	// The middle one: a slow machine can stop this process for a while before it waits.
+	assert.ok(passed.sort((a, b) => a - b)[7]! <= 1, `writes that passed each wait: ${passed.join(', ')}`);
 });
 
 test('a killed holder does not block the next writer, and what it left is committed on its own', async () => {
