@@ -2,7 +2,7 @@
 // waits for the file `start`, so that all processes of a test begin at once,
 // then does its job `count` times. Run as
 // `node home-writer.ts <job> <home's machine folder> <start> <name> <count>`.
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { noteStep } from '../modules/agents/threads.ts';
 import { noteCommand } from '../src/cli/commands/note.ts';
@@ -67,6 +67,14 @@ const jobs: Record<string, (id: string) => unknown> = {
 		if (n % 4) writeNote(path, `${JSON.stringify({ id, text: 'x'.repeat((n * 7919) % 20_000) })}\n`);
 		else rmSync(path, { force: true });
 		sleepSync(3);
+	},
+	/** Holds the lock again and again with no pause, until the file `<start>.stop` is there; the size of `<start>.count` is how often. */
+	busy: () => {
+		if (existsSync(`${start}.stop`)) process.exit(0);
+		withHomeLock(home, () => {
+			appendFileSync(`${start}.count`, '.');
+			sleepSync(40);
+		});
 	},
 	/** Holds the lock in the middle of a change until it is killed. */
 	hold: (id) =>
