@@ -167,6 +167,11 @@ with `kalfa planner task close` when its Done when holds or cannot hold. The clo
 reports the result; do the Cleanup in the same turn, then end it. A worker
 starts no workers.
 
+Never stand still in a turn for CI. Start the wait as a background command whose
+end wakes the session (the skill `wait-for-ci`, where there is one), go on with
+the Task, and end the turn when nothing else is left. The Task stays open until
+the checks have ended and the merge is proved.
+
 A worker on a branch works in its own worktree. One with a name works in the
 repository's main checkout, beside the Operator and other sessions: change no
 file of a repository there, switch no branch and commit nothing. Scripts and

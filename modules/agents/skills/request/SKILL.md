@@ -86,7 +86,9 @@ Agent, in a request session started for it.
    it. Note that it waits, and tell the Operator.
 7. Answer with the proof: `kalfa agents request answer <id>` with what was done and
    its proof on stdin (the merged commit, the live object, the command and its
-   output).
+   output). When the proof waits for CI, start the wait as a background command
+   whose end wakes the session (the skill `wait-for-ci`, where there is one),
+   end the turn, and answer after the merge.
 
 Work that is not this Agent's: drop it with the owner's name,
 `kalfa agents request drop <id> "<why; whose it is>"`.
