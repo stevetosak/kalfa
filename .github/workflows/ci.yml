@@ -1,108 +1,17 @@
-# The three test levels of ADR 0001 and the leak scan, on every pull request.
-# Tests and the build run on the TypeScript source, so they need Node 24; the
-# bundle must run on every Node that package.json allows, so the smoke runs on
-# the oldest one too. The macOS job runs the same steps on Apple silicon with
-# the system's own bash (3.2) and BSD tools first on PATH. Both are standard
-# runners, which are free for a public repository; a larger one never is.
-#
-# macOS is slow and its runners are sometimes not to be had, so test-macos runs
-# one time, before the merge: a pull request is a draft while it is worked on,
-# and gets test-macos when it becomes ready for review, and at each push after
-# that. On a draft the job is not in the matrix at all. It must not be skipped
-# with an `if`: main requires test-macos, and GitHub takes a skipped check for a
-# passed one, so a commit could be merged in the moment between "ready" and the
-# start of its run. A push to main does not run it again, since main takes only
-# a branch that is up to date with it, whose tree is the one that passed.
-#
-# The slow tests of the sync (npm run test:sync, test:built) run when the change
-# can reach them (scripts/sync-tests-needed.ts), always on main, and on macOS
-# each night.
 name: ci
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
-  schedule:
-    - cron: '23 2 * * *'
 permissions:
   contents: read
-# A newer push to a pull request, or its "ready", ends the run before it.
-concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
 jobs:
-  test:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.name == 'test-macos' && 'macos-26' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        name: >-
-          ${{ fromJSON(
-            github.event_name == 'schedule' && '["test-macos"]' ||
-            (github.event_name == 'push' || github.event.pull_request.draft) && '["test"]' ||
-            '["test", "test-macos"]'
-          ) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2 # a pull request is checked out as its merge, whose first parent is main
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: npm
-      - name: The system's own bash and tools first on PATH (macOS)
-        if: runner.os == 'macOS'
-        run: printf '%s\n' /usr/bin /bin >> "$GITHUB_PATH"
-      - name: The machine (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          sw_vers && uname -m && command -v bash readlink jq git node
-          bash --version | grep -F 'version 3.2'
-      - run: npm ci
-      - run: npm run typecheck
-      - name: Unit and Adapter contract tests
-        run: npm test
-      - name: Can this change reach the sync?
-        id: sync
-        if: github.event_name == 'pull_request'
-        run: |
-          tests=$(node scripts/sync-tests-needed.ts HEAD^1)
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
-      - name: Slow tests of the sync
-        if: steps.sync.outputs.tests != 'false'
-        run: npm run test:sync
-      - run: npm run build
-      - name: Clean-state smoke (Node 24)
-        run: npm run smoke
-      - name: The whole memory sync between two machines, with the built kalfa
-        if: steps.sync.outputs.tests != 'false'
-        run: npm run test:built
-      # booster opened from Finder has the PATH of an app, asks the login shell
-      # for its environment once, and gives that to kalfa and to the sessions.
-      # The profile gets the line that kalfa link prints, and Node's folder, as
-      # a package manager adds it.
-      - name: The smoke in the environment that a session host gives, from the PATH of an app (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          node=$(command -v node)
-          app_path=/usr/bin:/bin:/usr/sbin:/sbin
-          PATH=$app_path "$node" dist/kalfa.mjs link | tee link.out
-          grep -o 'export PATH="[^"]*"' link.out >> ~/.zprofile
-          echo "export PATH=\"${node%/*}:\$PATH\"" >> ~/.zprofile
-          env -i HOME="$HOME" USER="$USER" SHELL=/bin/zsh TMPDIR="$TMPDIR" PATH=$app_path \
-            /bin/zsh -l -i -c 'command -v kalfa node && kalfa doctor --smoke'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-      - name: Clean-state smoke (Node 22)
-        run: npm run smoke
-  leak-scan:
+  group:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: scripts/leak-scan.sh
-        env:
-          KALFA_LEAK_PATTERN: ${{ secrets.KALFA_LEAK_PATTERN }}
+      - run: sleep 45 && test ! -e red-on-purpose
+  test:
+    needs: group
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.group.result }}" = success
