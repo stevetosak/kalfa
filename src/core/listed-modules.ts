@@ -6,7 +6,7 @@ import { PROJECT_FILE, type Project } from './project.ts';
 import type { Settings } from './settings.ts';
 
 /** The Modules that are gone, each with the one that has its work now. */
-const GONE_MODULES: Readonly<Record<string, string>> = { requests: 'agents' };
+const GONE_MODULES: Readonly<Record<string, string>> = { plans: 'planner', requests: 'agents' };
 
 /** The Module that `name` in a list turns on now. */
 export const standIn = (name: string): string => (Object.hasOwn(GONE_MODULES, name) ? GONE_MODULES[name]! : name);
@@ -24,7 +24,7 @@ export const machineList = (machine: Settings): ModuleList => ({ where: 'modules
 export const projectList = (project: Project | undefined): ModuleList => ({ where: `modules: of ${PROJECT_FILE}`, names: project?.file?.modules ?? [] });
 
 /** What to change in the lists, in one line: a name that is gone, and one of a core Module, which is on without it. */
-export function listNotice(lists: readonly ModuleList[], isCore: (name: string) => boolean = () => false): string | undefined {
+export function listNotice(lists: readonly ModuleList[], isCore: (name: string) => boolean): string | undefined {
 	const says = lists.flatMap(({ where, names }) =>
 		names.flatMap((name) => {
 			const now = standIn(name);

@@ -1,4 +1,4 @@
-// `kalfa defer`: the plans Module's deferred list (see deferred.ts). The
+// `kalfa defer`: the planner Module's deferred list (see deferred.ts). The
 // `defer` skill adds an item at the Operator's word; the Operator takes an
 // item on (it becomes a Plan or a Task) or drops it. Each change is one
 // commit in the Memory home, so the history says when and why.
@@ -6,20 +6,14 @@ import { homeFor, idLayers, layerFor, layerName, layersFor, onlyOne } from '../.
 import { type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../../src/cli/command.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { type DeferredDetailJson, type DeferredJson, jsonOption, printJson } from '../../src/cli/json.ts';
-import { requireModule } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { Layer } from '../../src/core/memory/home.ts';
 import { withHomeLock } from '../../src/core/memory/home-lock.ts';
 import { slugOf } from '../../src/core/memory/record.ts';
-import { loadProject } from '../../src/core/project.ts';
 import { checkItemId, type DeferredItem, type DeferredStatus, itemLine, renderItem, scanDeferred, writeItem } from './deferred.ts';
 
 const today = () => new Date().toLocaleDateString('sv-SE');
 const layerOption = { layer: { type: 'string' } } as const;
-
-function moduleHere(io: Io): void {
-	requireModule(loadProject(io.cwd), 'plans', io.env);
-}
 
 function uniqueId(taken: ReadonlySet<string>, wanted: string): string {
 	if (!taken.has(wanted)) return wanted;
@@ -47,7 +41,6 @@ const itemDetailJson = (layer: Layer, item: DeferredItem): DeferredDetailJson =>
 
 /** Takes an open item off the list, with the reason in its commit. */
 async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'open'>, reasonNeeded: boolean): Promise<number> {
-	moduleHere(io);
 	const { values, positionals } = parseCommandArgs(args, layerOption, true);
 	const [id, ...words] = positionals;
 	const reason = words.join(' ').replace(/\s+/g, ' ').trim();
@@ -66,7 +59,6 @@ async function close(args: string[], io: Io, status: Exclude<DeferredStatus, 'op
 
 const subcommands = {
 	async add(args, io) {
-		moduleHere(io);
 		const { values } = parseCommandArgs(args, { ...layerOption, summary: { type: 'string' }, when: { type: 'string' }, id: { type: 'string' } });
 		const name = layerName(values.layer);
 		if (!name) throw new UsageError('give --layer project, or --layer personal for an item about no one repository');
@@ -87,7 +79,6 @@ const subcommands = {
 	},
 
 	async list(args, io) {
-		moduleHere(io);
 		const { values } = parseCommandArgs(args, { ...layerOption, ...jsonOption, all: { type: 'boolean' } });
 		const wanted = (item: DeferredItem) => values.all === true || item.header.status === 'open';
 		if (values.json) {
@@ -113,7 +104,6 @@ const subcommands = {
 	},
 
 	async show(args, io) {
-		moduleHere(io);
 		const { values, positionals } = parseCommandArgs(args, { ...layerOption, ...jsonOption }, true);
 		const [id, ...extra] = positionals;
 		if (!id || extra.length) throw new UsageError('give the id of one deferred item');

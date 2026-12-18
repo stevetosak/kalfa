@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { commands, main } from '../src/cli/main.ts';
 import { entriesOf } from '../src/cli/tree.ts';
+import { isCoreModule, moduleFolders } from '../src/core/module-source.ts';
+import { modulesRoot } from '../src/core/package-root.ts';
 import { countOldName, oldNamesUsed } from '../src/core/old-names.ts';
 import { captureIo, gitRepo, tempDir, tempRepo } from './helpers.ts';
 
@@ -29,6 +31,12 @@ test('every command has one name, which starts with its Module, and a short summ
 	}
 	for (const { name, summary } of commands.modules) assert.ok(summary.length <= 80, `${name}: ${summary.length} characters`);
 	assert.deepEqual(entries.filter(({ module }) => !module).map(({ name }) => name.split(' ')[0]).filter((name, i, all) => all.indexOf(name) === i), ['defer', 'notes'], 'ADR 0006 takes these two away');
+});
+
+test('a Module that the tree shows as always on is a core Module, or has no Module folder', () => {
+	const folders = new Set(moduleFolders([modulesRoot({})]));
+	for (const { name, core } of commands.modules) assert.equal(core === true, !folders.has(name) || isCoreModule(modulesRoot({}), name), name);
+	assert.deepEqual(commands.modules.filter(({ core }) => core).map(({ name }) => name), ['planner', 'setup', 'rules']);
 });
 
 test('kalfa --help names the Modules by whether they are on, and no command of an agent', async () => {

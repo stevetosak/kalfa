@@ -20,8 +20,8 @@ import { memoryCommand } from '../../modules/memory/command.ts';
 import { memoryModule } from '../../modules/memory/handlers.ts';
 import { meterCommand } from '../../modules/meter/command.ts';
 import { meterModule } from '../../modules/meter/handlers.ts';
-import { deferCommand } from '../../modules/plans/command.ts';
-import { plansModule } from '../../modules/plans/handlers.ts';
+import { deferCommand } from '../../modules/planner/command.ts';
+import { plannerModule } from '../../modules/planner/handlers.ts';
 import { followWrite } from '../../modules/sync/apart.ts';
 import { syncModule } from '../../modules/sync/handlers.ts';
 import { isSyncOn } from '../../modules/sync/settings.ts';
@@ -29,7 +29,7 @@ import type { HomeSyncOf } from '../core/home-sync.ts';
 import { coreModule } from './core.ts';
 
 /** The Modules this kalfa ships with handlers, by name; the Core is one of them. */
-export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, agentsModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, plansModule, syncModule].map((m) => [m.name, m]));
+export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, plannerModule, agentsModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, syncModule].map((m) => [m.name, m]));
 
 /** The branch of each Module in the tree of commands, `kalfa <module> …`; the dispatcher runs its commands only where the Module is on. */
 export const moduleCommands: readonly ((adapters: ReadonlyMap<string, Adapter>) => ModuleCommands)[] = [agentsCommands, () => memoryCommand(), herdrCommand, meterCommand, () => docsCommand(), () => guardrailsCommand()];

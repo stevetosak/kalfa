@@ -18,8 +18,8 @@ import { applyUser, type InstallState, NOTHING, readInstallState, type UserWants
 import type { MachineStep } from '../../core/machine-step.ts';
 import { machineCacheDir } from '../../core/machine-paths.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
-import { currentNames, listNotice, machineList } from '../../core/listed-modules.ts';
-import { loadModuleSource } from '../../core/module-source.ts';
+import { listNotice, machineList } from '../../core/listed-modules.ts';
+import { coreIn, loadModuleSource, modulesOn } from '../../core/module-source.ts';
 import { planUserRules } from '../../core/rules/user-files.ts';
 import { loadSettings } from '../../core/settings.ts';
 import { type Command, parseCommandArgs } from '../command.ts';
@@ -38,7 +38,8 @@ function built(path: string): string {
 /** What `kalfa setup install` wants in each harness's user settings; `kalfa setup doctor` compares the settings with it. */
 export function installWants(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, packageRoot: string, steps: ReadonlyMap<string, MachineStep> = new Map()): (adapter: Adapter) => UserWants {
 	const settings = loadSettings(env);
-	const sources = currentNames(settings.modules).map((name) => loadModuleSource(moduleDirs(env), name));
+	const dirs = moduleDirs(env);
+	const sources = modulesOn(dirs, settings.modules).map((name) => loadModuleSource(dirs, name));
 	const shim = quote([built(join(packageRoot, 'dist', 'kalfa-hook'))]);
 	const agentEnv = Object.assign(
 		{},
@@ -143,8 +144,9 @@ export function installCommand(adapters: ReadonlyMap<string, Adapter>, moduleDir
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' } });
 			const dryRun = values['dry-run'] ?? false;
 			const settings = loadSettings(io.env);
-			const machine = { steps, moduleDirs, want: currentNames(settings.modules) };
-			const notice = listNotice([machineList(settings)]);
+			const dirs = moduleDirs(io.env);
+			const machine = { steps, moduleDirs, want: modulesOn(dirs, settings.modules) };
+			const notice = listNotice([machineList(settings)], coreIn(dirs));
 			if (notice) io.err(`kalfa: ${notice}`);
 			return run(adapters, io, installWants(io.env, moduleDirs, packageRoot(), steps), machine, dryRun, false);
 		},

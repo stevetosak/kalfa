@@ -1,5 +1,5 @@
 // `kalfa setup modules`: the Modules this machine can turn on. It shows each one
-// by its Module folder, with what turns it on here and its description, so a
+// by its Module folder, with its kind, what turns it on here and its description, so a
 // new project can choose its Modules without reading the folders.
 import { KalfaError } from '../../core/errors.ts';
 import { type ModuleCatalog, moduleCatalog, type ModuleEntry } from '../../core/module-catalog.ts';
@@ -10,13 +10,13 @@ import { loadSettings, settingsPath } from '../../core/settings.ts';
 import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import { jsonOption, moduleJson, printJson } from '../json.ts';
 
-const SWITCH_LABELS: Record<ModuleSwitch, string> = { machine: 'machine settings', project: PROJECT_FILE };
+const SWITCH_LABELS: Record<ModuleSwitch, string> = { core: 'always, in every repository', machine: 'machine settings', project: PROJECT_FILE };
 
 const stateOf = (module: ModuleEntry) => (module.on.length ? `on (${module.on.map((on) => SWITCH_LABELS[on]).join(', ')})` : 'off');
 
 function moduleLines(module: ModuleEntry): string[] {
 	if (module.problem) return [`  ${module.name}: problem: ${module.problem}`];
-	return [`  ${module.name}: ${stateOf(module)}`, `    ${module.description!.replace(/\s+/g, ' ')}`];
+	return [`  ${module.name}: ${module.kind}, ${stateOf(module)}`, `    ${module.description!.replace(/\s+/g, ' ')}`];
 }
 
 /** The Modules under the Module folder each comes from, in the order kalfa reads the folders. */

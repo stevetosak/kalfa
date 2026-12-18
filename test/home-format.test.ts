@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/plans/deferred.ts';
+import { type DeferredItem, deferredFormat, itemPath, renderItem, scanDeferred } from '../modules/planner/deferred.ts';
 import { type CodeBundle, codeBundleFormat, manifestText } from '../modules/sync/code-bundle.ts';
 import { BUNDLES, CODE_FILE, HELD_FILE, type HeldCode, heldFormat, heldText, machineFormat, MACHINES, type MachineState, machineText, MANIFEST_FILE, STATE_FILE, type WorkSession } from '../modules/sync/machines.ts';
 import { codeRef } from '../modules/sync/sent-refs.ts';

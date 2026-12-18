@@ -14,6 +14,7 @@ import { memoryHome } from '../src/core/memory/homes.ts';
 import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { modules } from '../src/modules/index.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, legacyRecord, seedRecord, tempDir, tempRepo } from './helpers.ts';
@@ -240,7 +241,7 @@ test('the session report shows the branch Task in full and only the three most r
 	const root = gitRepo({ 'kalfa.yaml': 'schema: 1\n', '.gitignore': '.kalfa/\n' });
 	execFileSync('git', ['-C', root, 'checkout', '-q', '-b', 'feat/own']);
 	const env = { HOME: tempDir() };
-	const task = taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule));
+	const task = taskCommand(new Map([['fake', fakeAdapter]]), registry(coreModule, plannerModule));
 	await task.run(['start', '--done-when', 'it works', 'Own work'], captureIo(root, env));
 	for (const n of [1, 2, 3, 4, 5]) {
 		await task.run(['start', '--task', `other-${n}`, '--done-when', `x${n}`, `Other work ${n}`], captureIo(root, env));

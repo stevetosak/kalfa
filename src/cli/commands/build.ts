@@ -1,18 +1,18 @@
-// `kalfa setup build`: writes the files of the Modules that `kalfa.yaml` turns on, and
+// `kalfa setup build`: writes the files of the core Modules and of those that `kalfa.yaml` turns on, and
 // the rules of the project layer from its Rule pack, for every harness whose
 // Adapter has a project layout. It writes no other layer's rules: those of an
 // Agent the session host names for a folder it does not own (ADR 0005) load from
 // that session's report, and so do the rules that name a machine (ADR 0004).
 // What an earlier build wrote and this one does not plan
-// is removed, so with no Modules and no rules left nothing stays.
+// is removed; only the files of the core Modules are in every build.
 import type { Adapter } from '../../adapters/adapter.ts';
-import { applyHarness, type BuildOptions, type BuildState, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
+import { applyHarness, type BuildOptions, type BuildState, fitCore, planHarness, readBuildState, readTree, type SkillBundle, writeBuildState } from '../../core/build.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { layerTitle } from '../../core/memory/home.ts';
 import { projectLayer } from '../../core/memory/homes.ts';
 import type { ModuleDirs } from '../../core/module-dirs.ts';
-import { currentNames, listNotice, projectList } from '../../core/listed-modules.ts';
-import { loadModuleSource, type ModuleSource } from '../../core/module-source.ts';
+import { listNotice, projectList } from '../../core/listed-modules.ts';
+import { coreIn, loadModuleSource, modulesOn, type ModuleSource } from '../../core/module-source.ts';
 import { isPrivateDirIgnored, PRIVATE_DIR } from '../../core/private-dir.ts';
 import { type Project, PROJECT_FILE } from '../../core/project.ts';
 import { planProjectFiles } from '../../core/rules/files.ts';
@@ -54,6 +54,8 @@ export interface BuildRun {
 	/** Changes counted over all harnesses (unchanged files are not changes). */
 	changes: number;
 	state: BuildState;
+	/** What of the core Modules is left out here, and why; no change waits for it. */
+	notes: string[];
 }
 
 /** Plans, checks and (unless a dry run) writes the build of `project`. */
@@ -67,10 +69,11 @@ export function buildProject(
 	if (!project.file) throw new KalfaError(`no ${PROJECT_FILE} in ${project.root}; run kalfa setup init`);
 	if (!isPrivateDirIgnored(project.root)) throw new KalfaError(`git does not ignore ${PRIVATE_DIR}/, where kalfa records what it wrote; add \`${PRIVATE_DIR}/\` to .gitignore`);
 
-	const sources = currentNames(project.file.modules).map((name) => loadModuleSource(moduleDirs, name));
+	const sources = modulesOn(moduleDirs, project.file.modules).map((name) => loadModuleSource(moduleDirs, name));
 	const previous = readBuildState(project.root);
 	const report: string[] = [];
 	const { skills, pins } = composeSkills(sources, cacheRoot(env), previous, options.offline ?? false, report);
+	const notes: string[] = [];
 	let changes = report.length;
 
 	const layer = projectLayer(env, project);
@@ -81,7 +84,14 @@ export function buildProject(
 		if (!adapter.project) continue;
 		const layout = adapter.project.rules;
 		const rules = layout && { owner: layerTitle(layer), planned: planProjectFiles(layer, pack, layout, adapter.capabilities) };
-		const planned = planHarness(sources, adapter.project, (source) => skills.get(source.name) ?? [], rules);
+		const { project: files } = adapter;
+		const fitted = sources.map((source) => {
+			const bundles = skills.get(source.name) ?? [];
+			return source.manifest.kind === 'core' ? fitCore(project.root, files, source, bundles) : { source, skills: bundles, left: [] };
+		});
+		notes.push(...fitted.flatMap(({ source, left }) => (left.length ? [`${adapter.name}: the core Module ${source.name} is here without ${left.join(', ')}, which git does not ignore; add it to .gitignore to have it`] : [])));
+		const skillsOf = new Map(fitted.map((fit) => [fit.source.name, fit.skills]));
+		const planned = planHarness(fitted.map(({ source }) => source), files, (source) => skillsOf.get(source.name) ?? [], rules);
 		const result = applyHarness(project.root, adapter.project, planned, previous.harnesses[adapter.name], options);
 		const lines = result.report.filter((line) => !line.endsWith('unchanged'));
 		changes += lines.length;
@@ -89,7 +99,7 @@ export function buildProject(
 		state.harnesses[adapter.name] = result.state;
 	}
 	if (!options.dryRun) writeBuildState(project.root, state);
-	return { report, changes, state };
+	return { report, changes, state, notes };
 }
 
 export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
@@ -102,9 +112,11 @@ export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs:
 		async run(args, io) {
 			const { values } = parseCommandArgs(args, { 'dry-run': { type: 'boolean' }, force: { type: 'boolean' } });
 			const project = requireProject(io);
-			const run = buildProject(project, adapters, moduleDirs(io.env), io.env, { dryRun: values['dry-run'], force: values.force });
+			const dirs = moduleDirs(io.env);
+			const run = buildProject(project, adapters, dirs, io.env, { dryRun: values['dry-run'], force: values.force });
 			for (const line of run.report) io.out(line);
-			const notice = listNotice([projectList(project)]);
+			for (const note of run.notes) io.out(`note: ${note}`);
+			const notice = listNotice([projectList(project)], coreIn(dirs));
 			if (notice) io.err(`kalfa: ${notice}`);
 			if (values['dry-run']) io.out('dry run: nothing was written');
 			return 0;

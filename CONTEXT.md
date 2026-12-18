@@ -28,11 +28,23 @@ The agent program a session runs in, such as Claude Code, Codex, Cursor or Gemin
 _Avoid_: agent (when the program is meant), client, tool
 
 **Module**:
-An opt-in package of skills, CLIs, rules, pinned third-party skills and overlays that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings. `kalfa setup modules` shows each Module of the Module folders and what turns it on.
+A package of skills, CLIs, rules, pinned third-party skills and overlays; it is a Core Module or an Optional Module. `kalfa setup modules` shows each Module of the Module folders, its kind and what turns it on.
 _Avoid_: plugin, extension, pack
 
+**Core Module**:
+A Module that is always on, in every repository, and that no list names. Only the Module folder of the kalfa package holds one.
+_Avoid_: built-in, default Module, part
+
+**Optional Module**:
+A Module that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings.
+_Avoid_: opt-in Module, add-on
+
+**Planner**:
+The Core Module `planner`, which holds the work data of every repository: Tasks with their Sections, Plans, the Recap and the deferred items.
+_Avoid_: plans Module, tracker, ledger
+
 **Project file**:
-The committed `kalfa.yaml` at a repository's root that names the Modules the project turns on.
+The committed `kalfa.yaml` at a repository's root that names the Optional Modules the project turns on.
 _Avoid_: config, manifest
 
 **Overlay**:
@@ -54,7 +66,7 @@ A harness-neutral moment in a session that Modules handle: `session.start`, `pro
 _Avoid_: hook (for the neutral event), trigger
 
 **Dispatcher**:
-The single entry point that receives a harness hook, turns it into a Core event and runs the handlers of the enabled Modules.
+The single entry point that receives a harness hook, turns it into a Core event and runs the handlers of the Core Modules and the enabled Optional ones.
 _Avoid_: router, hook runner
 
 ### Work

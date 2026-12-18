@@ -50,8 +50,8 @@ export interface CommandGroup {
 export interface ModuleCommands extends CommandGroup {
 	/** At most 80 characters. */
 	summary: string;
-	/** Always on. The mark stands here until `module.yaml` has the kind of a Module (ADR 0006). */
-	core?: true;
+	/** Always on: a core Module (`kind: core` in its `module.yaml`), or a part of kalfa itself that has no Module folder. */
+	core?: boolean;
 }
 
 /** A wrong command line; the CLI exits 2 and prints the usage. */

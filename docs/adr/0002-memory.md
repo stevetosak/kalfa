@@ -161,7 +161,9 @@ close finished open items. The Operator answers once; no work waits on it.
 **Deferred work is not memory.** A deferred item is work the Operator has not
 taken on, so it moves from the Memory records to a deferred list that the
 `plans` Module keeps in the Memory home, private as the Project layer is, and
-reports at the session start beside the Plans.
+reports at the session start beside the Plans. [ADR 0006](0006-planner-and-the-note.md)
+puts the core Module `planner` in the place of `plans` and makes a deferred item a
+Note in the state `deferred`.
 
 ## Amendment 2026-11-12: the session context fits the harness
 

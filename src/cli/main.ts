@@ -17,7 +17,7 @@ export { commands, version };
 const HELP: ReadonlySet<string> = new Set(['--help', '-h']);
 const ALL = '--agent';
 
-const isOn = ({ name, core }: ModuleCommands, io: Io): boolean => core === true || isModuleOn(name, loadProject(io.cwd), loadSettings(io.env));
+const isOn = ({ name, core }: ModuleCommands, io: Io): boolean => core === true || isModuleOn(name, loadProject(io.cwd), loadSettings(io.env), io.env);
 
 function helpView(args: readonly string[], io: Io): HelpView {
 	return {

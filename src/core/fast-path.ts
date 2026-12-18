@@ -1,5 +1,5 @@
 // The fast path: the `kalfa-hook` shim starts Node only when a handler can run.
-// The Core's events are built into the shim. The Module events are in an
+// The events of the Core and the core Modules are built into the shim. The Module events are in an
 // event table: in a repository with `kalfa.yaml`, `.kalfa/events` (the
 // machine's Modules and the project's); elsewhere the machine table in the
 // cache folder (the machine's Modules alone). A table is rewritten when it is

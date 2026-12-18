@@ -8,6 +8,7 @@ import { main } from '../src/cli/main.ts';
 import { writeCheckpoint } from '../src/core/checkpoint.ts';
 import { ago, lastActivity, markSession, recapView } from '../src/core/recap.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
 import { setWritten } from './task-fixtures.ts';
@@ -15,7 +16,7 @@ import { setWritten } from './task-fixtures.ts';
 /** The machine of these tests. */
 const env = { HOME: tempDir() };
 
-const modules = registry(coreModule);
+const modules = registry(coreModule, plannerModule);
 const adapters = new Map([['fake', fakeAdapter]]);
 const task = taskCommand(adapters, modules);
 const section = sectionCommand(adapters, modules);

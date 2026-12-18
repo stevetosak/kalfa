@@ -19,7 +19,7 @@ import { wakePath } from '../../src/core/wake.ts';
 import { coreModule } from '../../src/modules/core.ts';
 import { fakeAdapter, registry } from '../../test/fakes.ts';
 import { captureIo, gitRepo, tempRepo } from '../../test/helpers.ts';
-import { renderItem } from '../plans/deferred.ts';
+import { renderItem } from '../planner/deferred.ts';
 import { memoryCommand } from './command.ts';
 import { lint } from './lint.ts';
 import { memoryModule, SEARCHABLE_PROMPT, sourceScope } from './handlers.ts';

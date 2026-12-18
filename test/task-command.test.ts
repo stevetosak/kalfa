@@ -16,6 +16,7 @@ import { taskStore } from '../src/core/task-store.ts';
 import { wakePath } from '../src/core/wake.ts';
 import { promptOfResult } from '../src/core/waiting-results.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempDir } from './helpers.ts';
 import { oldPlace, putOldRecord, putRecord } from './task-fixtures.ts';
@@ -25,7 +26,7 @@ const env = { HOME: tempDir() };
 const inHarness = { ...env, KALFA_FAKE_HARNESS: '1' };
 
 const docs = { name: 'docs', handlers: { 'section.close': () => ({ context: 'docs saw it' }), 'task.close': () => ({ context: 'docs closes' }) } };
-const modules = registry(coreModule, docs);
+const modules = registry(coreModule, plannerModule, docs);
 const adapters = new Map([['fake', fakeAdapter]]);
 const task = taskCommand(adapters, modules);
 const section = sectionCommand(adapters, modules);
@@ -211,7 +212,7 @@ test('the session report lists open Tasks on startup', async () => {
 	const startup = await coreModule.handlers['session.start']!({ ...base, source: 'startup' }, context);
 	assert.match(startup?.context ?? '', /- feat-monitoring: Build the monitoring \(1 Section\(s\)\)\n  Done when: it works\n  Next: render it\./);
 	assert.equal(startup?.notice, 'kalfa: Task feat-monitoring open on this branch (after /clear, "continue" loads its Handoff)');
-	assert.equal(startup?.wake, undefined, 'outside a host session no wake');
+	assert.equal(plannerModule.handlers['session.start']({ ...base, source: 'startup' }, context), undefined, 'outside a host session no wake');
 });
 
 test('after /clear the Operator sees the brief, and the agent gets a pointer, not the Handoff', async () => {
@@ -280,7 +281,7 @@ for (const source of ['compact', 'fork'] as const) {
 		const result = await coreModule.handlers['session.start']!({ ...base, source }, context);
 		assert.match(result?.context ?? '', /^Continue the Task[\s\S]*\nDone when: it works\n[\s\S]*Next: render it\.$/);
 		assert.equal(result?.notice, 'kalfa: Handoff of Task feat-monitoring loaded again');
-		assert.equal(result?.wake, undefined, 'no wake: the Handoff is loaded already');
+		assert.equal(plannerModule.handlers['session.start']({ ...base, source }, context), undefined, 'no wake: the Handoff is loaded already');
 	});
 }
 
@@ -415,10 +416,10 @@ test('before a compaction the summary is told what the Task needs: goal, finish 
 	const { root, context } = await openTask();
 	await section.run(['close', 'chose'], captureIo(root, env, '**Done:** y\n**Decisions:** Grafana, not Kibana.\n**Next:** wire the alerts.\n'));
 	const event = { harness: 'fake', cwd: root, name: 'compact.before' as const, trigger: 'auto' };
-	const focus = await coreModule.handlers['compact.before']!(event, context);
+	const focus = await plannerModule.handlers['compact.before'](event, context);
 	assert.match(focus?.context ?? '', /^This session works on kalfa Task feat-monitoring \(record: .*feat-monitoring\.md\)\. Keep these in the summary/);
 	assert.match(focus?.context ?? '', /\n- Goal: Build the monitoring\n- Done when: it works\n- Sections closed: proven; chose\n- Decisions:\n {2}chose:\n {4}Grafana, not Kibana\.\n- Next: wire the alerts\.\n/);
-	assert.equal(await coreModule.handlers['compact.before']!({ ...event, subagent: true }, context), undefined, "a subagent's compaction is its own");
+	assert.equal(await plannerModule.handlers['compact.before']({ ...event, subagent: true }, context), undefined, "a subagent's compaction is its own");
 });
 
 test('the compact focus keeps the newest Decisions when they do not all fit', () => {
@@ -449,7 +450,7 @@ test('the compact focus stays under its limit with texts of 5,000 characters, an
 
 test('after a compaction the summary is the Task\'s newest Checkpoint; only the newest few are kept', async () => {
 	const { root, context } = await openTask();
-	const after = (summary: string) => coreModule.handlers['compact.after']!({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'manual', summary, sessionId: 's1' }, context);
+	const after = (summary: string) => plannerModule.handlers['compact.after']({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'manual', summary, sessionId: 's1' }, context);
 	const result = await after('## 1. Primary request\nBuild it.');
 	assert.match(result?.notice ?? '', /^kalfa: checkpoint of Task feat-monitoring saved \(manual compaction\): .*\/checkpoints\/feat-monitoring\/\d{8}T\d{6}Z-manual\.md$/);
 	const last = lastCheckpoint(root, 'feat-monitoring', env);
@@ -467,8 +468,8 @@ test('after a compaction the summary is the Task\'s newest Checkpoint; only the 
 test('a compaction on a branch without an open Task does nothing', async () => {
 	const root = repo();
 	const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: [] }, env, capabilities: new Set<never>() };
-	assert.equal(await coreModule.handlers['compact.before']!({ harness: 'fake', cwd: root, name: 'compact.before', trigger: 'auto' }, context), undefined);
-	assert.equal(await coreModule.handlers['compact.after']!({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'auto', summary: 's' }, context), undefined);
+	assert.equal(await plannerModule.handlers['compact.before']({ harness: 'fake', cwd: root, name: 'compact.before', trigger: 'auto' }, context), undefined);
+	assert.equal(await plannerModule.handlers['compact.after']({ harness: 'fake', cwd: root, name: 'compact.after', trigger: 'auto', summary: 's' }, context), undefined);
 	assert.equal(existsSync(taskStore(root, env).checkpoints), false);
 });
 
@@ -494,7 +495,7 @@ test('section close hands the handlers the session the harness names and --switc
 	const seen: unknown[] = [];
 	const spy = { name: 'docs', handlers: { 'section.close': (event: unknown) => void seen.push(event) } };
 	const withSession = new Map([['fake', { ...fakeAdapter, currentSession: (env: NodeJS.ProcessEnv) => env.FAKE_SESSION }]]);
-	const close = sectionCommand(withSession, registry(coreModule, spy));
+	const close = sectionCommand(withSession, registry(coreModule, plannerModule, spy));
 	const root = repo();
 	await task.run(['start', '--done-when', 'it works', 'Build'], captureIo(root, inHarness));
 	const io = () => captureIo(root, { ...inHarness, FAKE_SESSION: 's9' }, '**Done:** x\n');

@@ -387,7 +387,7 @@ export interface ModuleJson {
 	folder: string;
 	/** Absent when the Module has a problem. */
 	description?: string;
-	/** What turns it on here: the machine settings, the project file, or both; empty when it is off. */
+	/** What turns it on here: `core` for a core Module, which is always on, the machine settings and the project file; empty when it is off. */
 	on: ModuleSwitch[];
 	problem?: string;
 }

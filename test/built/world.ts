@@ -158,7 +158,7 @@ export class Machine {
 		};
 		writeFileSync(below('.gitconfig'), '[user]\n\tname = The Operator\n\temail = operator@example.test\n[init]\n\tdefaultBranch = main\n');
 		writeFileSync(below('.ssh/memory'), 'a key\n', { mode: 0o600 });
-		writeFileSync(below('settings/kalfa/config.yaml'), `schema: 1\nmachine: ${name}\nmodules: [guardrails, memory, meter, plans, agents]\n`);
+		writeFileSync(below('settings/kalfa/config.yaml'), `schema: 1\nmachine: ${name}\nmodules: [guardrails, memory, meter, agents]\n`);
 		writeFileSync(below('booster/projects.json'), '{"projects":[]}');
 		writeFileSync(below('booster/name'), name);
 		writeFileSync(below('booster/next'), '0');

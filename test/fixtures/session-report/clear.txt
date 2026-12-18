@@ -1,0 +1,27 @@
+Standing memory (kalfa memory). Write a rule only through `kalfa rules add|change|remove`, a record only through `kalfa memory add|supersede|confirm`; what you find yourself goes in the **Remember:** part of a Section first.
+
+Personal layer
+Rules:
+- Look at the tide first. (tide)
+
+Project layer (github.com/o/coast)
+Index (the body: kalfa memory show <id>):
+- [fact] The harbour is nine metres deep. (depth)
+
+Open Plans in this repository (kalfa planner plan list):
+- Harbour (active, 1 of 2 steps done; docs/a.md)
+  Next: Build the harbour and everything that goes with it, up to the last detail.
+- Lighthouse (active, 1 of 2 steps done; docs/b.md)
+  Next: Build the lighthouse and everything that goes with it, up to the last detail.
+
+Task feat-harbour is open on this branch; the Operator sees its brief. If the first prompt is a continue word, the Task's Handoff comes with it. Any other first prompt is a new task: read the Handoff (kalfa planner task show --handoff --task feat-harbour) only when the prompt is about Task feat-harbour.
+
+== the Operator sees
+
+kalfa: memory: 1 rule, 1 index line · 2 open Plans
+kalfa: Task feat-harbour: Build the harbour
+  Done when: a ship docks
+  Done: the wall
+  State: the wall: built.
+  Next: the gate.
+Type "continue" to load its Handoff, or give a new task.

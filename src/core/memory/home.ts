@@ -135,7 +135,7 @@ export function allLayers(home: string): Layer[] {
 	return layers;
 }
 
-/** The folder of a layer's deferred items (the `plans` Module's list); scanLayer does not read it. */
+/** The folder of a layer's deferred items (the `planner` Module's list); scanLayer does not read it. */
 export function deferredDir(layer: Layer): string {
 	return join(layer.dir, 'deferred');
 }

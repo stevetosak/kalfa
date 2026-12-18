@@ -15,12 +15,14 @@ import { openIndex } from '../memory/search.ts';
 import { memorySettings } from '../memory/settings.ts';
 import { deferCommand } from './command.ts';
 import { itemPath, scanDeferred } from './deferred.ts';
-import { plansModule } from './handlers.ts';
+import { plannerModule } from './handlers.ts';
+import { dispatch } from '../../src/core/dispatcher.ts';
+import { modules } from '../../src/modules/index.ts';
 
 const KEY = 'github.com/someone/project';
 
-/** A machine with the plans Module on, and a repository with an origin. */
-function machine(modules = '[plans]') {
+/** A machine whose settings turn on `modules`, and a repository with an origin. */
+function machine(modules = '[]') {
 	const home = tempRepo({ '.config/kalfa/config.yaml': `schema: 1\nmodules: ${modules}\n` });
 	const repo = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });
 	execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:Someone/Project.git']);
@@ -112,7 +114,7 @@ test('defer list shows open items of both layers; take and drop leave the list a
 
 test('the session start counts the open items per layer, not lists them; a broken file is named, not fatal', async () => {
 	const { repo, env } = machine();
-	const start = () => plansModule.handlers['session.start']({ name: 'session.start', harness: 'fake', cwd: repo, source: 'startup' }, contextOf(repo, env));
+	const start = () => plannerModule.handlers['session.start']({ name: 'session.start', harness: 'fake', cwd: repo, source: 'startup' }, contextOf(repo, env));
 	assert.equal(start(), undefined);
 	await defer(repo, env, ['add', '--layer', 'personal', '--summary', 'Quiz feature', '--when', 'the Operator asks']);
 	await defer(repo, env, ['add', '--layer', 'project', '--summary', 'Fork the parser']);
@@ -125,13 +127,13 @@ test('the session start counts the open items per layer, not lists them; a broke
 		'Deferred items: 2 open (personal 1, project 1; 1 with a condition). The list: kalfa defer list. The Operator takes one on; a condition is only something to report, it never starts the work.',
 	);
 	assert.doesNotMatch(result?.context ?? '', /quiz-feature|fork-the-parser|when:/, 'no item lines');
-	assert.match(result?.notice ?? '', /^kalfa: plans: 2 deferred items\nkalfa: deferred items left out: .*broken\.md/);
+	assert.match(result?.notice ?? '', /^kalfa: planner: 2 deferred items\nkalfa: deferred items left out: .*broken\.md/);
 });
 
 test('a layer with no open item is left out of the count', async () => {
 	const { repo, env } = machine();
 	await defer(repo, env, ['add', '--layer', 'project', '--summary', 'Fork the parser']);
-	const result = plansModule.handlers['session.start']({ name: 'session.start', harness: 'fake', cwd: repo, source: 'startup' }, contextOf(repo, env));
+	const result = plannerModule.handlers['session.start']({ name: 'session.start', harness: 'fake', cwd: repo, source: 'startup' }, contextOf(repo, env));
 	assert.match(result?.context ?? '', /^Deferred items: 1 open \(project 1\)\. The list:/);
 });
 
@@ -145,7 +147,10 @@ test('memory search finds a deferred item and names how to read it', async () =>
 	);
 });
 
-test('kalfa defer is refused where the plans Module is off', async () => {
-	const { repo, env } = machine('[]');
-	assert.match((await defer(repo, env, ['list'])).error ?? '', /the plans Module is not on here/);
+test('with no Module turned on the deferred list works and the session start counts it', async () => {
+	const { repo, env } = machine();
+	assert.equal((await defer(repo, env, ['add', '--layer', 'project', '--summary', 'Fork the parser'])).code, 0);
+	const result = await dispatch({ name: 'session.start', harness: 'fake', cwd: repo, source: 'startup' }, modules, contextOf(repo, env));
+	assert.match(result.context.join('\n'), /Deferred items: 1 open \(project 1\)/);
+	assert.deepEqual(result.notice, ['kalfa: planner: 1 deferred item']);
 });

@@ -10,10 +10,12 @@ import { planCommand } from './plan.ts';
 import { recapCommand } from './recap.ts';
 import { sectionCommand, taskCommand } from './task.ts';
 
+const PLANNER = 'planner';
+
 export function plannerCommands(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, nameThreads: NameThreadSessions, homeSyncOf: HomeSyncOf): ModuleCommands {
 	return commandGroup({
-		name: 'planner',
-		core: true,
+		name: PLANNER,
+		core: registry.get(PLANNER)?.kind === 'core',
 		summary: 'Tasks, Plans, and where the work stands',
 		commands: [recapCommand, taskCommand(adapters, registry, nameThreads, homeSyncOf), planCommand, sectionCommand(adapters, registry), noteCommand],
 	});
