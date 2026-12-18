@@ -150,7 +150,7 @@ test('a pinned third-party skill is installed at its commit with the Overlay app
 	const env = { HOME: tempDir() };
 	const io = captureIo(root, env);
 	assert.equal(await pinned.run([], io), 0);
-	assert.match(io.stdout[0]!, new RegExp(`^pin grill-me: ${url} skills/grill-me at ${old.slice(0, 12)}$`));
+	assert.match(io.stdout[0]!, new RegExp(`^pin grill-me: ${url} skills/grill-me at ${old.slice(0, 12)}$`, 'm'));
 	assert.equal(
 		read(root, '.claude/skills/grill-me/SKILL.md'),
 		"---\nname: grill-me\n---\nAsk one question at a time.\n\n<!-- kalfa Overlay from the Module 'grill' -->\n\nStart each question with a Background section.\n",

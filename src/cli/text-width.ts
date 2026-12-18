@@ -40,14 +40,15 @@ export function cutTo(line: string, width: number): string {
 
 /**
  * Each line of `text` in lines of at most `width` columns, cut at blanks. What
- * goes on stands two columns further in, or `hang` columns from the start. A
+ * goes on from an indented line or a list item stands two columns further in,
+ * or `hang` columns from the start. A
  * word that is wider, such as a path, stays whole, so it can be copied.
  */
 export function wrapTo(text: string, width: number, hang?: number): string[] {
 	return text.split('\n').flatMap((line) => {
 		if (widthOf(line) <= width) return [line];
 		const lead = /^\s*/.exec(line)![0];
-		const indent = ' '.repeat(hang ?? lead.length + 2);
+		const indent = ' '.repeat(hang ?? lead.length + (lead || /^(?:[-*]|\d+\.) /.test(line) ? 2 : 0));
 		const lines: string[] = [];
 		let current = lead;
 		let isStart = true;

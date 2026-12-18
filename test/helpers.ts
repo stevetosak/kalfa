@@ -75,6 +75,15 @@ export function captureIo(cwd: string, env: NodeJS.ProcessEnv = { HOME: tempDir(
 	return { cwd, env, stdout, stderr, screen: { width: Number.POSITIVE_INFINITY, colour: false }, stdin: async () => stdin, out: (text) => stdout.push(text), err: (text) => stderr.push(text) };
 }
 
+/** The facts of a detail without their column, such as `kalfa setup doctor` prints them: `name: value`, and each further line of a value two further in. */
+export function factLines(out: string): string {
+	const column = Math.max(...out.split('\n').map((line) => /^\S+(?: \S+)* {3,}(?=\S)/.exec(line)?.[0].length ?? 0));
+	return out
+		.split('\n')
+		.map((line) => (line.startsWith(' '.repeat(column)) ? `  ${line.slice(column)}` : /^\S.*? {3,}/.test(line) ? `${line.slice(0, column).trimEnd()}: ${line.slice(column)}` : line))
+		.join('\n');
+}
+
 /**
  * A record written straight into the Memory home and committed, without the
  * memory Module's `kalfa memory add`: the Core's own tests need records, not

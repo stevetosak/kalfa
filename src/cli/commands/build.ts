@@ -105,26 +105,6 @@ export function buildProject(
 
 const isUnchanged = (line: string): boolean => line.endsWith('unchanged');
 
-/** A report of files for a person: what changed, with one line on how many stay as they are under each heading. */
-export function changeLines(report: readonly string[]): string[] {
-	const lines: string[] = [];
-	let same = 0;
-	const endPart = () => {
-		if (same) lines.push(`  ${plural(same, 'file')} unchanged`);
-		same = 0;
-	};
-	for (const line of report) {
-		if (isUnchanged(line)) {
-			same++;
-			continue;
-		}
-		if (!line.startsWith(' ')) endPart();
-		lines.push(line);
-	}
-	endPart();
-	return lines;
-}
-
 export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs: ModuleDirs): Command {
 	return {
 		name: 'build',
@@ -141,7 +121,7 @@ export function buildCommand(adapters: ReadonlyMap<string, Adapter>, moduleDirs:
 			const project = requireProject(io);
 			const dirs = moduleDirs(io.env);
 			const run = buildProject(project, adapters, dirs, io.env, { dryRun: values['dry-run'], force: values.force });
-			say(io, ...changeLines(run.report), ...run.notes.map((note) => `note: ${note}`));
+			say(io, ...run.report, ...run.notes.map((note) => `note: ${note}`));
 			const notice = listNotice([projectList(project)], coreIn(dirs));
 			if (notice) io.err(`kalfa: ${notice}`);
 			if (values['dry-run']) say(io, 'dry run: nothing was written');

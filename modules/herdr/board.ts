@@ -9,6 +9,7 @@
 // `finished` workspace token, the `task` and `next` pane tokens), which the
 // Operator's sidebar rows name.
 import type { Adapter } from '../../src/adapters/adapter.ts';
+import { type Group, type Item, type List, plural } from '../../src/cli/output.ts';
 import { currentBranch } from '../../src/core/git.ts';
 import { placeOfProject, readsProjectAt } from '../../src/core/memory/homes.ts';
 import { type Project, repoRootOf } from '../../src/core/project.ts';
@@ -142,33 +143,33 @@ export function duration(ms: number): string {
 	return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
-function sessionLine(snapshot: Snapshot, agent: HerdrAgent, lookups: Lookups): string[] {
+/** A session: how it stands, its name, its Task or title, and what Herdr does not show of its context. */
+function sessionItem(snapshot: Snapshot, agent: HerdrAgent, lookups: Lookups): Item {
 	const title = agent.terminal_title_stripped || snapshot.tabs.find((t) => t.tab_id === agent.tab_id)?.label || agent.tab_id;
 	const record = lookups.taskAt(agent.cwd)?.record;
 	const use = lookups.use(agent);
-	const fields = [
-		[agent.agent ?? 'agent', agent.name, title === agent.name ? undefined : `"${title}"`].filter(Boolean).join(' '),
-		agent.agent_status,
-		record ? `Task ${taskText(record)}` : 'no Task',
-		use ? `${tokens(use.context)} tokens` : 'context —',
-		use ? `last request ${duration(use.idleMs)} ago` : undefined,
-		use ? `cache ${use.warm ? 'warm' : 'cold'}` : undefined,
-	];
 	const next = record?.header.status === 'open' ? nextStep(record) : undefined;
-	return [`  ${fields.filter(Boolean).join(' · ')}`, ...(next ? [`    Next: ${next}`] : [])];
+	return {
+		state: agent.agent_status,
+		id: agent.name ?? title,
+		facts: [agent.agent ?? 'agent', use ? `${tokens(use.context)} tokens` : '', use ? `${duration(use.idleMs)} ago` : '', use ? `cache ${use.warm ? 'warm' : 'cold'}` : ''],
+		text: [record ? `Task ${taskText(record)}` : 'no Task', agent.name && title !== agent.name ? `"${title}"` : undefined].filter(Boolean).join(' · '),
+		more: next ? [['next', next]] : [],
+	};
 }
 
-/** One block per workspace that runs an agent or is finished: its sessions, one line each, with the Task's Next. */
-export function renderBoard(snapshot: Snapshot, lookups: Lookups, finished: ReadonlySet<string>): string {
-	const blocks = snapshot.workspaces.flatMap(({ workspace_id, label }) => {
-		const agents = snapshot.agents.filter((a) => a.workspace_id === workspace_id);
-		if (!agents.length && !finished.has(workspace_id)) return [];
-		const head = `${label} (${workspace_id})${finished.has(workspace_id) ? ' — finished: no open Task' : ''}`;
-		return [[head, ...agents.flatMap((a) => sessionLine(snapshot, a, lookups))].join('\n')];
+/** A group per workspace that runs an agent or is finished: its sessions, with the Task's Next. */
+export function boardList(snapshot: Snapshot, lookups: Lookups, finished: ReadonlySet<string>): List {
+	const groups = snapshot.workspaces.flatMap(({ workspace_id, label }): Group[] => {
+		const items = snapshot.agents.filter((a) => a.workspace_id === workspace_id).map((agent) => sessionItem(snapshot, agent, lookups));
+		const isFinished = finished.has(workspace_id);
+		return items.length || isFinished ? [{ title: `${label} (${workspace_id})${isFinished ? ' · finished: no open Task' : ''}`, items }] : [];
 	});
-	const count = snapshot.agents.length;
-	const summary = `${count} agent session${count === 1 ? '' : 's'} in ${snapshot.workspaces.length} workspace${snapshot.workspaces.length === 1 ? '' : 's'}${finished.size ? `; ${finished.size} finished (kalfa herdr board --clean)` : ''}.`;
-	return [summary, ...blocks].join('\n\n');
+	return {
+		title: ['Board', `${plural(snapshot.agents.length, 'agent session')} in ${plural(snapshot.workspaces.length, 'workspace')}`, finished.size ? `${finished.size} finished` : ''],
+		groups,
+		after: finished.size ? ['Close the finished ones: kalfa herdr board --clean'] : [],
+	};
 }
 
 /** Lists the finished workspaces; with `yes`, closes each one in which no agent works or waits. */

@@ -120,7 +120,7 @@ test('confirm needs a proof, dates the record and writes the proof into the hist
 	assert.equal((await memory(env, repo, ['confirm', 'a-fact', 'read', 'it', 'back'])).code, 0);
 	const show = await memory(env, repo, ['show', 'a-fact']);
 	assert.deepEqual(Object.keys(readUsage(projectLayerOfKey(memoryHome(env), 'github.com/someone/project'), env)), ['a-fact'], 'show marks the record used');
-	assert.match(show.out, /History:\n- \d{4}-\d\d-\d\d confirm a-fact: read it back\n- \d{4}-\d\d-\d\d add fact a-fact/);
+	assert.match(show.out, /History\n- \d{4}-\d\d-\d\d confirm a-fact: read it back\n- \d{4}-\d\d-\d\d add fact a-fact/);
 });
 
 test('show lists the linked records to --depth, both ways and across layers; only the record shown is used', async () => {
@@ -133,10 +133,10 @@ test('show lists the linked records to --depth, both ways and across layers; onl
 	const one = (await memory(env, repo, ['show', 'git-habits'])).out;
 	assert.match(
 		one,
-		/\nStage by name: \[\[stage-by-name\]\]\. Gone: \[\[no-such\]\]\.\n\nLinks, depth 1 \(→ it links to, ← links to it\):\n- → \[fact\] Stage files by name\. \(stage-by-name\)\n- → \[\[no-such\]\]: no such record\n- ← \[decision\] CI stages by name\. \(ci-stages, github\.com\/someone\/project\)\n\nHistory:/,
+		/\nStage by name: \[\[stage-by-name\]\]\. Gone: \[\[no-such\]\]\.\n\nLinks, depth 1 \(→ it links to, ← links to it\)\n→ fact +stage-by-name +Stage files by name\.\n→ +\[\[no-such\]\] +no such record\n← decision +ci-stages +\(github\.com\/someone\/project\) CI stages by name\.\n\nHistory\n/,
 	);
 	assert.doesNotMatch(one, /untracked on purpose/, 'depth 1 stops at the neighbours');
-	assert.match((await memory(env, repo, ['show', 'git-habits', '--depth', '2'])).out, /- → \[fact\] Stage files by name\. \(stage-by-name\)\n {2}- → \[fact\] Some files are untracked on purpose\. \(untracked\)\n/);
+	assert.match((await memory(env, repo, ['show', 'git-habits', '--depth', '2'])).out, /^→ fact +stage-by-name +Stage files by name\.\n→ fact +untracked +Some files are untracked on purpose\.$/m);
 	assert.doesNotMatch((await memory(env, repo, ['show', 'git-habits', '--depth', '0'])).out, /Links/);
 	assert.match((await memory(env, repo, ['show', 'git-habits', '--depth', '3'])).error ?? '', /--depth is 0, 1, 2, not '3'/);
 	assert.deepEqual(Object.keys(readUsage(personalLayer(memoryHome(env)), env)), ['git-habits'], 'a summary line is not a read');
@@ -151,9 +151,9 @@ test('close needs a reason, takes the record out of the session start and keeps 
 	const records = readLayer(layer);
 	assert.deepEqual(records.map((r) => r.header.status), ['closed']);
 	assert.deepEqual(layerView(layer, records, { rules: 10, 'index-bytes': 1000 }).index, []);
-	assert.match((await memory(env, repo, ['list'])).out, /no active Memory records/);
-	assert.match((await memory(env, repo, ['list', '--status', 'closed'])).out, /an-open-item {2}open {2}closed/);
-	assert.match((await memory(env, repo, ['show', 'an-open-item'])).out, /History:\n- \d{4}-\d\d-\d\d close an-open-item: the work is done/);
+	assert.match((await memory(env, repo, ['list'])).out, /^Memory records · 1 closed$/);
+	assert.match((await memory(env, repo, ['list', '--status', 'closed'])).out, /^open +an-open-item +closed +An open item\.$/m);
+	assert.match((await memory(env, repo, ['show', 'an-open-item'])).out, /History\n- \d{4}-\d\d-\d\d close an-open-item: the work is done/);
 	for (const args of [['close', 'an-open-item', 'again'], ['confirm', 'an-open-item', 'looked'], ['supersede', 'an-open-item', '--summary', 'New.']]) {
 		assert.match((await memory(env, repo, args)).error ?? '', /is closed/);
 	}
@@ -206,7 +206,7 @@ test('list shows the active records of every layer this directory sees', async (
 	await memory(env, repo, ['add', '--type', 'open', '--layer', 'project', '--summary', 'Decide the backup remote.']);
 	legacyRecord(personalLayer(memoryHome(env)), 'proposed-rule', { type: 'rule', status: 'proposed', summary: 'Proposed rule.' });
 	const out = (await memory(env, repo, ['list'])).out;
-	assert.match(out, /^github\.com\/someone\/project:\n {2}decide-the-backup-remote {2}open {2}active/);
+	assert.match(out, /^github\.com\/someone\/project · 1\nopen +decide-the-backup-remote +Decide the backup remote\.$/m);
 	assert.doesNotMatch(out, /proposed-rule/);
 	assert.match((await memory(env, repo, ['list', '--status', 'proposed'])).out, /proposed-rule/);
 });

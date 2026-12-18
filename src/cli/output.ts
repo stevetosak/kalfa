@@ -32,6 +32,7 @@ export interface Item {
 }
 
 export interface Group {
+	/** With one, the group shows also when it has no items. */
 	title?: string;
 	items: readonly Item[];
 }
@@ -81,7 +82,7 @@ interface Columns {
 
 function columnsOf(items: readonly Item[], width: number): Columns {
 	const most = Math.max(0, ...items.map(({ facts = [] }) => facts.length));
-	const names = items.flatMap(({ id, more = [] }) => [id, ...more.map(([name]) => name)]);
+	const names = items.flatMap(({ id, more = [] }) => [id, ...more.map(([name]) => `  ${name}`)]);
 	return {
 		state: Math.max(0, ...items.map(({ state = '' }) => widthOf(state))),
 		id: columnFor(names, width),
@@ -103,13 +104,13 @@ function itemLines({ state = '', id, facts = [], text = '', more = [] }: Item, c
 		return `${lead}${paint(screen, style, name)}${tail && `${' '.repeat(Math.max(0, columns.id - widthOf(name)))}${tail}`}`.trimEnd();
 	};
 	const cells = [...columns.facts.map((width, i) => [facts[i] ?? '', width] as const).filter(([, width]) => width).map(([fact, width]) => padTo(onOneLine(fact), width)), onOneLine(text)];
-	return [line(id, 'cyan', before, cells.join(GAP).trimEnd()), ...more.map(([name, value]) => line(name, 'dim', ' '.repeat(start), onOneLine(value)))];
+	return [line(id, 'cyan', before, cells.join(GAP).trimEnd()), ...more.map(([name, value]) => line(columns.state ? name : `  ${name}`, 'dim', ' '.repeat(start), onOneLine(value)))];
 }
 
 /** A list: what it is and how many, then a line for each item. */
 export function printList(io: Io, { title, groups, after = [], left = [] }: List): void {
 	const screen = screenOfIo(io);
-	const full = groups.filter(({ items }) => items.length);
+	const full = groups.filter(({ title: name, items }) => name || items.length);
 	const columns = columnsOf(full.flatMap(({ items }) => items), screen.width);
 	const blocks = full.map(({ title: name, items }) => [...(name ? [titleOf(io, name)] : []), ...items.flatMap((item) => itemLines(item, columns, screen))]);
 	const head = titleOf(io, title.filter(Boolean).join(' · '));
@@ -143,8 +144,11 @@ export function printDetail(io: Io, { title, facts, text }: Detail): void {
 	const screen = screenOfIo(io);
 	print(io, [...wrapTo(onOneLine(title), screen.width).map((line) => paint(screen, 'bold', line)), '']);
 	printFacts(io, facts);
-	if (text) print(io, ['', stripVTControlCharacters(text)]);
+	if (text) printText(io, `\n${text}`);
 }
+
+/** A text as it was written: never cut or wrapped, so it can be copied. */
+export const printText = (io: Io, text: string): void => print(io, [stripVTControlCharacters(text)]);
 
 const titleOf = (io: Io, title: string): string => paint(screenOfIo(io), 'bold', cutTo(onOneLine(title), screenOfIo(io).width));
 

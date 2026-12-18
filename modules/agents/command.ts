@@ -133,15 +133,15 @@ async function create(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 		writeThread(thread, `request new ${thread.id}: ${thread.from.agent} → ${thread.to}, hop ${thread.hops}`);
 		return thread;
 	});
-	io.out(`Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${thread.parent ? `, it serves ${thread.parent}` : ''}).`);
+	say(io, `Thread ${thread.id}: Agent ${thread.from.agent} asks Agent ${thread.to} (hop ${thread.hops}${thread.parent ? `, it serves ${thread.parent}` : ''}).`);
 	if (own) io.out(listPart(own, { thread: thread.id }, io.env));
 	if (thread.waits) {
-		io.out(`It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
+		say(io, `It is past ${thread.hops - 1} requests in a chain, so ${waitLine(thread)}.`);
 		return 0;
 	}
 	const deliveries = deliverAll(nudgesOf(thread, 'request', 'asker'), ctx.delivery());
-	for (const line of recordDeliveries(thread, deliveries, true, now()).lines) io.out(line);
-	io.out(ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here as a later prompt.` : 'Do not wait in this turn: the answer comes as a later prompt.');
+	for (const line of recordDeliveries(thread, deliveries, true, now()).lines) say(io, line);
+	say(io, ctx.withOperator() ? `Do not wait in this turn: a request session of Agent ${ctx.agent} answers its questions and checks the answer, and the end of the thread comes here as a later prompt.` : 'Do not wait in this turn: the answer comes as a later prompt.');
 	return 0;
 }
 
@@ -215,7 +215,7 @@ function checkOldRepo(repo: string | undefined, agent: Agent, io: Io): void {
 	if (repo !== agent.store) {
 		throw new KalfaError(`a worker of Agent ${agent.name} works in the Agent's repository, ${agent.store}, not in ${repo}; work in another Agent's repository is a request to that Agent (kalfa agents request new)`);
 	}
-	io.out("--repo is not needed any more: a worker works in the repository of this session's Agent.");
+	say(io, "--repo is not needed any more: a worker works in the repository of this session's Agent.");
 }
 
 /** What the start of a session with the role `role` needs from this session's machine; refused without a host that knows Agents. */
@@ -233,9 +233,9 @@ function workerDeps(ctx: Context, io: Io, adapters: ReadonlyMap<string, Adapter>
 
 /** Says what a start made, and where the worker's close reports. */
 function printStart(io: Io, agent: Agent, started: Started, noted: string, report: string): void {
-	for (const note of started.notes) io.out(note);
-	io.out(`Started worker session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}${noted}.`);
-	io.out(`${report}: do not wait in this turn.`);
+	for (const note of started.notes) say(io, note);
+	say(io, `Started worker session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}${noted}.`);
+	say(io, `${report}: do not wait in this turn.`);
 }
 
 /** Gives the work of a taken thread to a worker session in the Agent's repository. */
@@ -310,9 +310,9 @@ async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<numb
 	if (!ctx.session || !ctx.withOperator()) throw new KalfaError(`${FOR_THE_OPERATOR}, that ${deps.host.name} runs`);
 	const agent = agentNamed(ctx.agents, ctx.agent, ctx.agentHome)!;
 	const started = startOrchestrator(ctx.session, agent, { name: values.name, ...work, plan: values.plan }, { ...deps, here: values.here });
-	for (const note of started.notes) io.out(note);
-	io.out(`Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
-	io.out('It asks the Operator in its own session. Its Task close tells this session the result, as a later prompt: do not wait in this turn.');
+	for (const note of started.notes) say(io, note);
+	say(io, `Started orchestrator session ${started.session} of Agent ${agent.name} in ${started.dir} on Task ${started.task}.`);
+	say(io, 'It asks the Operator in its own session. Its Task close tells this session the result, as a later prompt: do not wait in this turn.');
 	return 0;
 }
 
@@ -333,12 +333,12 @@ async function nudge(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	if (!due.length) return 0;
 	const host = ctx.host();
 	if (!host) {
-		io.out(`${due.length} thread(s) not taken, and no session host with Agents (booster) to nudge their receivers`);
+		say(io, `${due.length} thread(s) not taken, and no session host with Agents (booster) to nudge their receivers`);
 		return 0;
 	}
 	for (const thread of due) {
 		const deliveries = deliverAll([takeNudge(thread)], ctx.delivery());
-		for (const line of recordDeliveries(thread, deliveries, true, now()).lines) io.out(`${thread.id}: ${line}`);
+		for (const line of recordDeliveries(thread, deliveries, true, now()).lines) say(io, `${thread.id}: ${line}`);
 	}
 	return 0;
 }
@@ -351,11 +351,11 @@ function nudgeOne(thread: Thread, here: boolean, ctx: Context, io: Io): number {
 	if (!held && thread.status !== 'open') throw new KalfaError(`no session on another machine holds '${thread.id}', and the next step of each side nudges the other one by itself`);
 	const notes = held ? goOnHere(heldThread(thread, held.by, `kalfa agents request nudge ${thread.id} --here`), here, io.env) : [];
 	checkWritable(thread);
-	for (const line of notes) io.out(line);
+	for (const line of notes) say(io, line);
 	const deliveries = deliverAll([held ? goOnNudge(thread, held.side) : takeNudge(thread, here)], ctx.delivery());
 	const [delivery] = deliveries;
-	if (!held) for (const line of recordDeliveries(thread, deliveries, true, now()).lines) io.out(line);
-	else io.out(deliveryLine(delivery!));
+	if (!held) for (const line of recordDeliveries(thread, deliveries, true, now()).lines) say(io, line);
+	else say(io, deliveryLine(delivery!));
 	// The end of a request goes to the session that asked for it, so this one has that now, when there is one.
 	if (held && delivery?.how === 'started') moveSide(thread, held.side, held.side === 'asker' && ctx.session ? ctx.session : delivery.session, delivery.session);
 	return delivery?.how === 'none' ? 1 : 0;

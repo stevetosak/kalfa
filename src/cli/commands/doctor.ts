@@ -54,7 +54,7 @@ import type { Io } from '../io.ts';
 import { plural, printFacts, printTitle } from '../output.ts';
 import { runSmoke } from '../smoke.ts';
 import { version } from '../version.ts';
-import { buildProject, changeLines } from './build.ts';
+import { buildProject } from './build.ts';
 import { installWants, pendingInstall } from './install.ts';
 import { LINKED, linkTarget } from './link.ts';
 
@@ -408,7 +408,7 @@ export function doctorCommand(
 				part(io, 'build', () => {
 					const run = buildProject(project, adapters, moduleDirs(io.env), io.env, { dryRun: true, offline: true });
 					if (!run.changes) return ['up to date', ...run.notes];
-					return [`${run.changes} change(s) waiting; run kalfa setup build`, ...changeLines(run.report), ...run.notes];
+					return [`${run.changes} change(s) waiting; run kalfa setup build`, ...run.report, ...run.notes];
 				});
 			}
 			return 0;

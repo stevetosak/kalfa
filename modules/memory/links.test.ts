@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { personalLayer, projectLayerOfKey } from '../../src/core/memory/home.ts';
-import { LinkGraph, type LinkNode, linkText, neighbourLines, parseLinks } from './links.ts';
+import { itemText } from '../../test/item-text.ts';
+import { LinkGraph, type LinkNode, linkText, neighbourItems, parseLinks } from './links.ts';
 import type { MemoryRecord, RecordStatus, RecordType } from '../../src/core/memory/record.ts';
 
 const personal = personalLayer('/home');
@@ -12,6 +13,8 @@ const rec = (id: string, body: string, type: RecordType = 'fact', status: Record
 	header: { schema: 1, type, status, summary: `${id} summary`, created: '2026-11-01', confirmed: '2026-11-01', ...(supersededBy ? { 'superseded-by': supersededBy } : {}) },
 	body,
 });
+
+const neighbourTexts = (...args: Parameters<typeof neighbourItems>): string[] => neighbourItems(...args).map(itemText);
 
 test('parseLinks reads [[id]] and [[prefix:id]] once each, in order, and not inside code', () => {
 	const body = [
@@ -53,7 +56,7 @@ test('a superseded record links to nothing, but a link to it names its successor
 		['new'],
 	);
 	const fromNew = graph.find(personal, 'new')!;
-	assert.deepEqual(neighbourLines(fromNew, graph.neighbourhood(fromNew, 1)), ['- → [hub] topic summary (topic)', '- → [fact, superseded by new] old summary (old)']);
+	assert.deepEqual(neighbourTexts(fromNew, graph.neighbourhood(fromNew, 1)), ['→ hub | topic | topic summary', '→ fact | old | (superseded by new) old summary']);
 });
 
 test('the neighbourhood goes breadth first to its depth, and each record appears once', () => {
@@ -66,15 +69,15 @@ test('the neighbourhood goes breadth first to its depth, and each record appears
 	]);
 	const hub: LinkNode = graph.find(personal, 'hub')!;
 	assert.deepEqual(graph.neighbourhood(hub, 0), []);
-	assert.deepEqual(neighbourLines(hub, graph.neighbourhood(hub, 1)), ['- → [fact] a summary (a)', '- → [open, closed] b summary (b)']);
-	assert.deepEqual(neighbourLines(hub, graph.neighbourhood(hub, 2)), [
-		'- → [fact] a summary (a)',
-		'  - → [decision] c summary (c)',
-		'- → [open, closed] b summary (b)',
-		'  - → [[gone]]: no such record',
+	assert.deepEqual(neighbourTexts(hub, graph.neighbourhood(hub, 1)), ['→ fact | a | a summary', '→ open | b | (closed) b summary']);
+	assert.deepEqual(neighbourTexts(hub, graph.neighbourhood(hub, 2)), [
+		'→ fact | a | a summary',
+		'→ decision |   c | c summary',
+		'→ open | b | (closed) b summary',
+		'→ |   [[gone]] | no such record',
 	]);
 	const c = graph.find(personal, 'c')!;
-	assert.deepEqual(neighbourLines(c, graph.neighbourhood(c, 1)), ['- → [fact] d summary (d)', '- ← [fact] a summary (a)']);
+	assert.deepEqual(neighbourTexts(c, graph.neighbourhood(c, 1)), ['→ fact | d | d summary', '← fact | a | a summary']);
 });
 
 test('a neighbour in another layer than the record shown names its layer', () => {
@@ -83,5 +86,5 @@ test('a neighbour in another layer than the record shown names its layer', () =>
 		{ layer: project, records: [rec('ci-secret', '[[personal:git-habits]]')] },
 	]);
 	const habits = graph.find(personal, 'git-habits')!;
-	assert.deepEqual(neighbourLines(habits, graph.neighbourhood(habits, 1)), ['- ← [fact] ci-secret summary (ci-secret, github.com/someone/project)']);
+	assert.deepEqual(neighbourTexts(habits, graph.neighbourhood(habits, 1)), ['← fact | ci-secret | (github.com/someone/project) ci-secret summary']);
 });

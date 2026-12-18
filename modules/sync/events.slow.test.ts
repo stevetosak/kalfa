@@ -18,7 +18,7 @@ import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { moduleDirs } from '../../src/core/module-dirs.ts';
 import { commitPack, type PackRule } from '../../src/core/rules/pack.ts';
 import { settingsPath } from '../../src/core/settings.ts';
-import { captureIo, gitRepo, tempDir, tempRepo } from '../../test/helpers.ts';
+import { captureIo, factLines, gitRepo, tempDir, tempRepo } from '../../test/helpers.ts';
 import { gets } from '../../test/shim-fixtures.ts';
 import { noteWork } from './apart.ts';
 import { runApart } from './background.ts';
@@ -278,11 +278,11 @@ test('a merge that waits for a person is named at each session start and in doct
 		assert.match(report.notice, /^kalfa: Shared home: a merge waits for a person/m);
 		assert.equal(two.read(path), recordText('Another text'));
 	}
-	assert.match((await kalfa(two, repo, ['setup', 'doctor'])).out, /^ {2}Shared home: a merge waits for a person since .*same\.md/m);
+	assert.match(factLines((await kalfa(two, repo, ['setup', 'doctor'])).out), /^ {2}Shared home: a merge waits for a person since .*same\.md/m);
 	writeFileSync(join(mergeDir(two.home), path), recordText('Both texts'));
 	git(mergeDir(two.home), 'add', path);
 	assert.equal((await kalfa(two, repo, ['sync', 'now'])).code, 0);
-	assert.match((await kalfa(two, repo, ['setup', 'doctor'])).out, /^ {2}Shared home: last synced this minute; nothing waits here\.$/m);
+	assert.match(factLines((await kalfa(two, repo, ['setup', 'doctor'])).out), /^ {2}Shared home: last synced this minute; nothing waits here\.$/m);
 });
 
 test('the line on the sync is whole in a report that gives way to the cap of the harness', async () => {

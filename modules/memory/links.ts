@@ -5,6 +5,7 @@
 // are untyped: the sentence around a link says why it is there. Back-links are
 // not stored: they are found when the records are read, so a write never has
 // to change the record it links to.
+import type { Item } from '../../src/cli/output.ts';
 import type { Layer } from '../../src/core/memory/home.ts';
 import type { MemoryRecord } from '../../src/core/memory/record.ts';
 
@@ -140,15 +141,14 @@ export class LinkGraph {
 	}
 }
 
-/** One summary line per neighbour, indented by level; `from` is the record shown, whose layer goes unnamed. */
-export function neighbourLines(from: LinkNode, tree: readonly Neighbour[], indent = ''): string[] {
+/** An item per neighbour, indented by level; `from` is the record shown, whose layer goes unnamed. */
+export function neighbourItems(from: LinkNode, tree: readonly Neighbour[], indent = ''): Item[] {
 	return tree.flatMap((item) => {
 		const arrow = item.direction === 'out' ? '→' : '←';
-		if (!('node' in item.target)) return [`${indent}- ${arrow} ${linkText(item.target.missing)}: no such record`];
+		if (!('node' in item.target)) return [{ state: arrow, id: `${indent}${linkText(item.target.missing)}`, text: 'no such record' }];
 		const { layer, record } = item.target.node;
 		const { type, status, summary, machine } = record.header;
-		const mark = `${status === 'active' ? '' : status === 'superseded' ? `, superseded by ${record.header['superseded-by']}` : `, ${status}`}${machine ? `, on ${machine}` : ''}`;
-		const where = layer.label === from.layer.label ? record.id : `${record.id}, ${layer.label}`;
-		return [`${indent}- ${arrow} [${type}${mark}] ${summary} (${where})`, ...neighbourLines(from, item.next, `${indent}  `)];
+		const marks = [status === 'active' ? '' : status === 'superseded' ? `superseded by ${record.header['superseded-by']}` : status, machine ? `on ${machine}` : '', layer.label === from.layer.label ? '' : layer.label].filter(Boolean);
+		return [{ state: `${arrow} ${type}`, id: `${indent}${record.id}`, text: `${marks.length ? `(${marks.join(', ')}) ` : ''}${summary}` }, ...neighbourItems(from, item.next, `${indent}  `)];
 	});
 }
