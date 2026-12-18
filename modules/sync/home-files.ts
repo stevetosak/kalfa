@@ -8,6 +8,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { LAYER_FOLDERS, shortestKey } from '../../src/core/memory/home.ts';
 import { parseFormat } from '../../src/core/memory/home-format.ts';
 import { parseMemoryRecord } from '../../src/core/memory/record.ts';
+import { checkNoteFile } from '../../src/core/planner/note-files.ts';
 import { parsePackRule, parseSkill } from '../../src/core/rules/pack.ts';
 import { parseRecord } from '../../src/core/task-record.ts';
 import { parseVersioned } from '../../src/core/versioned-file.ts';
@@ -30,6 +31,7 @@ const IN_LAYER: readonly (readonly [RegExp, Parser])[] = [
 	[/^(?:archive\/)?checkpoints\/([^/]+)\/[^/]+\.md$/, checkCheckpoint],
 	[/^active-days\/([^/]+)$/, checkDays],
 	[/^deferred\/([^/]+)\.md$/, parseItem],
+	[/^notes\/([^/.][^/]*)\.json$/, checkNoteFile],
 	[/^rules\/([^/]+)\.md$/, parsePackRule],
 	[/^skills\/([^/]+)\/SKILL\.md$/, parseSkill],
 ];

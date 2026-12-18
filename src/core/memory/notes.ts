@@ -1,9 +1,9 @@
 // The places of booster's notes (ADR 0004): one JSON file per note, in the
 // folder `notes/` of its project's layer, so a note is in the home of its
-// project and goes where the layer goes. kalfa only names the places. booster
-// writes, changes and removes the files itself, without the home's lock, and
-// nothing here or in any reader of a layer reads what they say; so their form is
-// booster's own and no part of the home's format number (home-format.ts).
+// project and goes where the layer goes. This names the places for a booster that
+// writes, changes and removes the files itself, without the home's lock. Only
+// `kalfa planner note` reads what they say (src/core/planner), as Notes; it ends
+// this way of writing with the move of a home to the number 7 (ADR 0006).
 //
 // What has no project has its notes at the root of the Local home, beside its
 // layers: the Personal layer there goes to the Shared home when a machine starts

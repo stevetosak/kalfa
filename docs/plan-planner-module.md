@@ -68,8 +68,8 @@ This part changes no file of the Memory home.
 
 **Done when:** in a home with the number 6 `kalfa planner note list` shows the cards and the deferred items as Notes, every other command behaves as before and the installed booster works unchanged; in a home with 7 each command of the ADR's contract does what it says, and a test covers each refusal (a stale base, the Operator's fields, `ready`, a word of a Local project by its key, a move to the Shared home); two processes that write at once lose nothing; the same holds in the built kalfa; local checks and the sync tests pass.
 
-- [ ] **kalfa: the number that is known and the number of the home** are two things in `src/core/memory/home-format.ts`. The first write raises an empty home only, and a machine's ref says which number its kalfa knows.
-- [ ] **kalfa: the form of the Note and of the topic** in `src/core/planner/`, with the readers of the two card files and of the deferred item beside it. Times and the block `booster` go through unchanged; the tests have times with nine digits.
+- [x] **kalfa: the number that is known and the number of the home** are two things in `src/core/memory/home-format.ts`. The first write raises an empty home only, and a machine's ref says which number its kalfa knows.
+- [x] **kalfa: the form of the Note and of the topic** in `src/core/planner/`, with the readers of the two card files and of the deferred item beside it. Times and the block `booster` go through unchanged; the tests have times with nine digits.
 - [ ] **kalfa: `kalfa planner note`** with `add`, `change`, `list`, `show` and `apply`, the versions, and the JSON shapes in `src/cli/json.ts`. An `add` that is repeated with its id adds nothing.
 - [ ] **kalfa: the rights.** `--operator` in the command, and the Module's refusal of it and of `apply` in an agent's shell.
 - [ ] **kalfa: what read deferred items reads Notes**: `kalfa defer`, the line at the session start, the memory search, the check of a merge in the sync, the preview of `kalfa sync add`, and `kalfa doctor`, which names files in the old form in a home with 7.

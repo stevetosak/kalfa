@@ -136,6 +136,7 @@ every file of the home.
 | `closed.how`, `.session`, `.verdict`, `.done` | `closed` | `booster` |
 | `joined`, with the cards as they were | the same | `booster` |
 | `fresh`, `shared`, `archived` | follow from other things; in no file | none |
+| a field that kalfa does not know | `unknown`, by its name | `booster` |
 | **Topic:** `id`, `made`, `name`, `about`, `yours`, `schema` | the same; `schema` becomes 2 | kalfa |
 | topic's `key`, `project`, `local` | as on a card | kalfa, `booster`, `booster` |
 | **Deferred item:** `summary`, body, `condition` | `title`, `body`, `condition` | kalfa |
@@ -232,6 +233,7 @@ that one run fills it. booster runs it outside every repository with `--everywhe
 ```json
 {
   "schema": 2,
+  "machine": "laptop",
   "notes": [
     {
       "id": "3f9a01bc",
@@ -251,7 +253,7 @@ that one run fills it. booster runs it outside every repository with `--everywhe
       "booster": { "schema": 1, "rank": 1.5 }
     }
   ],
-  "topics": [{ "id": "77aa00ff", "version": "…", "layer": "project", "key": "github.com/example/shop", "shared": true, "name": "Looks", "made": "…" }],
+  "topics": [{ "id": "77aa00ff", "version": "…", "layer": "project", "key": "github.com/example/shop", "shared": true, "name": "Looks", "yours": [], "made": "…" }],
   "places": [{ "layer": "project", "key": "github.com/example/shop", "shared": true, "dir": "/…/notes", "form": 2 }],
   "problems": []
 }
@@ -259,8 +261,12 @@ that one run fills it. booster runs it outside every repository with `--everywhe
 
 Of these, `id`, `version`, `layer`, `shared`, `state`, `words`, `yours` and `made`
 are always there; `words` and `yours` can be empty. The example shows every field
-at once, which no real Note has. `places` names the folder of every Agent's
-repository and of every layer with Notes. booster watches them for a sign that
+at once, which no real Note has. A topic has the same without `state` and `words`,
+and an `about`. `machine` is the name that kalfa gives this machine in `ready` and
+`made`; booster takes the one of the host, which can be another, and compares
+`ready.machine` with this one. `places` names the folder of every Agent's
+repository and of every project with Notes, the Personal layers and the place of
+what is of no project. booster watches them for a sign that
 something changed and then asks again; it reads no file in them. `form` is the form
 that is written there: 1 before the move, 2 after it.
 
@@ -277,7 +283,8 @@ included.
     { "add": { "id": "5c00d1e2", "key": "github.com/example/shop", "words": [{ "text": "…" }] } },
     { "change": "3f9a01bc", "base": "b1946ac92492d234", "set": { "state": "ready", "condition": null, "booster": { "schema": 1, "rank": 2 } } },
     { "remove": "90ab12cd", "base": "…" },
-    { "topic": "77aa00ff", "base": "…", "set": { "name": "Appearance" } }
+    { "topic": "77aa00ff", "base": "…", "set": { "name": "Appearance" } },
+    { "topic": "88bb11cc", "set": { "key": "github.com/example/shop", "name": "Payments" } }
   ]
 }
 ```
@@ -290,6 +297,35 @@ half of one would show a card twice or not at all. kalfa sets the time of `ready
 of `closed` and of new words, so booster takes them from the answer. A `key` in
 `set` moves the Note to that project. A move between the two homes has to be the
 only change of its document, since no commit spans both.
+
+- **What can be set.** An `add` takes the fields that a `set` takes: `state`,
+  `title`, `words`, `body`, `goal`, `doneWhen`, `topic`, `condition`, `yours`,
+  `task`, `booster`, `key`, `layer`, and `result`, which becomes `closed.result`.
+  `ready`, `closed` and `made` are kalfa's. A topic takes `name`, `about`, `yours`,
+  `booster`, `key` and `layer`.
+- **A base.** `change` and `remove` need one. A `topic` without a base makes the
+  topic, and repeats as an `add` does. A topic is removed as
+  `{ "remove": "topic-<id>", "base": "…" }`, and has that name in a conflict too,
+  with `topic` in place of `note`. An `add` whose id another Note has is refused
+  with the exit code 1, and so is a change of a file that cannot be read, which is
+  never reported as `gone`.
+- **Words.** An entry of `words` can bring its `written`, which then stays as it is:
+  words that are merged, or were written while kalfa did not answer, keep their
+  time. Two new entries of one Note never get the same time.
+- **The place.** Without a `key` a new Note is this machine's. `layer` is for
+  `personal` and `machine`; a `key` beside it goes into the file, since the folder
+  does not say it. A Personal layer named from outside every repository is the one
+  of the Local home.
+- **What follows from the state.** The condition goes when a Note goes to the inbox
+  or to ready, and the yes when it leaves ready for the inbox or is deferred. A
+  closed Note keeps both.
+- **`yours`.** With `--operator` kalfa lists there what the change gives, and takes
+  off what it empties; a `yours` in the `set` replaces the list instead. `place`
+  covers the topic, the state `deferred` and its condition.
+- **The homes.** `apply` writes to both homes only when it runs outside every
+  repository, as booster does. A move from the Shared home to this machine needs
+  `--operator` as well, since it takes the Note from the other machines. A topic is
+  in the same home as each Note that names it.
 
 booster's core gives `--operator` only for what the Operator did in its window. For
 its sort, and for an agent that runs `booster card`, it leaves the flag out, and
@@ -367,8 +403,9 @@ does this for each home, under its lock:
 
 1. It stops when a file cannot be read, an id would be there twice, a merge is
    unfinished, or another machine's kalfa does not know the number 7. Each machine
-   says in its ref which number it knows, in a new key of the format file that an
-   older kalfa passes over. A machine without the key counts as too old.
+   says in its ref which number it knows, in a new key (`knows`) of the format file that an
+   older kalfa passes over. The number of the ref's own files stays 6, since an
+   older kalfa reads no ref with a newer one. A machine without the key counts as too old.
 2. It copies the old files, `cards-here.json` and `cards-starts.json` to a backup
    outside the home. The backup stays on the machine, and nothing deletes it.
 3. It converts each file in memory, converts the result back, and compares that

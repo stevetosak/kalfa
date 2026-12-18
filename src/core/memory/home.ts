@@ -13,6 +13,7 @@ import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
 import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
 import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
+import { type Brought, type Held, heldBy, raisedTo, type WorkFolder } from './home-raise.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
 
 export type LayerName = 'personal' | 'project';
@@ -93,7 +94,7 @@ export function projectLayerOfKey(home: string, key: string): Layer {
 	return { name: 'project', home, dir: join(home, 'projects', ...key.split('/')), label: key };
 }
 
-/** The folder of booster's notes in a project's layer (notes.ts). kalfa carries what is in it and never reads what it says. */
+/** The folder of the Notes in a layer (src/core/planner), and of booster's cards in a home that was not moved, which kalfa carries as they are (notes.ts). */
 export const NOTES_FOLDER = 'notes';
 
 /**
@@ -138,6 +139,15 @@ export function allLayers(home: string): Layer[] {
 export function deferredDir(layer: Layer): string {
 	return join(layer.dir, 'deferred');
 }
+
+/** Every folder of the home that can hold cards, topics or deferred items; the notes of no project lie at its root. */
+const workFolders = (home: string): WorkFolder[] => [
+	{ dir: join(home, NOTES_FOLDER), holds: 'notes' },
+	...allLayers(home).flatMap((layer): WorkFolder[] => [{ dir: join(layer.dir, NOTES_FOLDER), holds: 'notes' }, { dir: deferredDir(layer), holds: 'deferred' }]),
+];
+
+/** Why the next write leaves the home at a number from before the Notes; none when Notes can be written there. */
+export const heldBeforeNotes = (home: string): Held | undefined => heldBy(home, workFolders(home));
 
 export function recordPath(layer: Layer, id: string): string {
 	return join(layer.dir, `${id}.md`);
@@ -318,7 +328,7 @@ export const isCopied = (path: string, copy: string): boolean => existsSync(copy
  * first, on their own, so the history says who changed what; a merge that
  * stopped and conflict markers are no such changes, so they refuse the write
  * (home-conflict.ts). The first write of a kalfa with a newer format raises the
- * home's number in the same commit (home-format.ts). It holds the home's lock;
+ * home's number in the same commit, where nothing holds it (home-raise.ts). It holds the home's lock;
  * a caller whose text comes from a file of the home takes the lock itself
  * before it reads (withHomeLock).
  */
@@ -340,6 +350,12 @@ export function commitHandEdits(home: string, waitMs = LOCK_WAIT_MS): void {
 	changeWithin(home, waitMs, () => commitEdits(home, handEdits(home)));
 }
 
+/** The files for cards, topics and deferred items that a change brings into the home. */
+function workBroughtBy(home: string, { write = [], copy = [] }: HomeChange): Brought[] {
+	const files = [...write.map(({ path, text }) => ({ path, read: () => text })), ...copy.map(({ path, from }) => ({ path, read: () => readFileSync(from, 'utf8') }))];
+	return files.filter(({ path }) => isNote(relative(home, path)) || basename(dirname(path)) === 'deferred');
+}
+
 function commitLocked(home: string, change: HomeChange, message: string): void {
 	ensureHome(home);
 	const inside = (path: string) => {
@@ -348,7 +364,7 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		return rel;
 	};
 	const changed = handEdits(home);
-	const format = formatWrites(home);
+	const format = formatWrites(home, raisedTo(heldBy(home, workFolders(home), workBroughtBy(home, change))));
 	commitEdits(home, changed);
 	const made = [
 		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),
