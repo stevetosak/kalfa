@@ -12,6 +12,7 @@ import { loadProject } from '../../src/core/project.ts';
 import type { Settings } from '../../src/core/settings.ts';
 import type { TaskRecord } from '../../src/core/task-record.ts';
 import { changeRecord, checkTaskHome } from '../../src/core/task-store.ts';
+import type { WorkKind } from '../../src/core/work-kind.ts';
 import type { GitRun } from '../../src/core/worktree.ts';
 
 const MODULE = 'agents';
@@ -20,6 +21,7 @@ const MODULE = 'agents';
 export interface Work {
 	goal: string;
 	doneWhen: string;
+	kind?: WorkKind;
 }
 
 /** Whom the work is for, and so where the Task's close reports: a request thread, or the session that starts the worker. */
@@ -53,6 +55,9 @@ export interface Started {
 export function setStarter(root: string, { id, header }: TaskRecord, starter: HostSession, env: NodeJS.ProcessEnv): void {
 	if (!sameSession(header.starter, starter)) changeRecord(root, id, env, `started by ${sessionWords(starter)}`, (record) => record && { ...record, header: { ...record.header, starter } });
 }
+
+/** The sentence of a first prompt that names the kind of the Task's work, where the Task has one. */
+export const kindLine = (kind: WorkKind | undefined): string[] => (kind ? [`The kind of this work is ${kind}.`] : []);
 
 /** Refuses a start with no goal or finish line where no earlier one made the Task, which `what` names. */
 export function requireWork({ goal, doneWhen }: Work, what: string): void {

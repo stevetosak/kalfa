@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { KalfaError } from '../errors.ts';
 import { commitHome } from '../memory/home.ts';
-import { BEFORE_NOTES, formatFile, homeFormat } from '../memory/home-format.ts';
+import { BEFORE_NOTES, homeFormat } from '../memory/home-format.ts';
 import { copyOf, type MovedFile, type NoteBackup, openBackup, writeBackup } from './note-backup.ts';
 import { blockedBy, checkSame, viewOf, type WorkFile, workOf } from './note-home.ts';
 import { MachineNames, withMachines } from './note-machines.ts';
@@ -103,7 +103,7 @@ function oldFormOf({ place, path, note, topic }: WorkFile, names: MachineNames, 
 
 function returnHome(env: NodeJS.ProcessEnv, { home, backup, restored, converted, gone, work, versions }: HomeBack): void {
 	if (backup) writeBackup({ ...backup, state: 'returning', returning: { ...backup.returning, ...versions } });
-	commitHome(home, { write: [...converted, formatFile(home, BEFORE_NOTES)], copy: restored.map(({ path, from }) => ({ path, from })), remove: gone }, `note migrate --back: ${restored.length} as before, ${converted.length} changed since`);
+	commitHome(home, { write: converted, copy: restored.map(({ path, from }) => ({ path, from })), remove: gone, format: BEFORE_NOTES }, `note migrate --back: ${restored.length} as before, ${converted.length} changed since`);
 	checkSame(env, home, viewOf(work), `what the Notes were is in its history${backup ? `, and what they were made from in ${backup.dir}` : ''}`);
 	if (backup) writeBackup({ ...backup, state: 'returned', returning: undefined });
 }

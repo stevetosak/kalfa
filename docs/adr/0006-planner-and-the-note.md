@@ -172,6 +172,22 @@ goes from the Local home to the Shared one only with `--operator`, after booster
 the command has shown its whole text, and only while its version is the one shown.
 booster's sort keeps its separate runs for Shared and Local Notes.
 
+### The kind of work
+
+Since 2026-12-22 a Note and a Task can name their kind of work in the field
+`kind`: `small`, `screen`, `structure`, `direction` or `research`. The form of the
+design before the build follows from it, so it goes from the Note to the Task and
+into the first prompt of the worker (`--kind`). It is optional, and nothing is
+derived for work without it. A kind that the Operator gave a Note is in its
+`yours`, as the title is.
+
+An older kalfa refuses a file with this field, so it needs a number of the home of
+its own, 8. That number does not say that a home has moved to Notes: from 7 on a
+home has. A home goes to 8 only with the first file that names a kind. Until then
+a machine with an older kalfa takes in everything, and from then on it keeps its
+last state until its upgrade. A home that its cards still hold at 6 refuses a
+kind.
+
 ### Where a Note lies
 
 | Of | Folder | Travels |
@@ -243,7 +259,7 @@ that one run fills it. booster runs it outside every repository with `--everywhe
       "words": [{ "text": "Dark mode?", "written": "2026-01-05T09:12:44.123456789Z" }],
       "title": "Dark mode for the settings pages",
       "body": "Waits for the redesign.",
-      "goal": "…", "doneWhen": "…", "topic": "77aa00ff",
+      "goal": "…", "doneWhen": "…", "kind": "screen", "topic": "77aa00ff",
       "condition": "the redesign is live",
       "yours": ["title"],
       "task": { "id": "feat-dark-mode" },
@@ -306,8 +322,9 @@ of `closed` and of new words, so booster takes them from the answer. A `key` in
 only change of its document, since no commit spans both.
 
 - **What can be set.** An `add` takes the fields that a `set` takes: `state`,
-  `title`, `words`, `body`, `goal`, `doneWhen`, `topic`, `condition`, `yours`,
-  `task`, `booster`, `key`, `layer`, and `result`, which becomes `closed.result`.
+  `title`, `words`, `body`, `goal`, `doneWhen`, `kind`, `topic`, `condition`,
+  `yours`, `task`, `booster`, `key`, `layer`, and `result`, which becomes
+  `closed.result`.
   `ready`, `closed` and `made` are kalfa's. A topic takes `name`, `about`, `yours`,
   `booster`, `key` and `layer`.
 - **A base.** `change` and `remove` need one. A `topic` without a base makes the

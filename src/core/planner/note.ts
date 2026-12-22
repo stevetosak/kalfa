@@ -15,6 +15,7 @@ import { KalfaError } from '../errors.ts';
 import { isProjectKey } from '../memory/home.ts';
 import { NOTE_SCHEMA } from '../memory/home-raise.ts';
 import { oneLine } from '../one-line.ts';
+import { workKind } from '../work-kind.ts';
 
 export const NOTE_STATES = ['inbox', 'deferred', 'ready', 'done', 'dropped'] as const;
 export type NoteState = (typeof NOTE_STATES)[number];
@@ -23,7 +24,7 @@ export type NoteState = (typeof NOTE_STATES)[number];
 export const isClosed = (state: NoteState): boolean => state === 'done' || state === 'dropped';
 
 /** What of a Note the Operator can have given it themselves; `place` is its topic and whether it is deferred. */
-export const NOTE_PARTS = ['title', 'goal', 'doneWhen', 'place'] as const;
+export const NOTE_PARTS = ['title', 'goal', 'doneWhen', 'kind', 'place'] as const;
 export type NotePart = (typeof NOTE_PARTS)[number];
 export const TOPIC_PARTS = ['name', 'about'] as const;
 export type TopicPart = (typeof TOPIC_PARTS)[number];
@@ -78,6 +79,7 @@ const noteSchema = z
 		body: longText.optional(),
 		goal: longText.optional(),
 		doneWhen: longText.optional(),
+		kind: workKind.optional(),
 		/** The id of its topic. */
 		topic: topicId.optional(),
 		/** What brings a deferred Note back. Only a condition to report: it never starts the work. */

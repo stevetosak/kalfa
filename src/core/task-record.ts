@@ -17,6 +17,7 @@ import { cutText } from './cut-text.ts';
 import { oneLine } from './one-line.ts';
 import { MACHINE_NAME } from './settings.ts';
 import { parseVersioned, type VersionedFormat } from './versioned-file.ts';
+import { workKind } from './work-kind.ts';
 
 /** The part that marks the findings for Long-term memory, one bullet each (ADR 0003). */
 export const REMEMBER_PART = 'Remember';
@@ -68,6 +69,7 @@ const headerSchema = z.strictObject({
 		.min(1)
 		.refine((s) => !s.includes('\n'), 'the Done when line is one line')
 		.optional(),
+	kind: workKind.optional(),
 	/** The request thread a worker session's Task does the work of (ADR 0005); its close reports there. */
 	thread: recordId.optional(),
 	/** The session that started the worker or the orchestrator of this Task for the Operator's own work (`kalfa agents worker`, `kalfa agents orchestrator`); its close reports there. */
@@ -340,6 +342,7 @@ export function handoffView(record: TaskRecord, more: readonly string[] = [], ma
 	const last = sections.at(-1);
 	const lines = [`Task ${record.id}: ${cut(header.goal)} (${header.status}${header.plan ? `; Plan ${header.plan}` : ''})`];
 	if (header['done-when']) lines.push(`Done when: ${cut(header['done-when'])}`);
+	if (header.kind) lines.push(`Kind of work: ${header.kind}`);
 	if (header.thread) lines.push(`Request thread: ${header.thread} (kalfa agents request show ${header.thread}); the Task's close reports there`);
 	if (header.starter) lines.push(`Started by ${sessionWords(header.starter)}; the Task's close reports there`);
 	lines.push(`Record: ${record.path}`, ...more);

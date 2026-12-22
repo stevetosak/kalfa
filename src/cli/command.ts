@@ -89,6 +89,14 @@ export function commandGroup(group: Omit<CommandGroup, 'run'>): CommandGroup {
 
 type Options = NonNullable<ParseArgsConfig['options']>;
 
+/** The value of an option that takes one of `choices`. */
+export function choiceOf<T extends string>(option: string, value: string | undefined, choices: readonly T[]): T | undefined {
+	if (value === undefined) return undefined;
+	const choice = choices.find((c) => c === value);
+	if (!choice) throw new UsageError(`--${option} is ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}, not '${value}'`);
+	return choice;
+}
+
 /** `parseArgs` in strict mode, with its errors turned into a UsageError. */
 export function parseCommandArgs<O extends Options>(args: string[], options: O, allowPositionals = false) {
 	try {

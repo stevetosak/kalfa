@@ -18,7 +18,7 @@ import { readRegistry, registryFormat, registryPath } from '../src/core/agents.t
 import type { HostSession } from '../src/core/host-session.ts';
 import { commitHome, deferredDir, homeProblems, type Layer, projectLayerOfKey, recordPath, scanLayer } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
-import { BEFORE_NOTES, formatPath, formatWrites, HOME_FORMAT, homeFormat, newerFormat, parseFormat, refFormatText } from '../src/core/memory/home-format.ts';
+import { BEFORE_NOTES, formatPath, formatWrites, HOME_FORMAT, homeFormat, KINDS_FORMAT, newerFormat, NOTES_FORMAT, parseFormat, refFormatText } from '../src/core/memory/home-format.ts';
 import { FORMAT_FILE, NOTE_SCHEMA } from '../src/core/memory/home-raise.ts';
 import { type MemoryRecord, recordFormat, renderMemoryRecord } from '../src/core/memory/record.ts';
 import { type Note, noteFormats, renderNote, renderTopic, type Topic } from '../src/core/planner/note.ts';
@@ -55,6 +55,7 @@ const task: Required<Omit<TaskRecord, 'path'>> = {
 		branch: 'feat/x',
 		plan: 'docs/plan.md',
 		'done-when': 'it works',
+		kind: 'structure',
 		thread: 'a-request',
 		starter: session,
 		session,
@@ -86,9 +87,10 @@ const note: Required<Note> = {
 	body: 'What an agent wrote.',
 	goal: 'A goal.',
 	doneWhen: 'it works',
+	kind: 'structure',
 	topic: '77aa00ff',
 	condition: 'when it is needed',
-	yours: ['title', 'goal', 'doneWhen', 'place'],
+	yours: ['title', 'goal', 'doneWhen', 'kind', 'place'],
 	task: { id: 'feat-x', key: 'example.org/team/lib' } satisfies Required<NonNullable<Note['task']>>,
 	ready: { at: nine, machine: 'one' } satisfies Required<NonNullable<Note['ready']>>,
 	closed: { at: nine, result: 'It became feat-x.' } satisfies Required<NonNullable<Note['closed']>>,
@@ -145,20 +147,39 @@ const registry = 'schema: 1\nagents:\n  work:\n    store: example.org/team/app\n
 
 const notesOf = (layer: Layer): NotePlace => ({ layer: 'project', key: layer.label, home: layer.home, dir: join(layer.dir, 'notes'), deferred: deferredDir(layer), shared: false, label: layer.label });
 
+const { kind: _taskKind, ...headerWithoutKind } = task.header;
+const { kind: _noteKind, ...noteWithoutKind } = note;
+/** The files as they are where nobody named a kind of work. */
+const taskBefore: typeof task = { ...task, header: headerWithoutKind as typeof task.header };
+const noteBefore: Note = { ...noteWithoutKind, yours: note.yours.filter((part) => part !== 'kind') };
+
+/** A schema without the kind of work, as it was before. */
+function withoutKind(schema: { properties?: Record<string, { items?: { enum?: string[] } }> }) {
+	const { kind: _, ...properties } = schema.properties ?? {};
+	const parts = properties.yours?.items;
+	return { ...schema, properties: { ...properties, ...(parts?.enum && { yours: { ...properties.yours, items: { ...parts, enum: parts.enum.filter((part) => part !== 'kind') } } }) } };
+}
+
 /** The files this kalfa writes to a home with the number `format`: their fields and values, and the text of one file of each kind. */
 function formatsNow(format = HOME_FORMAT) {
+	const hasKinds = format >= KINDS_FORMAT;
+	const [taskNow, noteNow] = hasKinds ? [task, note] : [taskBefore, noteBefore];
 	// The pattern behind a date or a time is zod's own way to check it, and can change with zod.
-	const fields = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input', override: ({ jsonSchema }) => void (jsonSchema.format && delete jsonSchema.pattern) });
+	const fieldsNow = (schema: z.ZodType) => z.toJSONSchema(schema, { io: 'input', override: ({ jsonSchema }) => void (jsonSchema.format && delete jsonSchema.pattern) });
+	const fields = (schema: z.ZodType) => {
+		const now = fieldsNow(schema);
+		return hasKinds || (schema !== taskRecordFormat.schema && schema !== noteFormats.Note) ? now : withoutKind(now as Parameters<typeof withoutKind>[0]);
+	};
 	const home = '/home';
 	const layer = layerOf(home);
 	const files = [
 		{ path: registryPath(home), text: registry },
 		{ path: recordPath(layer, record.id), text: renderMemoryRecord(record) },
-		{ path: join(layer.dir, 'tasks', `${task.id}.md`), text: renderRecord(task) },
-		{ path: join(archiveOf(layer).tasks, `${task.id}.md`), text: renderRecord(task) },
+		{ path: join(layer.dir, 'tasks', `${task.id}.md`), text: renderRecord(taskNow) },
+		{ path: join(archiveOf(layer).tasks, `${task.id}.md`), text: renderRecord(taskNow) },
 		{ path: join(layerDaysDir(layer), 'one'), text: daysText([day, '2026-12-12']) },
 		{ path: itemPath(layer, item.id), text: renderItem(item) },
-		...(format > BEFORE_NOTES ? [{ path: notePath(notesOf(layer), note.id), text: renderNote(note) }, { path: topicPath(notesOf(layer), topic.id), text: renderTopic(topic) }] : []),
+		...(format > BEFORE_NOTES ? [{ path: notePath(notesOf(layer), note.id), text: renderNote(noteNow) }, { path: topicPath(notesOf(layer), topic.id), text: renderTopic(topic) }] : []),
 		{ path: threadPath(home, thread.id), text: renderThread(thread) },
 		...rules.map((rule) => ({ path: packPath(layer, rule.id, rule.form), text: packText(rule) })),
 		...formatWrites(home, format),
@@ -193,8 +214,58 @@ test('a file format of the Memory home changes only with a new number', () => {
 	);
 });
 
-test('a home that was not moved gets the files of its own number from this kalfa too', () => {
-	assert.deepEqual(formatsNow(BEFORE_NOTES), JSON.parse(readFileSync(snapshotPath(BEFORE_NOTES), 'utf8')));
+test('a home that was not raised gets the files of its own number from this kalfa too', () => {
+	for (const format of [BEFORE_NOTES, NOTES_FORMAT]) {
+		// The format file in the ref of a machine says what its kalfa knows, whatever its home is.
+		const filesOf = ({ 'ref of a machine': { [FORMAT_FILE]: _, ...ref }, ...rest }: ReturnType<typeof formatsNow>) => ({ ...rest, ref });
+		assert.deepEqual(filesOf(formatsNow(format)), filesOf(JSON.parse(readFileSync(snapshotPath(format), 'utf8'))), `format ${format}`);
+	}
+});
+
+const kindTask = (home: string, id: string, kind = true) => ({ path: join(layerOf(home).dir, 'tasks', `${id}.md`), text: renderRecord(kind ? task : taskBefore) });
+const kindNote = (home: string, value: Note) => ({ path: notePath(notesOf(layerOf(home)), value.id), text: renderNote(value) });
+
+test('a home stays at the number of the Notes until a file in it names a kind of work', () => {
+	const home = newHome();
+	commitHome(home, { write: [kindTask(home, 'feat-a', false), kindNote(home, noteBefore)] }, 'no kind');
+	assert.equal(homeFormat(home), NOTES_FORMAT);
+	commitHome(home, { write: [kindTask(home, 'feat-b')] }, 'a kind');
+	assert.equal(homeFormat(home), KINDS_FORMAT);
+	assert.deepEqual(git(home, 'show', '--format=', '--name-only', 'HEAD').split('\n').map((path) => path.split('/').at(-1)), ['format.yaml', 'feat-b.md']);
+	commitHome(home, { write: [kindTask(home, 'feat-b', false)] }, 'no kind any more');
+	assert.equal(homeFormat(home), KINDS_FORMAT, 'the number is never lowered');
+});
+
+test('each file that an older kalfa could not read raises the home: a Task Record, a Note, what is only in yours, and a copy', () => {
+	const from = join(tempDir(), 'feat-c.md');
+	writeFileSync(from, renderRecord(task));
+	const changes: Record<string, (home: string) => Parameters<typeof commitHome>[1]> = {
+		'a Task Record': (home) => ({ write: [kindTask(home, 'feat-b')] }),
+		'a closed one in the archive': (home) => ({ write: [{ path: join(archiveOf(layerOf(home)).tasks, 'feat-b.md'), text: renderRecord(task) }] }),
+		'a Note': (home) => ({ write: [kindNote(home, { ...noteBefore, kind: 'screen' })] }),
+		'a Note whose yours has it': (home) => ({ write: [kindNote(home, { ...noteBefore, yours: ['kind'] })] }),
+		'a copy': (home) => ({ copy: [{ path: join(layerOf(home).dir, 'tasks', 'feat-c.md'), from }] }),
+	};
+	for (const [what, change] of Object.entries(changes)) {
+		const home = newHome();
+		commitHome(home, change(home), what);
+		assert.equal(homeFormat(home), KINDS_FORMAT, what);
+	}
+	const home = newHome();
+	const says = { ...taskBefore, header: { ...taskBefore.header, goal: 'Two lines:\nkind: screen' } };
+	commitHome(home, { write: [{ ...kindTask(home, 'feat-d'), text: renderRecord(says) }] }, 'a goal that says it');
+	assert.equal(homeFormat(home), NOTES_FORMAT, 'the word in a text is no field');
+});
+
+test('a home that its old cards hold takes no kind of work, and stays as it is', () => {
+	const home = newHome();
+	commitHome(home, { write: [{ path: itemPath(layerOf(home), item.id), text: renderItem(item) }] }, 'a deferred item');
+	assert.equal(homeFormat(home), BEFORE_NOTES);
+	const head = git(home, 'rev-parse', 'HEAD');
+	assert.throws(() => commitHome(home, { write: [kindTask(home, 'feat-b')] }, 'a kind'), /takes no kind of work yet: .*kalfa planner note migrate\); leave the kind out until then/);
+	assert.deepEqual([git(home, 'rev-parse', 'HEAD'), git(home, 'status', '--porcelain'), homeFormat(home)], [head, '', BEFORE_NOTES]);
+	commitHome(home, { write: [kindTask(home, 'feat-b', false)] }, 'no kind');
+	assert.equal(homeFormat(home), BEFORE_NOTES);
 });
 
 test('a home of every format there was is read whole', () => {
@@ -240,7 +311,7 @@ test('the first write gives a home its number, in its own commit, and no write a
 
 	write(home, 'first.md');
 	write(home, 'second.md');
-	assert.equal(homeFormat(home), HOME_FORMAT);
+	assert.equal(homeFormat(home), NOTES_FORMAT);
 	assert.equal(git(home, 'log', '-2', '--format=%s', '--name-only'), 'write second.md\n\nsecond.md\nwrite first.md\n\nfirst.md\nformat.yaml');
 	assert.equal(git(home, 'status', '--porcelain'), '');
 });
@@ -282,7 +353,7 @@ test('the number of a fetched commit says that the live files must not move to i
 	assert.equal(fetched(), undefined);
 	setFormat(remote, HOME_FORMAT + 1);
 	assert.match(fetched() ?? '', /upgrade kalfa/);
-	assert.equal(homeFormat(home), HOME_FORMAT, 'the fetch alone moved nothing');
+	assert.equal(homeFormat(home), NOTES_FORMAT, 'the fetch alone moved nothing');
 	write(home, 'second.md');
 	assert.deepEqual(homeProblems(home), []);
 });

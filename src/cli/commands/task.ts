@@ -22,6 +22,7 @@ import { loadSettings } from '../../core/settings.ts';
 import { missingBranches } from '../../core/task-branches.ts';
 import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
+import type { WorkKind } from '../../core/work-kind.ts';
 import { type Command, type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { jsonOption, printJson, taskDetailJson, taskJson } from '../json.ts';
@@ -60,6 +61,7 @@ function requirePlan(project: Project, path: string): void {
 export interface NewTask {
 	goal: string;
 	doneWhen: string;
+	kind?: WorkKind;
 	plan?: string;
 	thread?: string;
 	starter?: HostSession;
@@ -78,7 +80,7 @@ export function startTask(project: Project, id: string, task: NewTask, env: Node
 		if (existing) throw new KalfaError(`Task '${id}' already exists (${existing.header.status}); name another with --task <id>`);
 		return {
 			id,
-			header: { schema: 1, goal: task.goal, branch, plan: task.plan, 'done-when': task.doneWhen, thread: task.thread, starter: task.starter, parts: task.parts, status: 'open', started: localDay(now), 'started-at': now.toISOString() },
+			header: { schema: 1, goal: task.goal, branch, plan: task.plan, 'done-when': task.doneWhen, kind: task.kind, thread: task.thread, starter: task.starter, parts: task.parts, status: 'open', started: localDay(now), 'started-at': now.toISOString() },
 			sections: [],
 		};
 	});

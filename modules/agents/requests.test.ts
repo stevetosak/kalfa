@@ -4,12 +4,14 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { taskJson } from '../../src/cli/json.ts';
 import { type AgentHost, isAgentPrompt } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/homes.ts';
 import { homeLockPath } from '../../src/core/memory/home-lock.ts';
 import { editSettings, turnOff } from '../../src/core/settings-edit.ts';
+import { handoffView } from '../../src/core/task-record.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo, otherNames } from '../../test/helpers.ts';
@@ -545,6 +547,27 @@ test("a worker's close reports nothing where it cannot: another Agent's session,
 	assert.equal(calls.length, 0);
 	putRecord(repo.main, { id: 'feat-plain', header: { schema: 1, goal: 'Plain', status: 'closed', started: '2026-12-11', closed: '2026-12-11' }, sections: [] }, base);
 	assert.equal(await closeIn(worker, 'feat-plain'), undefined);
+});
+
+test('a worker gets the kind of its work with --kind: in its Task, its JSON, its Handoff and its first prompt, also after a start that failed', async () => {
+	const { base, infra, repo, host, calls, main } = ownMachine();
+	const broken = { ...host, start: () => { throw new Error('no window'); } };
+	assert.match((await worker(infra, main, [...ownArgs(), '--kind', 'screen'], broken)).error ?? '', /no window/);
+	assert.equal((await worker(infra, main, ownArgs(), host)).error, undefined);
+	assert.equal(calls[0]![4], workerPrompt('infra', { starter: named('i1') }, 'feat-own', 'feat/own', 'screen'));
+	assert.match(calls[0]![4]!, / The kind of this work is screen\. /);
+	const record = readRecord(repo.main, 'feat-own', base)!;
+	assert.deepEqual([record.header.kind, taskJson(record).kind], ['screen', 'screen']);
+	assert.match(handoffView(record), /^Done when: it is merged\nKind of work: screen$/m);
+	assert.match((await worker(infra, main, [...ownArgs('feat/two'), '--kind', 'big'], host)).error ?? '', /--kind is small, screen, structure, direction or research, not 'big'/);
+	assert.match((await worker(infra, main, ['--branch', 'feat/own', '--here', '--kind', 'small'], host)).error ?? '', /give --branch/, 'a Task that goes on has its kind');
+});
+
+test('a worker without --kind has none, and nothing names one', async () => {
+	const { base, infra, repo, host, calls, main } = ownMachine();
+	await worker(infra, main, ownArgs(), host);
+	const record = readRecord(repo.main, 'feat-own', base)!;
+	assert.doesNotMatch(calls[0]![4]! + readFileSync(record.path, 'utf8') + handoffView(record) + JSON.stringify(taskJson(record)), /\bkind\b/i);
 });
 
 test("kalfa agents worker gives the Operator's own work to a worker with no thread, its Task naming the session that started it", async () => {

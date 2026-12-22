@@ -1,0 +1,1107 @@
+{
+	"fields": {
+		"Memory record": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"type": {
+					"type": "string",
+					"enum": [
+						"fact",
+						"decision",
+						"open",
+						"hub",
+						"rule"
+					]
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"proposed",
+						"active",
+						"superseded",
+						"closed"
+					]
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"created": {
+					"type": "string",
+					"format": "date"
+				},
+				"confirmed": {
+					"type": "string",
+					"format": "date"
+				},
+				"superseded-by": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"source": {
+					"type": "string",
+					"minLength": 1
+				},
+				"machine": {
+					"type": "string",
+					"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+				}
+			},
+			"required": [
+				"schema",
+				"type",
+				"status",
+				"summary",
+				"created",
+				"confirmed"
+			],
+			"additionalProperties": false
+		},
+		"Task Record": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"goal": {
+					"type": "string",
+					"minLength": 1
+				},
+				"branch": {
+					"type": "string"
+				},
+				"plan": {
+					"type": "string"
+				},
+				"done-when": {
+					"type": "string",
+					"minLength": 1
+				},
+				"kind": {
+					"type": "string",
+					"enum": [
+						"small",
+						"screen",
+						"structure",
+						"direction",
+						"research"
+					]
+				},
+				"thread": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"starter": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"session": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"parts": {
+					"type": "array",
+					"items": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"task": {
+										"type": "string",
+										"minLength": 1
+									},
+									"project": {
+										"type": "string"
+									},
+									"repo": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"required": [
+									"task"
+								],
+								"additionalProperties": false
+							},
+							{
+								"type": "object",
+								"properties": {
+									"thread": {
+										"type": "string",
+										"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+									}
+								},
+								"required": [
+									"thread"
+								],
+								"additionalProperties": false
+							}
+						]
+					}
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"closed"
+					]
+				},
+				"started": {
+					"type": "string",
+					"format": "date"
+				},
+				"started-at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"closed": {
+					"type": "string",
+					"format": "date"
+				},
+				"closed-at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"reconciled": {
+					"type": "string",
+					"format": "date"
+				},
+				"updated": {
+					"type": "string",
+					"format": "date-time"
+				}
+			},
+			"required": [
+				"schema",
+				"goal",
+				"status",
+				"started"
+			],
+			"additionalProperties": false
+		},
+		"agents.yaml": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"agents": {
+					"default": {},
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"store": {
+								"type": "string"
+							},
+							"systems": {
+								"default": [],
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1
+								}
+							}
+						},
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema"
+			],
+			"additionalProperties": false
+		},
+		"request thread": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"from": {
+					"type": "object",
+					"properties": {
+						"agent": {
+							"type": "string",
+							"pattern": "^[a-z][a-z0-9-]*$"
+						},
+						"session": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						}
+					},
+					"required": [
+						"agent"
+					],
+					"additionalProperties": false
+				},
+				"to": {
+					"type": "string",
+					"pattern": "^[a-z][a-z0-9-]*$"
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"taken",
+						"question",
+						"answered",
+						"done",
+						"dropped"
+					]
+				},
+				"hops": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 9007199254740991
+				},
+				"parent": {
+					"type": "string",
+					"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+				},
+				"taker": {
+					"type": "object",
+					"properties": {
+						"host": {
+							"type": "string",
+							"enum": [
+								"booster",
+								"herdr"
+							]
+						},
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						}
+					},
+					"required": [
+						"host",
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"sessions": {
+					"type": "object",
+					"properties": {
+						"asker": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						},
+						"receiver": {
+							"type": "object",
+							"properties": {
+								"host": {
+									"type": "string",
+									"enum": [
+										"booster",
+										"herdr"
+									]
+								},
+								"id": {
+									"type": "string",
+									"minLength": 1
+								},
+								"machine": {
+									"type": "string",
+									"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+								}
+							},
+							"required": [
+								"host",
+								"id"
+							],
+							"additionalProperties": false
+						}
+					},
+					"additionalProperties": false
+				},
+				"waits": {
+					"type": "string",
+					"const": "operator"
+				},
+				"created": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"nudged": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"messages": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"verb": {
+								"type": "string",
+								"enum": [
+									"request",
+									"take",
+									"ask",
+									"reply",
+									"note",
+									"answer",
+									"done",
+									"drop",
+									"release"
+								]
+							},
+							"by": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9-]*$"
+									},
+									{
+										"type": "string",
+										"const": "operator"
+									}
+								]
+							},
+							"at": {
+								"type": "string",
+								"format": "date-time"
+							},
+							"text": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"required": [
+							"verb",
+							"by",
+							"at"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema",
+				"summary",
+				"from",
+				"to",
+				"status",
+				"hops",
+				"created",
+				"messages"
+			],
+			"additionalProperties": false
+		},
+		"deferred item": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"status": {
+					"type": "string",
+					"enum": [
+						"open",
+						"taken",
+						"dropped"
+					]
+				},
+				"summary": {
+					"type": "string",
+					"minLength": 1
+				},
+				"created": {
+					"type": "string",
+					"format": "date"
+				},
+				"condition": {
+					"type": "string",
+					"minLength": 1
+				},
+				"closed": {
+					"type": "string",
+					"format": "date"
+				}
+			},
+			"required": [
+				"schema",
+				"status",
+				"summary",
+				"created"
+			],
+			"additionalProperties": false
+		},
+		"state of a machine": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"machine": {
+					"type": "string",
+					"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+				},
+				"id": {
+					"type": "string",
+					"minLength": 1
+				},
+				"synced": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"prompt": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"sessions": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"role": {
+								"type": "string",
+								"enum": [
+									"worker",
+									"request",
+									"orchestrator"
+								]
+							},
+							"host": {
+								"type": "string",
+								"enum": [
+									"booster",
+									"herdr"
+								]
+							},
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"project": {
+								"type": "string"
+							},
+							"task": {
+								"type": "string",
+								"minLength": 1
+							},
+							"threads": {
+								"minItems": 1,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+								}
+							}
+						},
+						"required": [
+							"role",
+							"host",
+							"id",
+							"project"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema",
+				"machine",
+				"id"
+			],
+			"additionalProperties": false
+		},
+		"Code bundle": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"project": {
+					"type": "string"
+				},
+				"branch": {
+					"type": "string",
+					"pattern": "^[^-\\s\\p{Cc}][^\\s\\p{Cc}]*$"
+				},
+				"head": {
+					"type": "string",
+					"pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+				},
+				"head-at": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"commits": {
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 9007199254740991
+				},
+				"base": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+					}
+				},
+				"edits": {
+					"type": "string",
+					"pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+				},
+				"task": {
+					"type": "string",
+					"minLength": 1
+				},
+				"from": {
+					"type": "object",
+					"properties": {
+						"machine": {
+							"type": "string",
+							"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+						},
+						"head": {
+							"type": "string",
+							"pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+						},
+						"edits": {
+							"type": "string",
+							"pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+						}
+					},
+					"required": [
+						"machine",
+						"head"
+					],
+					"additionalProperties": false
+				},
+				"made": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"untracked": {
+					"type": "object",
+					"properties": {
+						"names": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						},
+						"more": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"names",
+						"more"
+					],
+					"additionalProperties": false
+				},
+				"left-out": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"path": {
+								"type": "string"
+							},
+							"why": {
+								"type": "string",
+								"enum": [
+									"large",
+									"lfs",
+									"submodule"
+								]
+							}
+						},
+						"required": [
+							"path",
+							"why"
+						],
+						"additionalProperties": false
+					}
+				}
+			},
+			"required": [
+				"schema",
+				"project",
+				"branch",
+				"head",
+				"head-at",
+				"commits",
+				"base",
+				"made",
+				"untracked",
+				"left-out"
+			],
+			"additionalProperties": false
+		},
+		"code that did not go out": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 1
+				},
+				"project": {
+					"type": "string"
+				},
+				"branch": {
+					"type": "string",
+					"minLength": 1
+				},
+				"task": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": [
+				"schema",
+				"project"
+			],
+			"additionalProperties": false
+		},
+		"Task Record parts": [
+			"Done",
+			"Found",
+			"Decisions",
+			"Remember",
+			"Next",
+			"Done when"
+		],
+		"Note": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 2
+				},
+				"id": {
+					"type": "string",
+					"pattern": "^[0-9A-Za-z][0-9A-Za-z-]{0,79}$"
+				},
+				"key": {
+					"type": "string"
+				},
+				"state": {
+					"type": "string",
+					"enum": [
+						"inbox",
+						"deferred",
+						"ready",
+						"done",
+						"dropped"
+					]
+				},
+				"title": {
+					"type": "string"
+				},
+				"words": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"text": {
+								"type": "string"
+							},
+							"written": {
+								"type": "string",
+								"format": "date-time"
+							}
+						},
+						"required": [
+							"text",
+							"written"
+						],
+						"additionalProperties": false
+					}
+				},
+				"body": {
+					"type": "string"
+				},
+				"goal": {
+					"type": "string"
+				},
+				"doneWhen": {
+					"type": "string"
+				},
+				"kind": {
+					"type": "string",
+					"enum": [
+						"small",
+						"screen",
+						"structure",
+						"direction",
+						"research"
+					]
+				},
+				"topic": {
+					"type": "string",
+					"pattern": "^[0-9A-Za-z][0-9A-Za-z-]{0,79}$"
+				},
+				"condition": {
+					"type": "string"
+				},
+				"yours": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"enum": [
+							"title",
+							"goal",
+							"doneWhen",
+							"kind",
+							"place"
+						]
+					}
+				},
+				"task": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string",
+							"minLength": 1
+						},
+						"key": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					],
+					"additionalProperties": false
+				},
+				"ready": {
+					"type": "object",
+					"properties": {
+						"at": {
+							"type": "string",
+							"format": "date-time"
+						},
+						"machine": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": [
+						"at"
+					],
+					"additionalProperties": false
+				},
+				"closed": {
+					"type": "object",
+					"properties": {
+						"at": {
+							"anyOf": [
+								{
+									"type": "string",
+									"format": "date"
+								},
+								{
+									"type": "string",
+									"format": "date-time"
+								}
+							]
+						},
+						"result": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"at"
+					],
+					"additionalProperties": false
+				},
+				"made": {
+					"type": "object",
+					"properties": {
+						"at": {
+							"anyOf": [
+								{
+									"type": "string",
+									"format": "date"
+								},
+								{
+									"type": "string",
+									"format": "date-time"
+								}
+							]
+						},
+						"machine": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": [
+						"at"
+					],
+					"additionalProperties": false
+				},
+				"booster": {
+					"type": "object",
+					"properties": {
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"schema"
+					],
+					"additionalProperties": {}
+				}
+			},
+			"required": [
+				"schema",
+				"id",
+				"state",
+				"made"
+			],
+			"additionalProperties": false
+		},
+		"topic": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"schema": {
+					"type": "number",
+					"const": 2
+				},
+				"id": {
+					"type": "string",
+					"pattern": "^[0-9A-Za-z][0-9A-Za-z-]{0,79}$"
+				},
+				"key": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				},
+				"about": {
+					"type": "string"
+				},
+				"yours": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"enum": [
+							"name",
+							"about"
+						]
+					}
+				},
+				"made": {
+					"type": "string",
+					"format": "date-time"
+				},
+				"booster": {
+					"type": "object",
+					"properties": {
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"schema"
+					],
+					"additionalProperties": {}
+				}
+			},
+			"required": [
+				"schema",
+				"id",
+				"name",
+				"made"
+			],
+			"additionalProperties": false
+		},
+		"rule": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"paths": {
+					"minItems": 1,
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"machine": {
+					"type": "string",
+					"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+				}
+			},
+			"additionalProperties": false
+		},
+		"skill rule": {
+			"$schema": "https://json-schema.org/draft/2020-12/schema",
+			"type": "object",
+			"properties": {
+				"name": {
+					"type": "string",
+					"minLength": 1
+				},
+				"description": {
+					"type": "string",
+					"minLength": 1
+				},
+				"machine": {
+					"type": "string",
+					"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+				}
+			},
+			"required": [
+				"name",
+				"description"
+			],
+			"additionalProperties": {}
+		}
+	},
+	"files": {
+		"agents.yaml": "schema: 1\nagents:\n  work:\n    store: example.org/team/app\n    systems:\n      - cluster\n",
+		"projects/example.org/team/app/old-fact.md": "---\nschema: 1\ntype: fact\nstatus: superseded\nsummary: An old fact.\ncreated: 2026-12-13\nconfirmed: 2026-12-13\nsuperseded-by: new-fact\nsource: Task feat-x\nmachine: one\n---\n\nMore on it.\n",
+		"projects/example.org/team/app/tasks/feat-x.md": "---\nschema: 1\ngoal: A goal.\nbranch: feat/x\nplan: docs/plan.md\ndone-when: it works\nkind: structure\nthread: a-request\nstarter: &a1\n  host: booster\n  id: s1\n  machine: one\nsession: *a1\nparts:\n  - task: feat-y\n    repo: /repo\n  - task: feat-z\n    project: example.org/team/lib\n  - thread: a-request\nstatus: closed\nstarted: 2026-12-13\nstarted-at: 2026-12-13T10:00:00.000Z\nclosed: 2026-12-13\nclosed-at: 2026-12-13T10:00:00.000Z\nreconciled: 2026-12-13\nupdated: 2026-12-13T10:00:00.000Z\n---\n\n## Section: One\n\n*Closed 2026-12-13T10:00:00.000Z on one at 0123456789abcdef0123456789abcdef01234567, 2 commits not pushed*\n\n**Done:** The Done part.\n\n**Found:** The Found part.\n\n**Decisions:** The Decisions part.\n\n**Remember:** The Remember part.\n\n**Next:** The Next part.\n\n**docs.pages:** A part of a Module.\n\n## Close\n\n**Done when:** holds — it ran.\n",
+		"projects/example.org/team/app/archive/tasks/feat-x.md": "---\nschema: 1\ngoal: A goal.\nbranch: feat/x\nplan: docs/plan.md\ndone-when: it works\nkind: structure\nthread: a-request\nstarter: &a1\n  host: booster\n  id: s1\n  machine: one\nsession: *a1\nparts:\n  - task: feat-y\n    repo: /repo\n  - task: feat-z\n    project: example.org/team/lib\n  - thread: a-request\nstatus: closed\nstarted: 2026-12-13\nstarted-at: 2026-12-13T10:00:00.000Z\nclosed: 2026-12-13\nclosed-at: 2026-12-13T10:00:00.000Z\nreconciled: 2026-12-13\nupdated: 2026-12-13T10:00:00.000Z\n---\n\n## Section: One\n\n*Closed 2026-12-13T10:00:00.000Z on one at 0123456789abcdef0123456789abcdef01234567, 2 commits not pushed*\n\n**Done:** The Done part.\n\n**Found:** The Found part.\n\n**Decisions:** The Decisions part.\n\n**Remember:** The Remember part.\n\n**Next:** The Next part.\n\n**docs.pages:** A part of a Module.\n\n## Close\n\n**Done when:** holds — it ran.\n",
+		"projects/example.org/team/app/active-days/one": "2026-12-12\n2026-12-13\n",
+		"projects/example.org/team/app/deferred/later.md": "---\nschema: 1\nstatus: taken\nsummary: Later.\ncreated: 2026-12-13\ncondition: when it is needed\nclosed: 2026-12-13\n---\n\nWhy it waits.\n",
+		"projects/example.org/team/app/notes/3f9a01bc.json": "{\n  \"schema\": 2,\n  \"id\": \"3f9a01bc\",\n  \"key\": \"example.org/team/app\",\n  \"state\": \"done\",\n  \"title\": \"A Note\",\n  \"words\": [\n    {\n      \"text\": \"Words.\",\n      \"written\": \"2026-12-13T10:00:00.123456789Z\"\n    }\n  ],\n  \"body\": \"What an agent wrote.\",\n  \"goal\": \"A goal.\",\n  \"doneWhen\": \"it works\",\n  \"kind\": \"structure\",\n  \"topic\": \"77aa00ff\",\n  \"condition\": \"when it is needed\",\n  \"yours\": [\n    \"title\",\n    \"goal\",\n    \"doneWhen\",\n    \"kind\",\n    \"place\"\n  ],\n  \"task\": {\n    \"id\": \"feat-x\",\n    \"key\": \"example.org/team/lib\"\n  },\n  \"ready\": {\n    \"at\": \"2026-12-13T10:00:00.123456789Z\",\n    \"machine\": \"one\"\n  },\n  \"closed\": {\n    \"at\": \"2026-12-13T10:00:00.123456789Z\",\n    \"result\": \"It became feat-x.\"\n  },\n  \"made\": {\n    \"at\": \"2026-12-13\",\n    \"machine\": \"one\"\n  },\n  \"booster\": {\n    \"schema\": 1,\n    \"rank\": 1.5\n  }\n}\n",
+		"projects/example.org/team/app/notes/topic-77aa00ff.json": "{\n  \"schema\": 2,\n  \"id\": \"77aa00ff\",\n  \"key\": \"example.org/team/app\",\n  \"name\": \"A topic\",\n  \"about\": \"What it is about.\",\n  \"yours\": [\n    \"name\",\n    \"about\"\n  ],\n  \"made\": \"2026-12-13T10:00:00.123456789Z\",\n  \"booster\": {\n    \"schema\": 1\n  }\n}\n",
+		"requests/a-request.yaml": "schema: 1\nsummary: A request.\nfrom:\n  agent: work\n  session:\n    host: booster\n    id: s1\n    machine: one\nto: infra\nstatus: taken\nhops: 4\nparent: the-first\ntaker:\n  host: booster\n  id: s1\n  machine: one\nsessions:\n  asker:\n    host: booster\n    id: s1\n    machine: one\n  receiver:\n    host: booster\n    id: s1\n    machine: one\nwaits: operator\ncreated: 2026-12-13T10:00:00.000Z\nnudged: 2026-12-13T10:00:00.000Z\nmessages:\n  - verb: request\n    by: work\n    at: 2026-12-13T10:00:00.000Z\n    text: Please.\n",
+		"projects/example.org/team/app/rules/always.md": "A rule.\nIts reason.\n",
+		"projects/example.org/team/app/rules/by-path.md": "---\npaths:\n  - src/**\n---\n\nA rule for some files.\n",
+		"projects/example.org/team/app/skills/a-skill/SKILL.md": "---\nname: a-skill\ndescription: Use when it fits.\n---\n\nThe procedure.\n",
+		"projects/example.org/team/app/rules/on-one.md": "---\nmachine: one\n---\n\nA rule of one machine.\n",
+		"projects/example.org/team/app/rules/on-one-by-path.md": "---\npaths:\n  - src/**\nmachine: one\n---\n\nA rule for some files there.\n",
+		"projects/example.org/team/app/skills/on-one-a-skill/SKILL.md": "---\nname: on-one-a-skill\ndescription: Use when it fits there.\nmachine: one\n---\n\nThe procedure there.\n",
+		"format.yaml": "# The format of the files in this Memory home; kalfa raises it (ADR 0004).\nformat: 8\n"
+	},
+	"ref of a machine": {
+		"format.yaml": "# The format of what this machine says of itself, and the newest format of a Memory home that its kalfa knows (ADR 0006).\nformat: 6\nknows: 8\n",
+		"machine.yaml": "schema: 1\nmachine: one\nid: a1b2c3d4\nsynced: 2026-12-13T10:00:00.000Z\nprompt: 2026-12-13T10:00:00.000Z\nsessions:\n  - role: request\n    host: booster\n    id: s1\n    project: example.org/team/app\n    task: feat-x\n    threads:\n      - a-request\n",
+		"bundles/0123456789ab/bundle.yaml": "schema: 1\nproject: example.org/team/app\nbranch: feat/x\nhead: 0123456789abcdef0123456789abcdef01234567\nhead-at: 2026-12-13T10:00:00.000Z\ncommits: 1\nbase:\n  - 0123456789abcdef0123456789abcdef01234567\nedits: 0123456789abcdef0123456789abcdef01234567\ntask: feat-x\nfrom:\n  machine: two\n  head: 0123456789abcdef0123456789abcdef01234567\n  edits: 0123456789abcdef0123456789abcdef01234567\nmade: 2026-12-13T10:00:00.000Z\nuntracked:\n  names:\n    - new.txt\n  more: 1\nleft-out:\n  - path: large.bin\n    why: large\n",
+		"bundles/0123456789ab/held.yaml": "schema: 1\nproject: example.org/team/app\nbranch: feat/x\ntask: feat-x\n"
+	},
+	"refs": {
+		"refs/kalfa/machines/one": "machine.yaml",
+		"refs/kalfa/code/one/0123456789ab": "code.bundle"
+	}
+}

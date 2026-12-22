@@ -39,6 +39,13 @@ async function started(...names: string[]) {
 /** The branches and the worktrees of the repository, and what git shows as changed there. */
 const stateOf = (root: string) => [['for-each-ref', '--format=%(refname) %(objectname)'], ['worktree', 'list'], ['status', '--short']].map((command) => git(root, ...command));
 
+test('it gets the kind of its work with --kind', async () => {
+	const { base, infra, main, repo, host, calls } = ownMachine();
+	assert.equal((await worker(infra, main, [...args(), '--kind', 'research'], host)).error, undefined);
+	assert.equal(readRecord(repo.main, 'why-slow', base)!.header.kind, 'research');
+	assert.match(promptsOf(calls)[0]!, / The kind of this work is research\. /);
+});
+
 test('it starts in the main checkout with no branch and no worktree; its Task names its source and its own session', async () => {
 	const { base, infra, main, repo, host, calls } = ownMachine();
 	const before = stateOf(repo.main);

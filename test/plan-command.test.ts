@@ -40,6 +40,39 @@ test('plan check passes a clean repository and fails on a broken Plan', async ()
 	assert.match(out.stderr, /^p\.md: a done Plan has 1 open step\(s\), first at line 6/);
 });
 
+const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
+const steps = (n: number, mark = ' ') => `- [${mark}] step\n`.repeat(n);
+const checkOf = (status: string, body: string) => run(tempRepo({ 'kalfa.yaml': "schema: 1\nplans: ['*.md']\n", 'p.md': plan('P', status, `**Done when:** it runs.\n\n${body}`) }), 'check');
+
+test('plan check names an open Plan that is too long as a note, and passes', async () => {
+	const { code, stdout, stderr } = await checkOf('active', `${steps(7)}- [ ] ${words(41)}\n`);
+	assert.deepEqual([code, stderr], [0, '']);
+	assert.deepEqual(stdout.split('\n'), [
+		'note: p.md: 8 open steps, more than 7; shorten it, or make two Plans of it.',
+		'note: p.md: line 15: an open step of 41 words, more than 40; say what is there afterwards and how it is seen.',
+		'1 Plan(s), 8 open step(s): no problems',
+	]);
+});
+
+test('plan check has no note for a Plan at the limits, for what is done or dropped, and for a Plan that is over', async () => {
+	const over = `- [x] ${words(60)}\n- [ ] ~~${words(60)}~~\n${steps(9, 'x')}`;
+	assert.doesNotMatch((await checkOf('proposed', `${steps(6)}- [ ] ${words(40)}\n${over}`)).stdout, /note:/);
+	assert.doesNotMatch((await checkOf('abandoned', `${steps(9)}- [ ] ${words(60)}\n`)).stdout, /note:/);
+});
+
+test('plan check counts every paragraph of a step, and a sub-item by itself and as no step', async () => {
+	const { stdout } = await checkOf('active', `${steps(6)}- [ ] ${words(30)}\n\n  ${words(11)}\n\n  - [ ] ${words(39)}\n  - [ ] ${words(42)}\n`);
+	assert.deepEqual(stdout.match(/^note: .*(?=;)/gm), ['note: p.md: line 14: an open step of 41 words, more than 40', 'note: p.md: line 19: an open step of 42 words, more than 40']);
+});
+
+test('plan check gives the notes beside a fault too, which alone makes it fail', async () => {
+	const root = tempRepo({ 'kalfa.yaml': "schema: 1\nplans: ['*.md']\n", 'p.md': plan('P', 'active', steps(8)) });
+	const { code, stdout, stderr } = await run(root, 'check');
+	assert.equal(code, 1);
+	assert.match(stderr, /^p\.md: line 6: .* no finish line/);
+	assert.match(stdout, /^note: p\.md: 8 open steps/);
+});
+
 test('without plans: globs the command says where to list them', async () => {
 	const out = await run(tempRepo({ 'kalfa.yaml': 'schema: 1\n' }), 'list');
 	assert.equal(out.code, 1);

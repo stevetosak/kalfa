@@ -40,6 +40,8 @@ export interface PlanStep {
 	group?: string;
 	/** Line in the file (1-based). */
 	line: number;
+	/** The words of all its paragraphs, without its sub-items. */
+	words: number;
 	subItems: PlanStep[];
 }
 
@@ -101,6 +103,9 @@ function labelOf(paragraph: Paragraph | undefined, text: string): string {
 	return lead?.type === 'strong' ? toString(lead).trim() : text;
 }
 
+const wordsOf = (item: ListItem): number =>
+	item.children.filter(({ type }) => type !== 'list').flatMap((node) => toString(node).split(/\s+/).filter(Boolean)).length;
+
 function readItem(item: ListItem, group: string | undefined, lineOffset: number, out: PlanSteps): PlanStep | undefined {
 	const paragraph = firstParagraph(item);
 	const line = (item.position?.start.line ?? 0) + lineOffset;
@@ -113,7 +118,7 @@ function readItem(item: ListItem, group: string | undefined, lineOffset: number,
 	const subItems = item.children
 		.filter((c): c is List => c.type === 'list')
 		.flatMap((list) => list.children.flatMap((sub) => readItem(sub, group, lineOffset, out) ?? []));
-	return { state: stateOf(item, paragraph), text, label: labelOf(paragraph, text), group, line, subItems };
+	return { state: stateOf(item, paragraph), text, label: labelOf(paragraph, text), group, line, words: wordsOf(item), subItems };
 }
 
 /**
@@ -178,6 +183,21 @@ export function planStepProblems(plan: Plan): string[] {
 		if (open.length) problems.push(`a done Plan has ${open.length} open step(s), first at line ${open[0]!.line}; tick or strike them, or set another status.`);
 	}
 	return problems;
+}
+
+/** A person reads a Plan whole while it has at most this many open steps, each with at most this many words (Operator, 2026-12-22). */
+export const OPEN_STEPS_MAX = 7;
+export const STEP_WORDS_MAX = 40;
+
+/** Where an open Plan is too long to be read, one message each. They are advice and no fault: the Plan is valid. */
+export function planLengthNotes(plan: Plan): string[] {
+	if (!isOpenPlan(plan)) return [];
+	const { open } = progressOf(plan.steps);
+	const long = openAnywhere(plan.steps).filter(({ words }) => words > STEP_WORDS_MAX);
+	return [
+		...(open > OPEN_STEPS_MAX ? [`${open} open steps, more than ${OPEN_STEPS_MAX}; shorten it, or make two Plans of it.`] : []),
+		...long.map(({ line, words }) => `line ${line}: an open step of ${words} words, more than ${STEP_WORDS_MAX}; say what is there afterwards and how it is seen.`),
+	];
 }
 
 const FRONTMATTER = /^---\n([\s\S]*?)\n---(?:\n|$)/;

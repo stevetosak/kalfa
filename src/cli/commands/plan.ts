@@ -2,7 +2,7 @@
 // session report shows the open ones; these commands serve a harness without
 // that report, and `check` serves CI.
 import { KalfaError } from '../../core/errors.ts';
-import { findPlans, isOpenPlan, openAnywhere, type Plan, planStepProblems, planSummary, type PlanStep } from '../../core/plans.ts';
+import { findPlans, isOpenPlan, OPEN_STEPS_MAX, openAnywhere, type Plan, planLengthNotes, planStepProblems, planSummary, type PlanStep, STEP_WORDS_MAX } from '../../core/plans.ts';
 import { PROJECT_FILE, type Project } from '../../core/project.ts';
 import { commandGroup, parseCommandArgs, type Run, UsageError } from '../command.ts';
 import { jsonOption, planDetailJson, planJson, printJson } from '../json.ts';
@@ -61,6 +61,7 @@ const subcommands = {
 		const { plans, problems } = plansOf(requireProject(io));
 		const all = [...problems, ...plans.flatMap((plan) => planStepProblems(plan).map((p) => `${plan.path}: ${p}`))];
 		for (const problem of all) io.err(problem);
+		for (const plan of plans) for (const note of planLengthNotes(plan)) io.out(`note: ${plan.path}: ${note}`);
 		if (all.length) return 1;
 		io.out(`${plans.length} Plan(s), ${openAnywhere(plans.flatMap((p) => p.steps)).length} open step(s): no problems`);
 		return 0;
@@ -73,6 +74,6 @@ export const planCommand = commandGroup({
 	commands: [
 		{ name: 'list', audience: 'person', summary: 'The open Plans, each with its next step', usage: '[--all] [--json]', run: subcommands.list },
 		{ name: 'show', audience: 'person', summary: 'One Plan with its open steps', usage: '<path> [--json]', run: subcommands.show },
-		{ name: 'check', audience: 'agent', summary: 'Find the faults of the Plan pages', usage: '', run: subcommands.check },
+		{ name: 'check', audience: 'agent', summary: 'Find the faults of the Plan pages', usage: '', about: `A line that starts with "note:" is no fault and leaves the exit code as it is: it names an open Plan with more than ${OPEN_STEPS_MAX} open steps, or an open step with more than ${STEP_WORDS_MAX} words.`, run: subcommands.check },
 	],
 });

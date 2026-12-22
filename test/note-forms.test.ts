@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { renderItem } from '../modules/planner/deferred.ts';
 import { commitHome, deferredDir, projectLayerOfKey } from '../src/core/memory/home.ts';
-import { BEFORE_NOTES, HOME_FORMAT, homeFormat } from '../src/core/memory/home-format.ts';
+import { BEFORE_NOTES, homeFormat, NOTES_FORMAT } from '../src/core/memory/home-format.ts';
 import { KNOWN_MACHINES } from '../src/core/memory/home-raise.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { readNote, renderNote, timeText } from '../src/core/planner/note.ts';
@@ -180,7 +180,7 @@ test('the first write raises a home with no card, topic or deferred item, and no
 		const home = memoryHome({ HOME: tempDir() });
 		homeWith(home, files);
 		write(home);
-		assert.equal(homeFormat(home), kind === 'none' ? HOME_FORMAT : BEFORE_NOTES, kind);
+		assert.equal(homeFormat(home), kind === 'none' ? NOTES_FORMAT : BEFORE_NOTES, kind);
 	}
 });
 
@@ -212,7 +212,7 @@ test('another machine with an older kalfa holds no write up: a home that machine
 	saidBy(home, 'desk', 'format: 6\n');
 	saidBy(home, 'laptop', 'format: 6\nknows: 7\n');
 	const { note } = await json(shop, ['add', '--title', 'New']);
-	assert.equal(homeFormat(home), HOME_FORMAT);
+	assert.equal(homeFormat(home), NOTES_FORMAT);
 	assert.match(git(home, 'show', '--format=%s', '--name-only', 'HEAD'), new RegExp(`^note add ${note.id} \\(${KEY}\\)\\n\\nformat.yaml\\n.*/notes/${note.id}.json$`));
 	assert.match(readFileSync(join(home, 'format.yaml'), 'utf8'), /^format: 7$/m);
 });
