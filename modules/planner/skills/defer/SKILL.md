@@ -102,7 +102,9 @@ repository and gives the steps below to a worker, whose goal names that file.
      is open, so `kalfa planner plan check` requires it.
    - Steps are what is known now. Do not invent detail: a step can be
      "Decide X in a grill" when the design is still open.
-4. Run `kalfa planner plan check`. It must report nothing for the new page.
+4. Run `kalfa planner plan check`. It must report no fault for the new page. A
+   line that starts with `note:` is no fault: it says that the page is too long
+   to read. Shorten the page, or make two Plans of it.
 5. Commit on a branch. Pushing and the PR follow the repository's rules.
 
 ## 3. Report
