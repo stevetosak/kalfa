@@ -107,7 +107,7 @@ async function runAll(): Promise<number> {
 	const cache = execFileSync(npm, ['config', 'get', 'cache'], { encoding: 'utf8' }).trim();
 	if (await run({ name: 'npm ci', command: [npm, 'ci', '--prefer-offline', '--no-audit', '--no-fund'], env: { npm_config_cache: cache } })) {
 		await together({ name: 'typecheck', command: [npm, 'run', 'typecheck'] }, { name: 'npm test', command: [npm, 'test'], tests: true });
-		// Alone: these tests hold time limits.
+		// Alone, and few files at once (package.json): these tests hold time limits.
 		await run({ name: 'test:sync', command: [npm, 'run', 'test:sync'], tests: true });
 		const built = { smoke: 'smoke on Node 24', smoke22: 'smoke on Node 22', story: 'test:built', app: "smoke in a session host's environment" };
 		if (await run({ name: 'build', command: [npm, 'run', 'build'] })) {

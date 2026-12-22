@@ -18,7 +18,7 @@
     "build": "node scripts/build.ts",
     "typecheck": "tsc",
     "test": "node --test '{test,modules}/**/!(*.slow).test.ts'",
-    "test:sync": "node --test '{test,modules}/**/*.slow.test.ts'",
+    "test:sync": "node --test --test-concurrency=3 '{test,modules}/**/*.slow.test.ts'",
     "test:built": "node --test 'test/built/*.story.ts'",
     "smoke": "node dist/kalfa.mjs setup doctor --smoke",
     "check:macos": "node scripts/macos-checks.ts"
