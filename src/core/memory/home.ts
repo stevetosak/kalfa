@@ -11,7 +11,7 @@ import { KalfaError } from '../errors.ts';
 import { dropEmptyFolders } from '../files-below.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
-import { formatWrites, homeFormat, newerFormat } from './home-format.ts';
+import { formatFile, formatWrites, homeFormat, newerFormat } from './home-format.ts';
 import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
 import { type Brought, isHeld, raisedTo, strayOldFiles, type WorkFolder } from './home-raise.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
@@ -320,6 +320,8 @@ export interface HomeChange {
 	remove?: string[];
 	/** Files that were copied to another home, where they are at `to`: removed, but for one that is no longer the same there, since booster writes its notes without the home's lock. */
 	moved?: { path: string; to: string }[];
+	/** The number that the home has afterwards: only the move to Notes and the way back say it. */
+	format?: number;
 }
 
 /** Whether the file at `copy` holds what the one at `path` does. */
@@ -353,11 +355,11 @@ export function commitHandEdits(home: string, waitMs = LOCK_WAIT_MS): void {
 	changeWithin(home, waitMs, () => commitEdits(home, handEdits(home)));
 }
 
-/** The files for cards, topics and deferred items that a change brings into the home. */
-function workBroughtBy(home: string, { write = [], copy = [] }: HomeChange): Brought[] {
-	const files = [...write.map(({ path, text }) => ({ path, read: () => text })), ...copy.map(({ path, from }) => ({ path, read: () => readFileSync(from, 'utf8') }))];
-	return files.filter(({ path }) => isNote(relative(home, path)) || basename(dirname(path)) === 'deferred');
-}
+/** The files that a change brings into the home. */
+const broughtBy = (home: string, { write = [], copy = [] }: HomeChange): Brought[] => [
+	...write.map(({ path, text }) => ({ path: relative(home, path), read: () => text })),
+	...copy.map(({ path, from }) => ({ path: relative(home, path), read: () => readFileSync(from, 'utf8') })),
+];
 
 function commitLocked(home: string, change: HomeChange, message: string): void {
 	ensureHome(home);
@@ -367,7 +369,7 @@ function commitLocked(home: string, change: HomeChange, message: string): void {
 		return rel;
 	};
 	const changed = handEdits(home);
-	const format = formatWrites(home, raisedTo(isHeld(home, workFolders(home), workBroughtBy(home, change))));
+	const format = change.format === undefined ? formatWrites(home, raisedTo(home, workFolders(home), broughtBy(home, change))) : [formatFile(home, change.format)];
 	commitEdits(home, changed);
 	const made = [
 		...[...format, ...(change.write ?? [])].map(({ path, text }) => ({ path, make: (whole: string) => writeFileSync(whole, text) })),

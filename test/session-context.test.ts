@@ -11,7 +11,7 @@ import { sectionCommand, taskCommand } from '../src/cli/commands/task.ts';
 import { contextSizeLine, contextSizes, recordContextSize } from '../src/core/context-size.ts';
 import { personalLayer, projectKey, projectLayerOfKey } from '../src/core/memory/home.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
-import { formatPath, HOME_FORMAT } from '../src/core/memory/home-format.ts';
+import { formatPath, HOME_FORMAT, NOTES_FORMAT } from '../src/core/memory/home-format.ts';
 import { DEFAULT_SETTINGS } from '../src/core/settings.ts';
 import { coreModule } from '../src/modules/core.ts';
 import { plannerModule } from '../modules/planner/handlers.ts';
@@ -111,7 +111,7 @@ test('the session start and kalfa setup doctor name a conflict that stops each w
 	};
 	assert.match(await doctor(), /^Memory home: .*memory \(none yet; the first write makes it\)$/m);
 	seedRecord(personalLayer(home), 'a-fact', { type: 'fact', summary: 'A fact.' });
-	assert.match(await doctor(), new RegExp(`^Memory home: .*memory \\(format: ${HOME_FORMAT}\\)$`, 'm'));
+	assert.match(await doctor(), new RegExp(`^Memory home: .*memory \\(format: ${NOTES_FORMAT}\\)$`, 'm'));
 	assert.doesNotMatch((await start(repo, env, []))!.notice!, /Memory home/);
 
 	writeFileSync(formatPath(home), `format: ${HOME_FORMAT + 1}\n`);

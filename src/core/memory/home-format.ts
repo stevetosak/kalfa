@@ -18,12 +18,16 @@ import { KalfaError } from '../errors.ts';
  * Notes and their topics. test/home-format.test.ts fails on a change without it;
  * a new kind of file in the home joins that test.
  *
- * The number that a home has is another thing (ADR 0006). 7 is the first one in
- * which Notes are written, and a home with cards or deferred items in their old
- * form stays at BEFORE_NOTES until they are moved: home-raise.ts says which
- * number a write gives a home.
+ * The number that a home has is another thing (ADR 0006): home-raise.ts says
+ * which one a write gives it.
  */
-export const HOME_FORMAT = 7;
+export const HOME_FORMAT = 8;
+
+/** The first number of a home in which a Note or a Task Record can name its kind of work. */
+export const KINDS_FORMAT = 8;
+
+/** The first number of a home in which Notes are written: one with a lower number has not moved to them. */
+export const NOTES_FORMAT = 7;
 
 /** The last number of a home whose cards and deferred items are in their old form. */
 export const BEFORE_NOTES = 6;

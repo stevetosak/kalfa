@@ -10,9 +10,9 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { KalfaError } from '../errors.ts';
 import { commitHome, homeLog } from '../memory/home.ts';
-import { formatFile, HOME_FORMAT, homeFormat } from '../memory/home-format.ts';
+import { homeFormat, NOTES_FORMAT } from '../memory/home-format.ts';
 import { withHomeLock } from '../memory/home-lock.ts';
-import { machinesBehind } from '../memory/home-raise.ts';
+import { machinesBehind, neededBy } from '../memory/home-raise.ts';
 import { backUp, isAsBefore, type NoteBackup, openBackup, writeBackup } from './note-backup.ts';
 import { notePath, topicPath } from './note-files.ts';
 import { blockedBy, checkSame, readUnchanged, viewOf, WorkChanged, type WorkFile, workOf } from './note-home.ts';
@@ -220,7 +220,7 @@ export function moveToNotes(env: NodeJS.ProcessEnv, homes: readonly string[], to
 
 /** How far a run came that a change stopped, and how to go on. */
 function wayOn(homes: readonly string[]): string {
-	const isMoved = (home: string) => (homeFormat(home) ?? 0) >= HOME_FORMAT;
+	const isMoved = (home: string) => (homeFormat(home) ?? 0) >= NOTES_FORMAT;
 	const [moved, waiting] = [homes.filter(isMoved), homes.filter((home) => !isMoved(home))];
 	const far = [...(moved.length ? [`Moved: ${moved.join(', ')}`] : []), ...(waiting.length ? [`Not moved yet: ${waiting.join(', ')}`] : [])].join('. ');
 	return `${far}. Close the board and run kalfa planner note migrate --yes again: it goes on from here${moved.length ? '. The second way, only when that does not help: kalfa planner note migrate --back' : ''}`;
@@ -233,7 +233,8 @@ function moveHome(env: NodeJS.ProcessEnv, { home, open, converted, done, work }:
 	for (const { from } of converted) readUnchanged(from.path, from.version);
 	const gone = [...converted.flatMap(({ from, path }) => (from.path === path ? [] : [from.path])), ...done];
 	const topics = converted.filter(({ note }) => !note).length;
-	commitHome(home, { write: [...converted.map(({ path, text }) => ({ path, text })), formatFile(home, HOME_FORMAT)], remove: gone }, `note migrate: ${converted.length - topics} Notes, ${topics} topics`);
+	const format = Math.max(homeFormat(home) ?? 0, neededBy(converted.map(({ path, text }) => ({ path: relative(home, path), read: () => text }))));
+	commitHome(home, { write: converted.map(({ path, text }) => ({ path, text })), remove: gone, format }, `note migrate: ${converted.length - topics} Notes, ${topics} topics`);
 	checkSame(env, home, viewOf(work), `something changed it in this moment; the backup is ${backup.dir}`);
 	const { returning: _, ...rest } = backup;
 	writeBackup({ ...rest, state: 'moved' });

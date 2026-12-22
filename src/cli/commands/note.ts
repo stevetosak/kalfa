@@ -12,7 +12,8 @@ import { formOf, type Kept, type NoteScan, scanNotes } from '../../core/planner/
 import { everyPlace, folderPlace, NOTE_LAYERS, type NotePlace, sessionPlaces } from '../../core/planner/note-places.ts';
 import { applyChanges, type ChangeRun, type Conflict, type Outcome } from '../../core/planner/note-store.ts';
 import { loadProject } from '../../core/project.ts';
-import { type Command, commandGroup, parseCommandArgs, UsageError } from '../command.ts';
+import { WORK_KINDS } from '../../core/work-kind.ts';
+import { choiceOf, type Command, commandGroup, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
 import { JSON_SCHEMA, jsonOption, noteConflictJson, noteFolderJson, noteJson, printJson, topicJson } from '../json.ts';
 import { layerFor } from '../layers.ts';
@@ -30,6 +31,7 @@ const fieldOptions = {
 	title: { type: 'string' },
 	goal: { type: 'string' },
 	'done-when': { type: 'string' },
+	kind: { type: 'string' },
 	topic: { type: 'string' },
 	when: { type: 'string' },
 	state: { type: 'string' },
@@ -40,13 +42,6 @@ type FieldValues = { [Option in keyof typeof fieldOptions]?: string };
 
 const LAYER_CHOICES = [...NOTE_LAYERS, 'agent'] as const;
 type LayerChoice = (typeof LAYER_CHOICES)[number];
-
-function choiceOf<T extends string>(option: string, value: string | undefined, choices: readonly T[]): T | undefined {
-	if (value === undefined) return undefined;
-	const choice = choices.find((c) => c === value);
-	if (!choice) throw new UsageError(`--${option} is ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}, not '${value}'`);
-	return choice;
-}
 
 /** Where the session stands, and the places that it sees. */
 interface Seen {
@@ -86,6 +81,7 @@ function fieldsOf(values: FieldValues): NoteSet {
 		title: textOrNone(values.title),
 		goal: textOrNone(values.goal),
 		doneWhen: textOrNone(values['done-when']),
+		kind: values.kind === '' ? null : choiceOf('kind', values.kind, WORK_KINDS),
 		topic: textOrNone(values.topic),
 		condition: textOrNone(values.when),
 		state: choiceOf('state', values.state, NOTE_STATES),
@@ -94,16 +90,17 @@ function fieldsOf(values: FieldValues): NoteSet {
 }
 
 function noteLine({ value, place }: Kept<Note>, withLayer = false): string {
-	const about = [value.state, value.made.at.slice(0, 10), ...(withLayer ? [place.label] : [])].join(', ');
+	const about = [value.state, value.made.at.slice(0, 10), ...(value.kind ? [`kind ${value.kind}`] : []), ...(withLayer ? [place.label] : [])].join(', ');
 	return `- ${value.id} (${about}): ${nameOfNote(value)}${value.condition ? `\n  when: ${value.condition}` : ''}`;
 }
 
 /** The whole Note, for a person. What only the board knows is named and not shown: no one but booster reads it. */
 function noteText(kept: Kept<Note>): string {
 	const { value, version, place } = kept;
-	const { words = [], title, body, goal, doneWhen, topic, condition, yours, task, ready, closed, made, booster } = value;
+	const { words = [], title, body, goal, doneWhen, kind, topic, condition, yours, task, ready, closed, made, booster } = value;
 	const facts: [string, string | undefined][] = [
 		['State', value.state],
+		['Kind of work', kind],
 		['When', condition],
 		['Topic', topic],
 		['Task', task && `${task.id}${task.key ? ` (${task.key})` : ''}`],
@@ -191,7 +188,7 @@ const addCommand: Command = {
 	name: 'add',
 	audience: 'agent',
 	summary: 'Write down work that is no Task yet',
-	usage: '[--layer project|personal|agent|machine] [--title "<one line>"] [--state inbox|deferred] [--when "<what brings it back>"] [--goal …] [--done-when …] [--topic <id>] [--task <id> [--task-project <key>]] [--id <id>] [--json]   (the body on stdin; for the Operator alone: --operator with --state ready or --words "<their words>")',
+	usage: '[--layer project|personal|agent|machine] [--title "<one line>"] [--state inbox|deferred] [--when "<what brings it back>"] [--goal …] [--done-when …] [--kind small|screen|structure|direction|research] [--topic <id>] [--task <id> [--task-project <key>]] [--id <id>] [--json]   (the body on stdin; for the Operator alone: --operator with --state ready or --words "<their words>")',
 	async run(args, io) {
 		const { values } = parseCommandArgs(args, { ...layerOption, ...operatorOption, ...jsonOption, ...fieldOptions, id: { type: 'string' }, words: { type: 'string' } });
 		const seen = seenFrom(io);

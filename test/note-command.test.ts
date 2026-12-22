@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { HOME_FORMAT } from '../src/core/memory/home-format.ts';
+import { HOME_FORMAT, homeFormat, KINDS_FORMAT, NOTES_FORMAT } from '../src/core/memory/home-format.ts';
 import { memoryHome } from '../src/core/memory/homes.ts';
 import { notesCommand } from '../src/cli/commands/notes.ts';
 import { captureIo, machineNamed } from './helpers.ts';
@@ -245,6 +245,40 @@ test('without --operator kalfa refuses ready, words, what is in yours, and a rem
 	const shaped = await apply([{ change: '3f9a01bc', base: version, set: { goal: 'G', doneWhen: 'D', body: 'B', task: { id: 'feat-x' }, booster: { schema: 1 }, title: 'Dark' } }, { topic: '99', set: { key: KEY, name: "An agent's" } }], []);
 	assert.deepEqual([shaped.notes[0]!.yours, shaped.topics[0]!.yours], [['title', 'place'], []], 'what an agent gives is not listed as the Operator\'s');
 	assert.equal((await json(shop, ['change', '3f9a01bc', '--state', 'done', '--result', 'on their word'])).note.state, 'done');
+});
+
+test('a Note has a kind of work where somebody named one: in its text, its JSON, the list and the file; an empty one takes it away', async () => {
+	const { run, json, refusal, shop, home, fileOf } = await moved();
+	const text = async (...args: string[]) => (await run(shop, args)).out;
+	assert.equal(homeFormat(home), NOTES_FORMAT);
+	assert.doesNotMatch((await text('list')) + (await text('show', 'abcd0001')), /[Kk]ind/);
+	const added = (await json(shop, ['add', '--title', 'A page', '--id', 'ab12', '--kind', 'screen'])).note;
+	assert.deepEqual([added.kind, added.yours], ['screen', []], 'an agent may name it');
+	assert.equal(homeFormat(home), KINDS_FORMAT);
+	assert.match(await text('list'), /^- ab12 \(inbox, \d{4}-\d\d-\d\d, kind screen\): A page$/m);
+	assert.match(await text('show', 'ab12'), /^Kind of work: screen$/m);
+	assert.equal((await json(shop, ['list'])).notes.find(({ id }) => id === 'ab12')!.kind, 'screen');
+	assert.equal((await json(shop, ['change', 'ab12', '--kind', 'structure'])).note.kind, 'structure');
+	assert.equal((await json(shop, ['change', 'ab12', '--goal', 'G'])).note.kind, 'structure');
+	assert.equal('kind' in (await json(shop, ['change', 'ab12', '--kind', ''])).note, false);
+	assert.equal('kind' in JSON.parse(readFileSync(fileOf('ab12'), 'utf8')), false);
+	assert.match(await refusal(shop, ['add', '--title', 'T', '--kind', 'large']), /--kind is small, screen, structure, direction or research, not 'large'/);
+});
+
+test("the kind that the Operator gave is in yours, and an agent's change of it is refused as for the title", async () => {
+	const { apply, refusal, get, outside, shop, home } = await moved();
+	const { version } = await get('3f9a01bc');
+	const [given] = (await apply([{ change: '3f9a01bc', base: version, set: { kind: 'direction' } }])).notes;
+	assert.deepEqual([given!.kind, given!.yours], ['direction', ['title', 'kind']]);
+	const before = stateOf(home);
+	const set = (fields: object) => document([{ change: '3f9a01bc', base: given!.version, set: fields }]);
+	for (const fields of [{ kind: 'small' }, { kind: null }]) assert.match(await refusal(outside, ['apply'], set(fields)), /3f9a01bc: a change of kind, which they gave it, is the Operator's alone/);
+	assert.match(await refusal(shop, ['change', '3f9a01bc', '--kind', 'small']), /a change of kind, which they gave it/);
+	assert.match(await refusal(outside, ['apply', '--operator'], set({ kind: 'large' })), /changes\.0: set\.kind: /);
+	assert.equal(stateOf(home), before);
+	const listed = (await apply([{ change: '3f9a01bc', base: given!.version, set: { yours: ['kind'] } }])).notes[0]!;
+	const [taken] = (await apply([{ change: '3f9a01bc', base: listed.version, set: { kind: null } }])).notes;
+	assert.deepEqual([taken!.kind, taken!.yours], [undefined, []]);
 });
 
 test('what the Operator writes is listed in yours until they empty it', async () => {

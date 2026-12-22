@@ -4,6 +4,7 @@
 // the Operator's rights. Nothing here reads or writes a file (note-store.ts).
 import { z } from 'zod';
 import { KalfaError } from '../errors.ts';
+import { workKind } from '../work-kind.ts';
 import { boosterBlock, faultsOf, isClosed, line, longText, NOTE_STATES, type Note, noteId, type NotePart, noteParts, type NoteState, noteTime, projectKeyField, taskField, timeText, type Topic, TOPIC_PREFIX, topicId, topicParts, type Words } from './note.ts';
 import { NOTE_LAYERS } from './note-places.ts';
 
@@ -20,6 +21,7 @@ const noteFields = {
 	body: longText.nullable().optional(),
 	goal: longText.nullable().optional(),
 	doneWhen: longText.nullable().optional(),
+	kind: workKind.nullable().optional(),
 	topic: topicId.nullable().optional(),
 	condition: line.nullable().optional(),
 	yours: noteParts.nullable().optional(),
@@ -161,7 +163,7 @@ const isOpen = (state: NoteState): boolean => !isClosed(state);
 /** The parts that differ between two Notes, and whether the new one says something there. A close is no change of the place, and neither is a yes. */
 function changedParts(was: Note, next: Note, writer: Writer): Map<NotePart, boolean> {
 	const parts = new Map<NotePart, boolean>();
-	for (const part of ['title', 'goal', 'doneWhen'] as const) if (was[part] !== next[part]) parts.set(part, next[part] !== undefined);
+	for (const part of ['title', 'goal', 'doneWhen', 'kind'] as const) if (was[part] !== next[part]) parts.set(part, next[part] !== undefined);
 	const isDeferral = isOpen(was.state) && isOpen(next.state) && (was.state === 'deferred') !== (next.state === 'deferred') && !(writer.operator && next.state === 'ready');
 	if (was.topic !== next.topic || isDeferral || (next.state === 'deferred' && was.condition !== next.condition)) parts.set('place', true);
 	return parts;
@@ -184,6 +186,7 @@ export function changedNote(was: Note, set: NoteSet, writer: Writer): Note {
 		body: setTo(set.body, was.body),
 		goal: setTo(set.goal, was.goal),
 		doneWhen: setTo(set.doneWhen, was.doneWhen),
+		kind: setTo(set.kind, was.kind),
 		topic: setTo(set.topic, was.topic),
 		task: setTo(set.task, was.task),
 		booster: setTo(set.booster, was.booster),

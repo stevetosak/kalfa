@@ -22,6 +22,7 @@ import type { ModuleSwitch } from '../core/modules.ts';
 import { openAnywhere, type Plan, type PlanPart, type PlanStatus, type PlanStep, type Progress, progressOf, type StepState } from '../core/plans.ts';
 import { nextLine, type Parts, type TaskRecord } from '../core/task-record.ts';
 import { lastWrite } from '../core/task-store.ts';
+import type { WorkKind } from '../core/work-kind.ts';
 import type { PartState } from '../modules/parts.ts';
 import type { Io } from './io.ts';
 
@@ -49,6 +50,8 @@ export interface TaskJson {
 	/** The Plan's path from the repository root. */
 	plan?: string;
 	doneWhen?: string;
+	/** The kind of work; absent where nobody named it. */
+	kind?: WorkKind;
 	/** The request thread a worker session's Task does the work of. */
 	thread?: string;
 	/** The session that started the Task's worker or orchestrator for the Operator's own work. */
@@ -231,6 +234,8 @@ export interface NoteJson {
 	body?: string;
 	goal?: string;
 	doneWhen?: string;
+	/** The kind of work; absent where nobody named it. */
+	kind?: WorkKind;
 	/** The id of its topic. */
 	topic?: string;
 	/** What brings it back: only reported, it never starts the work. */
@@ -288,8 +293,8 @@ export interface NoteConflictJson {
 const keptJson = ({ value, version, place }: Kept<Note | Topic>) => ({ id: value.id, version, layer: place.layer, key: place.key ?? value.key, shared: place.shared });
 
 export function noteJson(kept: Kept<Note>): NoteJson {
-	const { state, words = [], title, body, goal, doneWhen, topic, condition, yours = [], task, ready, closed, made, booster } = kept.value;
-	return { ...keptJson(kept), state, words, title, body, goal, doneWhen, topic, condition, yours, task, ready, closed, made, booster };
+	const { state, words = [], title, body, goal, doneWhen, kind, topic, condition, yours = [], task, ready, closed, made, booster } = kept.value;
+	return { ...keptJson(kept), state, words, title, body, goal, doneWhen, kind, topic, condition, yours, task, ready, closed, made, booster };
 }
 
 export function topicJson(kept: Kept<Topic>): TopicJson {
@@ -482,6 +487,7 @@ export function taskJson(record: TaskRecord): TaskJson {
 		branch: header.branch,
 		plan: header.plan,
 		doneWhen: header['done-when'],
+		kind: header.kind,
 		thread: header.thread,
 		starter: header.starter,
 		session: header.session,

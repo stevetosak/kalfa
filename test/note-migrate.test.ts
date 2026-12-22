@@ -106,6 +106,28 @@ test('the dry run shows counts and changes nothing; --yes gives the same Notes, 
 	assert.match(await ok(world, '--back'), /nothing to take back/);
 });
 
+test('a kind of work goes back beside the old form, and the next move has it and its number again', async () => {
+	const world = unmoved();
+	const { home, apply, json, outside } = world;
+	await ok(world, '--yes');
+	assert.equal(homeFormat(home), 7);
+	const version = async (id: string) => (await json(outside, ['show', id])).note.version;
+	await apply([
+		{ change: '3f9a01bc', base: await version('3f9a01bc'), set: { kind: 'screen' } },
+		{ change: 'wait', base: await version('wait'), set: { kind: 'research' } },
+	]);
+	assert.equal(homeFormat(home), 8);
+	const kinds = async () => Object.fromEntries((await all(world)).notes.flatMap(({ id, kind, yours }) => (kind ? [[id, [kind, yours.includes('kind')]]] : [])));
+	const before = await kinds();
+	assert.deepEqual(before, { '3f9a01bc': ['screen', true], wait: ['research', true] });
+	await ok(world, '--back');
+	assert.equal(homeFormat(home), 6);
+	assert.doesNotMatch(JSON.stringify(JSON.parse(filesOf(home)[at('notes/3f9a01bc.json')]!).yours ?? []), /kind/, 'booster knows no such part');
+	assert.deepEqual(await kinds(), before);
+	await ok(world, '--yes');
+	assert.deepEqual([homeFormat(home), await kinds()], [8, before]);
+});
+
 test('changed and new Notes go back in the old form, go on there, and the next move has all of them again', async () => {
 	const world = unmoved();
 	const { home, apply, json, outside } = world;

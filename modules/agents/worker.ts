@@ -32,12 +32,13 @@ import { mainCheckout } from '../../src/core/private-dir.ts';
 import { samePath } from '../../src/core/same-path.ts';
 import { DONE_WHEN_PART, proofOf, type TaskRecord, taskIdOf, verdictOf } from '../../src/core/task-record.ts';
 import { readRecord } from '../../src/core/task-store.ts';
+import type { WorkKind } from '../../src/core/work-kind.ts';
 import { worktreePath } from '../../src/core/worktree.ts';
 import { goOnHere, heldTask, heldThread, sideHeldBy, taskHeldBy } from './elsewhere.ts';
 import { type NamedOrder, startNamed } from './named-start.ts';
 import { type Nudge, nudgeTo } from './nudge.ts';
 import { isActor, leaveFor, receiverOf, type ResultKind, takesPrompts } from './results.ts';
-import { reportingCheckout, requireWork, setStarter, type StartDeps, type Started, type Work, type WorkSource } from './start.ts';
+import { kindLine, reportingCheckout, requireWork, setStarter, type StartDeps, type Started, type Work, type WorkSource } from './start.ts';
 import { applyVerb, type Thread } from './threads.ts';
 
 /** Work whose result is a file of the repository, such as code, a Plan page or a mockup. */
@@ -61,11 +62,12 @@ const sourceWords = (agent: string, source: WorkSource): { work: string; report:
 const readTask = (task: string): string => `Read the Task: kalfa planner task show --handoff --task ${task}.`;
 
 /** The first prompt of a worker on a branch: one line, since the host types it into the session. */
-export function workerPrompt(agent: string, source: WorkSource, task: string, branch: string): string {
+export function workerPrompt(agent: string, source: WorkSource, task: string, branch: string, kind?: WorkKind): string {
 	const { work, report } = sourceWords(agent, source);
 	return [
 		`kalfa worker: ${work} as Task ${task}, in this worktree on branch ${branch}.`,
 		readTask(task),
+		...kindLine(kind),
 		'Do it under this repository\'s rules; record each logical Section with kalfa planner section close, and close the Task with kalfa planner task close when its Done when holds or cannot hold.',
 		report,
 	].join(' ');
@@ -76,9 +78,9 @@ export const NAMED_WORKER_LINE =
 	"This worker has no branch: it works in the repository's main checkout, which other sessions use too, so change no file of a repository there and commit nothing. Keep your files in your scratch folder. The result is the answer in the Task Record: write it in the Sections (kalfa planner section close) and in the Task close.";
 
 /** The first prompt of a worker with a name. */
-export function namedWorkerPrompt(agent: string, source: WorkSource, task: string): string {
+export function namedWorkerPrompt(agent: string, source: WorkSource, task: string, kind?: WorkKind): string {
 	const { work, report } = sourceWords(agent, source);
-	return [`kalfa worker: ${work} as Task ${task}.`, readTask(task), NAMED_WORKER_LINE, 'Do the work under this repository\'s rules, and close the Task with kalfa planner task close when its Done when holds or cannot hold.', report].join(' ');
+	return [`kalfa worker: ${work} as Task ${task}.`, readTask(task), ...kindLine(kind), NAMED_WORKER_LINE, 'Do the work under this repository\'s rules, and close the Task with kalfa planner task close when its Done when holds or cannot hold.', report].join(' ');
 }
 
 /** The command that gives work of this source to a worker, up to the branch or the name. */
@@ -117,11 +119,11 @@ function startOnBranch(source: WorkSource, agent: Agent, order: BranchOrder, dep
 	} else {
 		const project = loadProject(worktree.path);
 		if (!project) throw new KalfaError(`${worktree.path} is not a repository`);
-		notes.push(`Task ${task} started: ${startTask(project, task, { goal: order.goal, doneWhen: order.doneWhen, ...source }, deps.env)}`);
+		notes.push(`Task ${task} started: ${startTask(project, task, { goal: order.goal, doneWhen: order.doneWhen, kind: order.kind, ...source }, deps.env)}`);
 	}
 	let session: string;
 	try {
-		session = deps.host.start(worktree.path, agent.name, 'worker', workerPrompt(agent.name, source, task, order.branch));
+		session = deps.host.start(worktree.path, agent.name, 'worker', workerPrompt(agent.name, source, task, order.branch, earlier ? earlier.record.header.kind : order.kind));
 	} catch (error) {
 		throw new KalfaError(`${deps.host.name} could not start the worker session: ${(error as Error).message}. Task ${task} and its worktree stay, so the same command can run again`);
 	}
@@ -134,7 +136,7 @@ function startOnBranch(source: WorkSource, agent: Agent, order: BranchOrder, dep
 export const startWorker = (source: WorkSource, agent: Agent, order: WorkerOrder, deps: WorkerDeps): Started =>
 	'branch' in order
 		? startOnBranch(source, agent, order, deps)
-		: startNamed({ role: 'worker', source, command: commandOf(source), prompt: (task) => namedWorkerPrompt(agent.name, source, task) }, agent, order, deps);
+		: startNamed({ role: 'worker', source, command: commandOf(source), prompt: (task, workKind) => namedWorkerPrompt(agent.name, source, task, workKind) }, agent, order, deps);
 
 /** A worktree by its folder and the one it lies in, for the text of a thread: a thread goes to the other machines, and the whole path holds on this one alone. */
 const worktreeWords = (path: string): string => join(basename(dirname(path)), basename(path));

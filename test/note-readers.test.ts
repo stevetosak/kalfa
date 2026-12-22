@@ -13,7 +13,7 @@ import { plannerModule } from '../modules/planner/handlers.ts';
 import { refusedToAgent } from '../modules/planner/operators-alone.ts';
 import { faultsOf } from '../modules/sync/home-files.ts';
 import { main } from '../src/cli/main.ts';
-import { HOME_FORMAT } from '../src/core/memory/home-format.ts';
+import { NOTES_FORMAT } from '../src/core/memory/home-format.ts';
 import { memoryHome, twoHomes } from '../src/core/memory/homes.ts';
 import { dispatch } from '../src/core/dispatcher.ts';
 import { loadProject } from '../src/core/project.ts';
@@ -139,7 +139,7 @@ test('doctor names the files in the old form in a home with Notes, which every r
 	const { env, shop } = withMemory(noteMachine([KEY]));
 	const home = memoryHome(env);
 	const doctor = () => ok(env, shop, ['setup', 'doctor']);
-	homeWith(home, {}, HOME_FORMAT);
+	homeWith(home, {}, NOTES_FORMAT);
 	assert.doesNotMatch(await doctor(), /before the Notes/);
 	const old = [inProject(KEY, 'notes/aa01.json'), inProject(KEY, 'deferred/wait.md')];
 	putFiles(home, { [old[0]!]: rawCard('aa01', { later: true }), [old[1]!]: item('open') });
@@ -153,10 +153,10 @@ test('the check of a merge reads each file for Notes where the home has them, an
 	const path = inProject(KEY, 'notes/aa01.json');
 	const why = (text: string | object, format: number) => faultsOf([path], [{ path, content: Buffer.from(typeof text === 'string' ? text : JSON.stringify(text)) }], format).map((fault) => fault.why);
 	for (const broken of ['{', { ...rawCard('aa01'), column: 'nowhere' }]) {
-		assert.deepEqual(why(broken, HOME_FORMAT - 1), []);
-		assert.equal(why(broken, HOME_FORMAT).length, 1);
+		assert.deepEqual(why(broken, NOTES_FORMAT - 1), []);
+		assert.equal(why(broken, NOTES_FORMAT).length, 1);
 	}
-	for (const format of [HOME_FORMAT - 1, HOME_FORMAT]) {
+	for (const format of [NOTES_FORMAT - 1, NOTES_FORMAT]) {
 		assert.deepEqual(why(rawCard('aa01'), format), []);
 		assert.match(why({ schema: 2, id: 'aa01' }, format)[0]!, /^state: /);
 	}

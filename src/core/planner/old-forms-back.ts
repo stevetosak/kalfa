@@ -32,7 +32,7 @@ const dayOf = (at: string): string => at.slice(0, 10);
 function cardOf({ id, key, state, title, words, goal, doneWhen, topic, yours = [], task, ready, closed, made }: Note, board: Fields): Fields {
 	const { project, taskProject, contexts, rank, local, pullRequest, mark, markRefused, sentBack, closed: how, joined, unknown } = board;
 	const contextOf = (contexts ?? {}) as Record<string, string>;
-	const theirs = [...yours, ...(markRefused ? ['mark'] : [])];
+	const theirs = [...yours.filter((part) => part !== 'kind'), ...(markRefused ? ['mark'] : [])];
 	// Only a card has to have words: one that lies where no deferred item can says its title there.
 	const notes = words ?? [{ text: title ?? id, written: timeOf(made.at) }];
 	return said({

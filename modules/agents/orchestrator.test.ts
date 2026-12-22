@@ -63,6 +63,13 @@ test('a main session, and one with no role, starts an orchestrator in the main c
 	}
 });
 
+test('it gets the kind of its work with --kind', async () => {
+	const { base, infra, main, repo, host, calls } = ownMachine();
+	assert.equal((await orchestrator(infra, main, args('both-tools', '--kind', 'structure'), host)).error, undefined);
+	assert.equal(readRecord(repo.main, 'both-tools', base)!.header.kind, 'structure');
+	assert.match(promptsOf(calls)[0]!, / The kind of this work is structure\. /);
+});
+
 test('any other session is refused, and so is a start whose close could not report', async () => {
 	const { base, infra, repo, host, main, calls } = ownMachine();
 	const free = gitRepo({ 'kalfa.yaml': 'schema: 1\nmodules: []\n' });

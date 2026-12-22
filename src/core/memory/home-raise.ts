@@ -2,14 +2,17 @@
 // kalfa knows and the one of a home are two things. With 7 the cards of booster
 // and the deferred items become Notes, and only their move (`kalfa planner note
 // migrate`) does that to a home that has some. So the first write of a newer
-// kalfa raises a home only where nothing is in the old form. Another machine that
-// shares the home holds nothing up: one with an older kalfa keeps its last state,
-// works on there, and joins when it is upgraded.
+// kalfa raises a home only where nothing is in the old form. It raises a home to
+// 8 only with the first file that names a kind of work, since an older kalfa
+// takes in nothing of a home with a number that it does not know. Another machine
+// that shares the home holds nothing up: one with an older kalfa keeps its last
+// state, works on there, and joins when it is upgraded.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { KalfaError } from '../errors.ts';
 import { filesBelow } from '../files-below.ts';
-import { BEFORE_NOTES, HOME_FORMAT, homeFormat, parseKnown } from './home-format.ts';
+import { BEFORE_NOTES, homeFormat, KINDS_FORMAT, NOTES_FORMAT, parseKnown } from './home-format.ts';
 
 /** The refs of the machines in a home, as they were at the last fetch; the sync brings them (modules/sync/machines.ts). */
 export const KNOWN_MACHINES = 'refs/remotes/kalfa/machines/';
@@ -37,6 +40,7 @@ export interface WorkFolder {
 
 /** A file that a write brings into the home, and its text. */
 export interface Brought {
+	/** Its path in the home. */
 	path: string;
 	read(): string;
 }
@@ -61,9 +65,36 @@ function* oldIn(folder: WorkFolder): Generator<string> {
 const holdsOld = (folder: WorkFolder): boolean => !oldIn(folder).next().done;
 
 /** The files in the old form in a home where Notes are written: an older booster can add a card, and a sync can bring one. None where the old form is the one in use. */
-export const strayOldFiles = (home: string, folders: readonly WorkFolder[]): string[] => ((homeFormat(home) ?? 0) < HOME_FORMAT ? [] : folders.flatMap((folder) => [...oldIn(folder)]));
+export const strayOldFiles = (home: string, folders: readonly WorkFolder[]): string[] => ((homeFormat(home) ?? 0) < NOTES_FORMAT ? [] : folders.flatMap((folder) => [...oldIn(folder)]));
 
-const bringsOld = ({ path, read }: Brought): boolean => isOldIn({ dir: dirname(path), holds: basename(dirname(path)) === 'deferred' ? 'deferred' : 'notes' }, path, read);
+const folderOf = (path: string): string => basename(dirname(path));
+
+/** What the folder of a file holds, when it is one for work that can be in the old form. */
+const workIn = (path: string): WorkFolder['holds'] | undefined => (folderOf(path) === 'deferred' ? 'deferred' : dirname(path).split('/').includes('notes') ? 'notes' : undefined);
+
+function bringsOld({ path, read }: Brought): boolean {
+	const holds = workIn(path);
+	return holds !== undefined && isOldIn({ dir: dirname(path), holds }, path, read);
+}
+
+/** Whether a Note names its kind of work, or that the Operator gave it. */
+function hasNoteKind(text: string): boolean {
+	if (isOldNote(text)) return false;
+	const { kind, yours } = JSON.parse(text) as { kind?: unknown; yours?: unknown };
+	return kind !== undefined || (Array.isArray(yours) && yours.includes('kind'));
+}
+
+/** Whether the header of a Task Record names its kind of work. */
+const hasTaskKind = (text: string): boolean => /^kind:/m.test(/^---\r?\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '');
+
+function bringsKind({ path, read }: Brought): boolean {
+	const folder = folderOf(path);
+	if (folder === 'notes') return path.endsWith('.json') && hasNoteKind(read());
+	return folder === 'tasks' && path.endsWith('.md') && hasTaskKind(read());
+}
+
+/** The lowest number of a home with Notes in which these files can be read. */
+export const neededBy = (files: readonly Brought[]): number => (files.some(bringsKind) ? KINDS_FORMAT : NOTES_FORMAT);
 
 const git = (home: string, ...args: string[]) => spawnSync('git', args, { cwd: home, encoding: 'utf8' });
 
@@ -74,12 +105,12 @@ export function knownMachineNames(home: string): string[] {
 	return refs.status === 0 ? refs.stdout.split('\n').filter(Boolean).map((ref) => ref.slice(KNOWN_MACHINES.length)) : [];
 }
 
-/** The machines that share this home and whose kalfa did not say that it knows HOME_FORMAT, this one too: for a notice, since none of them holds work up. */
+/** The machines that share this home and whose kalfa did not say that it reads Notes, this one too: for a notice, since none of them holds work up. */
 export function machinesBehind(home: string): string[] {
 	const isBehind = (name: string): boolean => {
 		const file = git(home, 'cat-file', 'blob', `${KNOWN_MACHINES}${name}:${FORMAT_FILE}`);
 		try {
-			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? 0) < HOME_FORMAT;
+			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? 0) < NOTES_FORMAT;
 		} catch {
 			return true;
 		}
@@ -87,10 +118,15 @@ export function machinesBehind(home: string): string[] {
 	return knownMachineNames(home).filter(isBehind);
 }
 
-/** Whether work in the old form keeps `home` at its number. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into such folders. */
+/** Whether work in the old form keeps `home` at its number. `folders` are all of it that can hold work in the old form; `brings` are the files that a write puts into the home. */
 export function isHeld(home: string, folders: readonly WorkFolder[], brings: readonly Brought[] = []): boolean {
-	return (homeFormat(home) ?? 0) < HOME_FORMAT && (folders.some(holdsOld) || brings.some(bringsOld));
+	return (homeFormat(home) ?? 0) < NOTES_FORMAT && (folders.some(holdsOld) || brings.some(bringsOld));
 }
 
-/** The number that a write gives a home. */
-export const raisedTo = (held: boolean): number => (held ? BEFORE_NOTES : HOME_FORMAT);
+/** The number that a write gives a home, when the home has a lower one. Refused for a kind of work in a home that its old cards hold at a number without it. */
+export function raisedTo(home: string, folders: readonly WorkFolder[], brings: readonly Brought[]): number {
+	const needed = neededBy(brings);
+	if (!isHeld(home, folders, brings)) return needed;
+	if (needed > NOTES_FORMAT) throw new KalfaError(`${home} takes no kind of work yet: its cards and deferred items are in the form from before the Notes, which only their move ends (kalfa planner note migrate); leave the kind out until then`);
+	return BEFORE_NOTES;
+}

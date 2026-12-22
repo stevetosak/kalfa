@@ -23,7 +23,8 @@ import { sessionContext } from '../../src/core/memory/session-layers.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
-import { type Command, type CommandGroup, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
+import { WORK_KINDS } from '../../src/core/work-kind.ts';
+import { choiceOf, type Command, type CommandGroup, commandGroup, type ModuleCommands, parseCommandArgs, UsageError } from '../../src/cli/command.ts';
 import { listAgents } from '../../src/cli/commands/agent.ts';
 import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
@@ -177,11 +178,13 @@ function act(verb: Exclude<Verb, 'request'>, hostOf: HostOf) {
 
 /** The Operator said to go on here with work that a session on another machine holds (elsewhere.ts). */
 const hereOption = { here: { type: 'boolean' } } as const;
-const workerOptions = { ...hereOption, branch: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'done-when': { type: 'string' }, repo: { type: 'string' } } as const;
+const workerOptions = { ...hereOption, branch: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'done-when': { type: 'string' }, kind: { type: 'string' }, repo: { type: 'string' } } as const;
+
+const kindHelp: [string, string] = ['--kind', `the kind of the work, for its Task and the first prompt: ${WORK_KINDS.join(', ')}`];
 
 /** The options and the goal's words of a worker's start. */
 interface WorkerArgs {
-	values: { branch?: string; base?: string; name?: string; 'done-when'?: string; repo?: string; here?: boolean };
+	values: { branch?: string; base?: string; name?: string; 'done-when'?: string; kind?: string; repo?: string; here?: boolean };
 	words: string[];
 }
 
@@ -190,14 +193,15 @@ const ORDER = '--branch <name> (or --name <name>, for work with no file of the r
 
 const onOneLine = (text = ''): string => text.replace(/\s+/g, ' ').trim();
 
-/** The goal in the words and the finish line of new work; `undefined` when one of them is missing. Work that goes on here (`here`) has both in its Task. */
-function workOf(values: { 'done-when'?: string; here?: boolean }, words: readonly string[]): Work | undefined {
-	const work = { goal: onOneLine(words.join(' ')), doneWhen: onOneLine(values['done-when']) };
-	return (work.goal && work.doneWhen) || (values.here && !work.goal && !work.doneWhen) ? work : undefined;
+/** The goal in the words and the finish line of new work; `undefined` when one of them is missing. Work that goes on here (`here`) has them, and its kind, in its Task. */
+function workOf(values: { 'done-when'?: string; kind?: string; here?: boolean }, words: readonly string[]): Work | undefined {
+	const kind = choiceOf('kind', values.kind, WORK_KINDS);
+	const work = { goal: onOneLine(words.join(' ')), doneWhen: onOneLine(values['done-when']), ...(kind && { kind }) };
+	return (work.goal && work.doneWhen) || (values.here && !work.goal && !work.doneWhen && !kind) ? work : undefined;
 }
 
 /** The order in the options and the goal's words; `undefined` when a part of it is missing. */
-function orderOf({ branch, base, name, ...values }: { branch?: string; base?: string; name?: string; 'done-when'?: string; here?: boolean }, words: readonly string[]): WorkerOrder | undefined {
+function orderOf({ branch, base, name, ...values }: { branch?: string; base?: string; name?: string; 'done-when'?: string; kind?: string; here?: boolean }, words: readonly string[]): WorkerOrder | undefined {
 	if (name !== undefined && (branch !== undefined || base !== undefined)) throw new UsageError('--name starts a worker with no branch, so it goes with neither --branch nor --base');
 	const work = workOf(values, words);
 	if (!work) return undefined;
@@ -301,7 +305,7 @@ const FOR_THE_OPERATOR = "only a session the Operator talks to starts an orchest
 
 /** Gives work with several parts, which the Operator asked of this session, to an orchestrator session. */
 async function orchestrate(args: string[], io: Io, hostOf: HostOf): Promise<number> {
-	const { values, positionals } = parseCommandArgs(args, { ...hereOption, name: { type: 'string' }, plan: { type: 'string' }, 'done-when': { type: 'string' } }, true);
+	const { values, positionals } = parseCommandArgs(args, { ...hereOption, name: { type: 'string' }, plan: { type: 'string' }, 'done-when': { type: 'string' }, kind: { type: 'string' } }, true);
 	const work = workOf(values, positionals);
 	if (!values.name || !work) throw new UsageError('give --name <name> "<goal>" --done-when "<finish line>"');
 	const ctx = contextOf(io, hostOf);
@@ -436,8 +440,8 @@ export function workerCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: Ho
 		audience: 'agent',
 		summary: 'Give work to a worker session, as a Task',
 		usage: [
-			'--branch <name> [--base <ref>] "<goal>" --done-when "<finish line>"',
-			'--name <name> "<goal>" --done-when "<finish line>"',
+			'--branch <name> [--base <ref>] "<goal>" --done-when "<finish line>" [--kind <kind>]',
+			'--name <name> "<goal>" --done-when "<finish line>" [--kind <kind>]',
 			'--for <request> …',
 			'--branch <name> | --name <name> --here',
 		],
@@ -445,6 +449,7 @@ export function workerCommand(adapters: ReadonlyMap<string, Adapter>, hostOf: Ho
 		options: [
 			['--branch', "a worktree of its own on that branch, from origin's default branch or --base"],
 			['--name', 'work with no file of the repository as its result, such as research, a diagnosis or an install: no branch and no worktree; the session runs in the main checkout, changes no file there, and its result is the answer in the Task Record'],
+			kindHelp,
 			['--for', 'the receiving Agent: the work of a request it took, with --branch or --name as above; its close reports in the thread'],
 			['--here', "after the Operator's yes: go on here with the open Task of a worker on another machine; with --for, also with a request that a session there holds"],
 		],
@@ -460,11 +465,11 @@ export function orchestratorCommand(hostOf: HostOf = agentHostOf): Command {
 		audience: 'agent',
 		summary: 'Give work with several parts to an orchestrator session',
 		usage: [
-			'--name <name> [--plan <path>] "<goal>" --done-when "<finish line>"',
+			'--name <name> [--plan <path>] "<goal>" --done-when "<finish line>" [--kind <kind>]',
 			'--name <name> --here',
 		],
 		about: 'For a session the Operator talks to. The parts are workers and requests, and the result comes to this session as a prompt of its own. After a start that the host refused, the same command runs again with the same Task.',
-		options: [['--here', "after the Operator's yes: go on here with the open Task of an orchestrator on another machine"]],
+		options: [kindHelp, ['--here', "after the Operator's yes: go on here with the open Task of an orchestrator on another machine"]],
 		old: [{ name: 'orchestrator' }],
 		run: (args, io) => orchestrate(args, io, hostOf),
 	};

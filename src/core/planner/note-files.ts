@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { KalfaError } from '../errors.ts';
 import { heldBeforeNotes } from '../memory/home.ts';
-import { HOME_FORMAT } from '../memory/home-format.ts';
+import { NOTES_FORMAT } from '../memory/home-format.ts';
 import { isOldNote } from '../memory/home-raise.ts';
 import { type Note, parseObject, readNote, readTopic, type Topic, TOPIC_PREFIX, versionOf } from './note.ts';
 import type { NotePlace } from './note-places.ts';
@@ -40,7 +40,7 @@ export function readNoteFile(source: string, path: string): { note: Note } | { t
 
 /** Checks a file of a folder for Notes, of a home with the number `format`. Where no Notes are written yet, one that does not say it is in the form of kalfa is booster's, which a sync carries without a look. */
 export function checkNoteFile(source: string, path: string, format: number | undefined): void {
-	if ((format ?? 0) >= HOME_FORMAT || !isOldNote(source)) readNoteFile(source, path);
+	if ((format ?? 0) >= NOTES_FORMAT || !isOldNote(source)) readNoteFile(source, path);
 }
 
 /** The files of a folder with this ending. A name with a dot is one that its writer has not finished. */
