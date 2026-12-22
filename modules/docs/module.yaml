@@ -1,4 +1,7 @@
 schema: 1
+advice:
+  recommended: false
+  why: It judges pull requests only in a repository that names it, so turn it on in that kalfa.yaml.
 description: The Definition of Done before a pull request (a Log for the work, or a stated reason for none), and a first draft of the Log from the Task Record.
 needs:
   - capability: command-block

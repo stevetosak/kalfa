@@ -67,6 +67,8 @@ const WRITES: Record<string, Step[][]> = {
 	'planner task close': [[{ args: ['planner', 'task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }]],
 	'planner task reconciled': [[{ args: ['planner', 'task', 'close', '--task', `${LOCAL}-task`], stdin: '**Done when:** holds — shown\n' }, { args: ['planner', 'task', 'reconciled', '--task', `${LOCAL}-task`] }]],
 	'herdr space open': [[{ args: ['herdr', 'space', 'open', '.', 'A goal', '--task', 'feat/space', '--base', 'main', '--done-when', 'it is done'], session: { CLAUDECODE: '1' } }]],
+	'agents add': [[{ args: ['agents', 'add', 'github.com/other/new', '--name', 'new'] }]],
+	'agents remove': [[{ args: ['agents', 'add', 'github.com/other/new', '--name', 'new'] }, { args: ['agents', 'remove', 'new'] }]],
 	'agents worker': [[{ args: ['agents', 'worker', '--branch', 'feat/y', '--base', 'main', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }], [taken, { args: ['agents', 'worker', '--for', thread, '--branch', 'feat/x', '--base', 'main', 'The work', '--done-when', 'it is done'], ...receiver }]],
 	'agents orchestrator': [[{ args: ['agents', 'orchestrator', '--name', 'whole', 'The work', '--done-when', 'it is done'], session: as(LOCAL, 'main') }]],
 	'agents request new': [[{ args: ['agents', 'request', 'new', '--to', `${LOCAL}-two`, '--summary', 'One more'], stdin: 'Please.', ...asker }]],
@@ -163,6 +165,8 @@ const READS: Record<string, { step: Step; shows: Shows; refused?: true }[]> = {
 const NO_HOME: Record<string, string> = {
 	'setup init': 'writes kalfa.yaml',
 	'setup modules': 'the Module folders',
+	'setup enable': 'the machine settings',
+	'setup disable': 'the machine settings',
 	'setup uninstall': 'removes what install wrote in the user folder',
 	'setup link': 'links kalfa into the PATH',
 	'setup unlink': 'takes the links away',

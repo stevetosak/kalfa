@@ -9,12 +9,12 @@
 // KALFA_AGENT; the host names the session's role in KALFA_AGENT_ROLE.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isMap, parseDocument } from 'yaml';
+import { type Document, isMap, parseDocument } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
 import { isProjectKey } from './memory/home.ts';
 import { homeOfKey, type Place, type TwoHomes } from './memory/homes.ts';
-import { parseVersioned, readVersioned, type VersionedFormat } from './versioned-file.ts';
+import { parseVersioned, readVersioned, type VersionedFormat, yamlText } from './versioned-file.ts';
 
 export const REGISTRY_FILE = 'agents.yaml';
 /** The Agent a session host names for a session in a folder that no Agent owns. */
@@ -166,6 +166,30 @@ export function registryMove(homes: Pick<TwoHomes, 'shared' | 'local'>, keys: re
 	for (const [home, text] of [[homes.shared, move.shared], [homes.local, move.local]] as const) parseVersioned(text, registryPath(home), registryFormat);
 	return move;
 }
+
+/** The registry of `home` after `change`, with its comments and its order kept; checked. */
+function registryAfter(home: string, change: (registry: Document) => void): string {
+	const before = registryText(home);
+	const registry = parseDocument(before);
+	change(registry);
+	const text = yamlText(registry, before);
+	parseVersioned(text, registryPath(home), registryFormat);
+	return text;
+}
+
+/** The registry of `home` with a new Agent at its end. */
+export const registryWith = (home: string, name: string, store: string): string =>
+	registryAfter(home, (registry) => {
+		const agents = registry.get('agents', true);
+		// As in registryMove: an empty `agents: {}` is in the flow style.
+		if (isMap(agents) && !agents.items.length) agents.flow = false;
+		const agent = registry.createNode({ store });
+		if (isMap(agents)) agents.set(name, agent);
+		else registry.set('agents', registry.createNode({ [name]: { store } }));
+	});
+
+/** The registry of `home` without the Agent `name`. */
+export const registryWithout = (home: string, name: string): string => registryAfter(home, (registry) => registry.deleteIn(['agents', name]));
 
 /** The Agent of a session and how it was found. */
 export interface SessionAgent {

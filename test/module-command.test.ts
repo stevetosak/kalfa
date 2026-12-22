@@ -46,7 +46,8 @@ test('module list shows each Module with what turns it on here and its short sum
 			'on    delta   kalfa.yaml                     Delta lives in its own repository',
 			'off   gamma                                  Gamma',
 			'',
-			'Turn one on here: add it to modules: in kalfa.yaml, then kalfa setup build',
+			'Turn one on or off for this machine: kalfa setup enable <name>, kalfa setup disable <name>',
+			'Turn one on for this repository: add it to modules: in kalfa.yaml, then kalfa setup build',
 		].join('\n'),
 	);
 });
@@ -55,9 +56,9 @@ test('module list outside a repository and in one without kalfa.yaml says how Mo
 	const env = machineEnv(['gamma']);
 	const outside = await list(tempDir(), env);
 	assert.match(outside.out, /^on +gamma +machine settings +Gamma$/m);
-	assert.match(outside.out, /\nTurn one on in every repository: add it to modules: in \S+config\.yaml$/);
+	assert.match(outside.out, /\nTurn one on or off for this machine: kalfa setup enable <name>, kalfa setup disable <name>$/);
 	const bare = await list(tempRepo(), env);
-	assert.match(bare.out, /\nTurn one on here: kalfa setup init --module <name>, since this repository has no kalfa\.yaml$/);
+	assert.match(bare.out, /\nTurn one on for this repository: kalfa setup init --module <name>, since it has no kalfa\.yaml$/);
 });
 
 test('module list --json: every Module with its folder, description and switches; absent values without a key', async () => {
@@ -67,11 +68,12 @@ test('module list --json: every Module with its folder, description and switches
 	assert.deepEqual(JSON.parse(out), {
 		schema: 2,
 		modules: [
-			{ name: 'alpha', folder: packageDir, description: 'Alpha does one thing.', on: ['machine'] },
-			{ name: 'beta', folder: packageDir, description: 'Beta does another.', on: [] },
-			{ name: 'delta', folder: ownDir, description: 'Delta lives in its own repository.', on: ['project'] },
-			{ name: 'gamma', folder: packageDir, description: 'Gamma.', on: [] },
+			{ name: 'alpha', folder: packageDir, description: 'Alpha does one thing.', on: ['machine'], default: false },
+			{ name: 'beta', folder: packageDir, description: 'Beta does another.', on: [], default: false },
+			{ name: 'delta', folder: ownDir, description: 'Delta lives in its own repository.', on: ['project'], default: false },
+			{ name: 'gamma', folder: packageDir, description: 'Gamma.', on: [], default: false },
 		],
+		unknown: [],
 		problems: [],
 	});
 });
@@ -88,8 +90,8 @@ test('a broken Module, a Module in two folders and a name no folder holds are pr
 	const [alpha, beta, gamma] = catalog.modules;
 	assert.equal(alpha?.description, undefined);
 	assert.match(alpha?.problem ?? '', new RegExp(`^${join(broken, 'alpha', 'module.yaml')}.*description`, 's'));
-	assert.deepEqual(beta, { name: 'beta', folder: broken, on: [], problem: `Module 'beta' is in more than one Module folder (${broken}, ${clash}); keep one` });
-	assert.deepEqual(gamma, { name: 'gamma', kind: 'optional', folder: broken, on: [], description: 'Gamma.', summary: 'Gamma' });
+	assert.deepEqual(beta, { name: 'beta', folder: broken, on: [], isDefault: false, problem: `Module 'beta' is in more than one Module folder (${broken}, ${clash}); keep one` });
+	assert.deepEqual(gamma, { name: 'gamma', kind: 'optional', folder: broken, on: [], description: 'Gamma.', summary: 'Gamma', isDefault: false, advice: undefined });
 	assert.deepEqual(catalog.problems, ["the machine settings turn on 'missing', and no Module folder holds it", "kalfa.yaml turns on 'gone', and no Module folder holds it"]);
 
 	const io = captureIo(repo, machineEnv(['missing']));
@@ -113,5 +115,5 @@ test('module list shows a core Module as always on, names a list that still has 
 	assert.match(out, /^problem +mine +.*only the Module folder of the kalfa package holds core Modules/m);
 	assert.equal(err, 'kalfa: modules: of the machine settings names plans, which is now planner; the core Module planner is always on, so the name can go');
 	const { modules, problems } = JSON.parse((await run('--json')).out);
-	assert.deepEqual([modules[1], problems], [{ name: 'planner', folder: own, description: 'The work data.', on: ['core'] }, []]);
+	assert.deepEqual([modules[1], problems], [{ name: 'planner', folder: own, description: 'The work data.', on: ['core'], default: false }, []]);
 });

@@ -1,5 +1,8 @@
 schema: 1
 summary: Commands that change infrastructure ask first, with rules for Kubernetes
+advice:
+  recommended: false
+  why: It is only for work with Terraform or Kubernetes, where a change then asks first.
 description: Commands that change infrastructure ask first (every terraform command and the kubectl verbs that write), and a Rule pack of generic Kubernetes, Helm and CloudNativePG rules.
 commands:
   ask:

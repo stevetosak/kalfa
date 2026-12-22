@@ -1,6 +1,6 @@
 // `kalfa agents list`: the Agents of the registry (ADR 0005), for the Operator and
-// for programs such as booster. The registry is written by hand; this command
-// reads and checks it.
+// for programs such as booster. This command reads and
+// checks the registry; kalfa agents add and remove change it (modules/agents/registry.ts).
 import { type Agent, placementProblems, readRegistries, registryPath, registryProblems, sessionAgentLine } from '../../core/agents.ts';
 import { sessionContext } from '../../core/memory/session-layers.ts';
 import { loadProject } from '../../core/project.ts';
@@ -30,7 +30,7 @@ export const listAgents: Command = {
 		printList(io, {
 			title: ['Agents', agents.length ? `${agents.length}` : 'none here'],
 			groups: [{ items: agents.map(agentItem) }],
-			after: [...(agents.length ? [] : [`Name them in ${registryPath(place.home)} (ADR 0005)`]), ...(agent ? [`This session: ${sessionAgentLine(agent)}`] : [])],
+			after: [...(agents.length ? [] : ['Add one for a repository: kalfa agents add <folder>']), ...(agent ? [`This session: ${sessionAgentLine(agent)}`] : [])],
 		});
 		for (const problem of [...problems, ...notes]) io.err(`kalfa: ${problem}`);
 		return 0;

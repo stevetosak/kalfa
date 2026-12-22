@@ -9,7 +9,8 @@ import { parse } from 'yaml';
 import { z } from 'zod';
 import { CAPABILITIES, type Capability } from './capabilities.ts';
 import { KalfaError } from './errors.ts';
-import { currentNames } from './listed-modules.ts';
+import { currentNames, defaultsOn } from './listed-modules.ts';
+import type { Settings } from './settings.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
 
 export const MODULE_FILE = 'module.yaml';
@@ -48,6 +49,8 @@ const manifestSchema = z.strictObject({
 	description: z.string().min(1),
 	/** One line of at most 80 characters, for a Module that has no commands: the others have theirs in the tree of commands. */
 	summary: z.string().min(1).max(80).optional(),
+	/** Whether kalfa recommends to turn the Module on for the whole machine, and why, for a person who sets it up. A core or a default Module is on already and has none. */
+	advice: z.strictObject({ recommended: z.boolean(), why: z.string().min(1).max(120) }).optional(),
 	/** What the Module does on a harness without each Capability; `kalfa setup doctor` lists it. */
 	needs: z
 		.array(z.strictObject({ capability: z.enum(Object.keys(CAPABILITIES) as [Capability, ...Capability[]]), without: z.string().min(1) }))
@@ -128,6 +131,12 @@ export const coreIn = (dirs: readonly string[]) => (name: string): boolean => di
 export function modulesOn(dirs: readonly string[], listed: readonly string[]): string[] {
 	const core = moduleFolders(dirs.slice(0, 1)).filter(coreIn(dirs));
 	return [...new Set([...core, ...currentNames(listed)])];
+}
+
+/** The Modules that are on in every repository of this machine: as `modulesOn`, with the default ones that `dirs` holds. */
+export function machineModulesOn(dirs: readonly string[], machine: Settings): string[] {
+	const held = moduleFolders(dirs);
+	return modulesOn(dirs, [...machine.modules, ...defaultsOn(machine).filter((name) => held.includes(name))]);
 }
 
 /** The Module `moduleName` from the one folder in `dirs` that holds it, checked. */

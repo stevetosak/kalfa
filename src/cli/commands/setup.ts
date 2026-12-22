@@ -9,6 +9,7 @@ import { packageRoot } from '../../core/package-root.ts';
 import { commandGroup, type ModuleCommands } from '../command.ts';
 import { buildCommand } from './build.ts';
 import { doctorCommand } from './doctor.ts';
+import { disableCommand, enableCommand } from './module-switch.ts';
 import { hookCommand } from './hook.ts';
 import { initCommand } from './init.ts';
 import { installCommand, uninstallCommand } from './install.ts';
@@ -25,7 +26,9 @@ export function setupCommands(adapters: ReadonlyMap<string, Adapter>, registry: 
 		commands: [
 			initCommand(adapters, moduleDirs),
 			buildCommand(adapters, moduleDirs),
-			modulesCommand(moduleDirs, branches),
+			modulesCommand(moduleDirs, branches, registry),
+			enableCommand(moduleDirs, branches, registry),
+			disableCommand(moduleDirs, branches, registry),
 			doctorCommand(adapters, moduleDirs, root, steps, undefined, homeSyncOf),
 			installCommand(adapters, moduleDirs, root, steps),
 			uninstallCommand(adapters, moduleDirs, steps),

@@ -2,7 +2,6 @@
 // (through the `kalfa-hook` shim) pipes its payload in; the Adapter translates
 // both ways. It never exits 2 on its own error, because some harnesses read 2
 // as "block".
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Adapter } from '../../adapters/adapter.ts';
 import { activeModules, dispatch } from '../../core/dispatcher.ts';
@@ -38,8 +37,7 @@ function orNotice<T>(load: () => T, fallback: T, notices: string[]): T {
  */
 function refreshEventTables(force: boolean, context: HandlerContext, registry: ReadonlyMap<string, ModuleDefinition>, notices: string[]): void {
 	const config = settingsPath(context.env);
-	// Without machine settings the shim needs no machine table (it exits at once).
-	if (existsSync(config) && (force || !isTableFresh(machineEventTablePath(context.env), [config]))) {
+	if (force || !isTableFresh(machineEventTablePath(context.env), [config])) {
 		const machineOnly = { project: undefined, settings: context.settings };
 		orNotice(() => writeMachineEventTable(context.env, activeModules(registry, machineOnly).modules, machineOnly), '', notices);
 	}

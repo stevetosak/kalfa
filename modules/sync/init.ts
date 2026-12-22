@@ -16,7 +16,7 @@ import { removeHomeLock } from '../../src/core/memory/home-lock.ts';
 import { type TwoHomes, withHomesLock } from '../../src/core/memory/homes.ts';
 import { copyToShared, isEmptyShare, moveShare, newFiles, planShare, removeFromLocal, type Share } from '../../src/core/memory/share.ts';
 import { loadSettings } from '../../src/core/settings.ts';
-import { editSettings } from '../../src/core/settings-edit.ts';
+import { editSettings, turnOn } from '../../src/core/settings-edit.ts';
 import { listShares } from '../../src/core/sync-list.ts';
 import { changesBetween, commitOf, homeGit } from './home-git.ts';
 import { type Fault, faultsOf } from './home-files.ts';
@@ -175,13 +175,11 @@ export function takeHome(env: NodeJS.ProcessEnv, homes: TwoHomes, dir: string, t
 
 /** Writes the sync list, the remote and its key into the machine settings and turns the Module on. */
 export function connect(env: NodeJS.ProcessEnv, list: readonly string[], { remote, key }: SyncTarget): void {
-	const { modules, 'sync-list': known } = loadSettings(env);
+	const known = loadSettings(env)['sync-list'];
 	editSettings(env, (settings) => {
 		if (!known) settings.set('sync-list', [...list]);
 		settings.setIn(['settings', SYNC_MODULE], settings.createNode({ remote: remote.url, ...(key && { key }) }));
-		if (modules.includes(SYNC_MODULE)) return;
-		if (settings.has('modules')) settings.addIn(['modules'], SYNC_MODULE);
-		else settings.set('modules', [SYNC_MODULE]);
+		turnOn(settings, SYNC_MODULE);
 	});
 }
 

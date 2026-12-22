@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { z } from 'zod';
 import { machineConfigDir } from './machine-paths.ts';
-import { moduleList, moduleName } from './project.ts';
+import { moduleList, moduleName, moduleNames } from './project.ts';
 import { syncListProblems } from './sync-list.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
 
@@ -48,6 +48,8 @@ const settingsSchema = z.strictObject({
 	 * its Modules on top; personal ones (the meter) belong here, not there.
 	 */
 	modules: moduleList,
+	/** The default Modules (listed-modules.ts) that the Operator turned off here. `modules` wins over a name in both. */
+	'modules-off': moduleNames.optional(),
 	/** The Standing memory budgets; each value left out takes its default. */
 	memory: memorySettings.optional(),
 	/** The Recap at session start (Core). */

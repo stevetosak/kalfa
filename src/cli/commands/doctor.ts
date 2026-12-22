@@ -12,6 +12,7 @@
 // booster's Project list with no owner, and this session's Agent (ADR 0005).
 // A broken part is reported and the next part still runs; only a broken project
 // file stops it.
+// `--json` gives the harnesses alone, for a screen that sets kalfa up.
 // `--smoke` runs the clean-state smoke instead (see smoke.ts).
 import { existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
@@ -32,8 +33,8 @@ import { holdsHere, machinesNamed, recordsHere } from '../../core/memory/on-mach
 import { sessionContext, sessionLayers } from '../../core/memory/session-layers.ts';
 import type { MachineStep } from '../../core/machine-step.ts';
 import { type ModuleDirs, moduleDirOrigin } from '../../core/module-dirs.ts';
-import { listNotice, machineList, projectList } from '../../core/listed-modules.ts';
-import { coreIn, loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest, modulesOn } from '../../core/module-source.ts';
+import { currentNames, defaultsOn, listNotice, machineList, projectList } from '../../core/listed-modules.ts';
+import { coreIn, loadModuleSource, MODULE_FILE, moduleFolders, type ModuleManifest, machineModulesOn, modulesOn } from '../../core/module-source.ts';
 import { findPlans, isOpenPlan } from '../../core/plans.ts';
 import { AGENTS_FILE, loadProject, type Project, PROJECT_FILE } from '../../core/project.ts';
 import { OLD_NAME_DAYS, type OldNameUse, oldNamesUsed } from '../../core/old-names.ts';
@@ -49,8 +50,9 @@ import { strayFiles } from '../../core/task-migration.ts';
 import { knownCheckouts, MOVE_RECORDS, outsideLayer } from '../../core/task-checkouts.ts';
 import { checkoutStore, isInCheckout, markdownIn, readPlace, tasksLayer } from '../../core/task-store.ts';
 import { coreNeeds } from '../../modules/core.ts';
-import { type Command, parseCommandArgs } from '../command.ts';
+import { type Command, parseCommandArgs, UsageError } from '../command.ts';
 import type { Io } from '../io.ts';
+import { type HarnessJson, jsonOption, printJson } from '../json.ts';
 import { plural, printFacts, printTitle } from '../output.ts';
 import { runSmoke } from '../smoke.ts';
 import { version } from '../version.ts';
@@ -90,6 +92,24 @@ function userSettingLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.Pr
 	return ['', ...lines];
 }
 
+/** Per harness, whether kalfa is installed there and what an install would change. */
+function harnessesJson(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, packageRoot: string, steps: ReadonlyMap<string, MachineStep>): HarnessJson[] {
+	const { HOME } = env;
+	if (!HOME) throw new KalfaError('HOME is not set');
+	const state = readInstallState(env);
+	return [...adapters.values()].flatMap((adapter) => {
+		if (!adapter.user) return [];
+		const harness = { name: adapter.name, settings: join(HOME, adapter.user.settings), installed: state.harnesses[adapter.name] !== undefined };
+		try {
+			const changes = pendingInstall(new Map([[adapter.name, adapter]]), env, installWants(env, moduleDirs, packageRoot, steps)).flatMap((pending) => pending.changes);
+			return [{ ...harness, changes }];
+		} catch (error) {
+			if (!(error instanceof KalfaError)) throw error;
+			return [{ ...harness, changes: [], problem: error.message }];
+		}
+	});
+}
+
 /** The programs kalfa's hooks run: the Node for a PATH without one, and what each harness's scripts miss on this PATH. */
 function hookProgramLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.ProcessEnv): string[] {
 	const missing = [...adapters.values()].flatMap((adapter) =>
@@ -102,7 +122,7 @@ function hookProgramLines(adapters: ReadonlyMap<string, Adapter>, env: NodeJS.Pr
 function machineStepLines(env: NodeJS.ProcessEnv, moduleDirs: ModuleDirs, steps: ReadonlyMap<string, MachineStep>): string[] {
 	const lines: string[] = [];
 	const dirs = moduleDirs(env);
-	for (const name of modulesOn(dirs, loadSettings(env).modules)) {
+	for (const name of machineModulesOn(dirs, loadSettings(env))) {
 		const step = steps.get(name);
 		if (!step) continue;
 		try {
@@ -229,7 +249,7 @@ function oneMachineLines(env: NodeJS.ProcessEnv, project: Project | undefined): 
 function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, projects: () => BoosterProject[] | undefined, state: readonly string[]): string[] {
 	const machine = [machineLine(env), ...oneMachineLines(env, project)];
 	const homes = twoHomes(env);
-	if (!homes) return ['', ...machine, 'no sync list, so one Memory home and nothing is shared'];
+	if (!homes) return ['', ...machine, 'no sync list, so one Memory home and nothing is shared: the sync is not set up (kalfa sync init)'];
 	const { place, key } = sessionContext(env, project);
 	const known = [...projectKeys(homes.shared), ...projectKeys(homes.local), ...readRegistries([homes.shared, homes.local]).flatMap((a) => a.store ?? []), ...(projects() ?? []).map((p) => projectKey(p.dir)), ...(key ? [key] : [])];
 	const keys = [...new Set(known)].sort();
@@ -240,7 +260,7 @@ function syncLines(env: NodeJS.ProcessEnv, project: Project | undefined, project
 		'',
 		...machine,
 		line('sync list', homes.list),
-		...(state.length ? state : ['the sync Module is off or has no settings, so nothing is sent and nothing comes in: kalfa sync init shows how it starts']),
+		...(state.length ? state : ['the sync is off or not set up, so nothing is sent and nothing comes in: kalfa sync init shows how it starts']),
 		line('Shared projects', shared),
 		...(place.kind === 'local' ? [line('Local projects', keys.filter((k) => !shared.includes(k)))] : []),
 		...(isPersonalLeftBehind(env) ? [`problem: ${PERSONAL_LEFT_BEHIND}`] : []),
@@ -358,11 +378,19 @@ export function doctorCommand(
 		audience: 'person',
 		summary: 'Check kalfa on this machine and in this repository',
 		old: [{ name: 'doctor' }],
-		usage: '[--smoke]',
-		options: [['--smoke', 'installs, uses and removes this kalfa in a throw-away HOME and repository']],
+		usage: ['[--json]', '--smoke'],
+		options: [
+			['--json', 'whether kalfa is installed in each harness, and what an install would change'],
+			['--smoke', 'installs, uses and removes this kalfa in a throw-away HOME and repository'],
+		],
 		async run(args, io) {
-			const { values } = parseCommandArgs(args, { smoke: { type: 'boolean' } });
+			const { values } = parseCommandArgs(args, { ...jsonOption, smoke: { type: 'boolean' } });
+			if (values.smoke && values.json) throw new UsageError('--smoke has no --json');
 			if (values.smoke) return runSmoke(packageRoot(), io);
+			if (values.json) {
+				printJson(io, { version, harnesses: harnessesJson(adapters, io.env, moduleDirs, packageRoot(), steps) });
+				return 0;
+			}
 			printTitle(io, `kalfa ${version} · ${packageRoot()}`);
 			const fact = (name: string, value: string) => printFacts(io, [[name, value]], NAMES);
 			part(io, 'install', () => [installMode(io.env, packageRoot())]);
@@ -371,8 +399,10 @@ export function doctorCommand(
 			part(io, 'machine steps', () => machineStepLines(io.env, moduleDirs, steps));
 			const path = settingsPath(io.env);
 			part(io, 'machine settings', () => {
-				const { modules } = loadSettings(io.env);
-				return [`${path}${existsSync(path) ? '' : ' (not found, defaults)'}; Modules: ${modules.length ? modules.join(', ') : 'none'}`];
+				const settings = loadSettings(io.env);
+				const byDefault = defaultsOn(settings).filter((name) => !currentNames(settings.modules).includes(name));
+				const lists = [`Modules: ${settings.modules.length ? settings.modules.join(', ') : 'none'}`, ...(byDefault.length ? [`on by default: ${byDefault.join(', ')}`] : []), ...(settings['modules-off']?.length ? [`turned off: ${settings['modules-off'].join(', ')}`] : [])];
+				return [`${path}${existsSync(path) ? '' : ' (not found, defaults)'}; ${lists.join('; ')}`];
 			});
 			part(io, 'Module folders', () => moduleFolderLines(moduleDirs(io.env), io.env));
 

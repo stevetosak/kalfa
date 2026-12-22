@@ -86,4 +86,4 @@ export function printCommandHelp(io: Io, entry: Entry): void {
 }
 
 /** What to say of a Module that is off here, and how it goes on. */
-export const turnOn = (module: string): string[] => [`the Module ${module} is off here`, `Turn it on: add ${module} to modules: in kalfa.yaml, or in the machine settings`];
+export const turnOn = (module: string): string[] => [`the Module ${module} is off here`, `Turn it on: kalfa setup enable ${module} for this machine, or add ${module} to modules: in kalfa.yaml`];

@@ -11,11 +11,10 @@ export const AGENTS_FILE = 'AGENTS.md';
 
 export const moduleName = z.string().regex(/^[a-z][a-z0-9-]*$/, 'a Module name is lower-case letters, digits and dashes');
 
+/** A list of Module names, each once. */
+export const moduleNames = z.array(moduleName).refine((names) => new Set(names).size === names.length, 'a Module is listed twice');
 /** A list of Module names to turn on (in `kalfa.yaml`, or in the machine settings). */
-export const moduleList = z
-	.array(moduleName)
-	.default([])
-	.refine((names) => new Set(names).size === names.length, 'a Module is listed twice');
+export const moduleList = moduleNames.default([]);
 
 // A glob relative to the repository root that cannot leave it.
 const repoGlob = z

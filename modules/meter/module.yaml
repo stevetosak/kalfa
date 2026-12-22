@@ -1,4 +1,7 @@
 schema: 1
+advice:
+  recommended: true
+  why: It shows how full a session is and what it costs, and stops a cold one from a costly restart.
 description: The context meter (tells the agent the context size, or in Auto mode resets the session itself at a logical point through its host, booster or Herdr), the idle guard (stops a cold session from writing its whole context again unasked; the work of other sessions passes, and so do the Operator's own prompts and answers in a session they talk to and in a worker or an orchestrator session of booster), the usage-limit tap of the status line and the usage report.
 needs:
   - capability: usage

@@ -99,12 +99,12 @@ test('session.start writes the machine table; another event rewrites it only whe
 	assert.equal(readFileSync(table, 'utf8'), 'session.start\ncommand.before\n', 'newer within the same second: written again');
 });
 
-test('the project table holds the machine\'s Modules too, and no machine settings means no machine table', async () => {
+test('the project table holds the machine\'s Modules too, and a machine with no settings has a table too, since some Modules are on by default', async () => {
 	const home = machineHome('[guardrails]');
 	const root = gitRepo({ 'kalfa.yaml': 'schema: 1\n', '.gitignore': '.kalfa/\n' });
 	await run(['fake', 'session.start'], { cwd: root }, undefined, home);
 	assert.equal(readFileSync(join(root, '.kalfa', 'events'), 'utf8'), 'session.start\ncommand.before\n');
 	const bare = tempDir();
 	await run(['fake', 'session.start'], { cwd: '/' }, undefined, bare);
-	assert.equal(existsSync(join(bare, '.cache', 'kalfa', 'events')), false);
+	assert.equal(existsSync(join(bare, '.cache', 'kalfa', 'events')), true);
 });
