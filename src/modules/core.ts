@@ -1,4 +1,5 @@
-// The Core's own handlers: the session report. It puts together what each
+// The Core's own handlers: the refusal of the Operator's commands in an agent's
+// shell (operators-commands.ts), and the session report. That puts together what each
 // session has to know before its first step, in one order, and takes the parts
 // on the work (Plans, Tasks, the Recap) from the core Module planner
 // (modules/planner/session-report.ts): how much of the memory loads follows from
@@ -37,6 +38,7 @@ import type { ModuleManifest } from '../core/module-source.ts';
 import { CORE_MODULE, type Handler, type HandlerContext, type ModuleDefinition } from '../core/modules.ts';
 import type { Project } from '../core/project.ts';
 import { workReport } from '../../modules/planner/session-report.ts';
+import { OPERATORS_COMMANDS_FILTER, refuseOperatorsCommands } from './operators-commands.ts';
 import { givingEnd, givingList, plural, type ReportPart } from './report-part.ts';
 
 /**
@@ -244,5 +246,8 @@ export const coreNeeds: ModuleManifest['needs'] = [
 export const coreModule: ModuleDefinition = {
 	name: CORE_MODULE,
 	kind: 'core',
-	handlers: { 'session.start': sessionReport },
+	// Built into the shim, as those of the core Modules.
+	filters: { 'command.before': OPERATORS_COMMANDS_FILTER },
+	failClosed: ['command.before'],
+	handlers: { 'session.start': sessionReport, 'command.before': refuseOperatorsCommands },
 };

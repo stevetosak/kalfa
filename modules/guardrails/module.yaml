@@ -1,4 +1,7 @@
 schema: 1
+advice:
+  recommended: true
+  why: No agent pushes to a protected branch, and git commands that throw work away ask first.
 description: No push lands on a protected branch, and git commands that throw work away ask first.
 needs:
   - capability: command-block

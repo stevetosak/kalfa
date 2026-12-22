@@ -29,6 +29,9 @@ chmodSync(join(bin, 'adapters', 'fake', 'context-probe'), 0o755);
 
 // No machine settings unless a test makes them: the Operator's own must not leak in, nor the session the tests run in.
 const machine = { XDG_CONFIG_HOME: join(tempDir(), 'config'), XDG_CACHE_HOME: join(tempDir(), 'cache'), XDG_DATA_HOME: join(tempDir(), 'data') };
+// The machine table that the first event of a machine makes, for no event.
+mkdirSync(join(machine.XDG_CACHE_HOME, 'kalfa'), { recursive: true });
+writeFileSync(join(machine.XDG_CACHE_HOME, 'kalfa', 'events'), '');
 const noSession = { BOOSTER_SESSION_ID: undefined, KALFA_AGENT: undefined, KALFA_AGENT_ROLE: undefined };
 const env = { ...process.env, ...noSession, ...machine, KALFA_NODE: stub };
 
@@ -47,9 +50,15 @@ test('Node starts once, also for a Core event where the event table would start 
 	assert.equal(shimRuns(root, 'session.start'), true);
 });
 
-test('outside a repository, or without kalfa.yaml, a Module event does not', () => {
-	assert.equal(shimRuns(tempDir(), 'command.before'), false);
-	assert.equal(shimRuns(tempRepo(), 'command.before'), false);
+test('outside a repository, or without kalfa.yaml, the machine table decides, also with no machine settings, since some Modules are on by default', () => {
+	const cache = { XDG_CACHE_HOME: join(tempDir(), 'cache') };
+	assert.equal(shimRuns(tempDir(), 'command.before', cache), true, 'Node starts once and writes the table');
+	mkdirSync(join(cache.XDG_CACHE_HOME, 'kalfa'), { recursive: true });
+	writeFileSync(join(cache.XDG_CACHE_HOME, 'kalfa', 'events'), 'prompt.submit\n');
+	for (const dir of [tempDir(), tempRepo()]) {
+		assert.equal(shimRuns(dir, 'command.before', cache), false);
+		assert.equal(shimRuns(dir, 'prompt.submit', cache), true);
+	}
 });
 
 test('with kalfa.yaml and no event table, Node starts', () => {

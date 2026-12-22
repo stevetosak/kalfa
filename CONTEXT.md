@@ -33,11 +33,15 @@ _Avoid_: plugin, extension, pack
 
 **Core Module**:
 A Module that is always on, in every repository, and that no list names. Only the Module folder of the kalfa package holds one.
-_Avoid_: built-in, default Module, part
+_Avoid_: built-in, default Module (an Optional Module that starts on), part
 
 **Optional Module**:
-A Module that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings.
+A Module that a project turns on in its project file, or that the Operator turns on for every repository in the machine settings (`kalfa setup enable`).
 _Avoid_: opt-in Module, add-on
+
+**Default Module**:
+An Optional Module that is on for every repository of a machine until the Operator turns it off there (`kalfa setup disable`, which the settings keep in `modules-off`): `agents`, `memory` and `sync`. The sync does nothing before `kalfa sync init`.
+_Avoid_: core Module, recommended Module (one that is off, with an advice to turn it on)
 
 **Planner**:
 The Core Module `planner`, which holds the work data of every repository: Tasks with their Sections, Plans, the Recap and the deferred items.
@@ -156,7 +160,7 @@ The Project layer of an Agent's Store. A session in the Store has it as its Proj
 _Avoid_: Agent layer as a third kind of Memory layer (it is a Project layer)
 
 **Agent registry**:
-The private file in the Memory home that names each Agent, its Store and its live systems; each repository is the Store of exactly one Agent. With two homes each has its own, for the Agents of its projects.
+The private file in the Memory home that names each Agent, its Store and its live systems; each repository is the Store of exactly one Agent. With two homes each has its own, for the Agents of its projects. The Operator adds and removes an Agent (`kalfa agents add`, `kalfa agents remove`); a repository without one is the normal case.
 _Avoid_: ownership map, project list (booster's list of repositories)
 
 **Main session**:

@@ -369,7 +369,7 @@ async function agentRepo() {
 	/** The text a continue word brings after /clear in a session with the role `role`. */
 	const goOn = async (role: string | undefined, { id = 'b1', path = bin, on = ['agents'] } = {}) => {
 		const env = { ...booster(id, home), PATH: path, KALFA_AGENT_ROLE: role };
-		const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: on }, env, capabilities: new Set<never>() };
+		const context = { project: { root, file: undefined }, settings: { schema: 1 as const, modules: on, 'modules-off': on.length ? [] : ['agents'] }, env, capabilities: new Set<never>() };
 		await dispatch({ harness: 'fake', cwd: root, name: 'session.start', source: 'clear', sessionId: 's1' }, modules, context);
 		return (await dispatch({ harness: 'fake', cwd: root, name: 'prompt.submit', prompt: 'continue', sessionId: 's1' }, modules, context)).context.join('\n');
 	};

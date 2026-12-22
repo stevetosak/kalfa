@@ -3,7 +3,7 @@
 // it has to run before the Core's own (src/core/home-sync.ts).
 import type { GateContext, Handler, ModuleDefinition } from '../../src/core/modules.ts';
 import { startApart } from './apart.ts';
-import { isSyncOn, SYNC_MODULE } from './settings.ts';
+import { isSetUp, isSyncOn, SYNC_MODULE } from './settings.ts';
 
 /** The machine settings alone decide: a `kalfa.yaml` with this Module makes no machine sync. */
 const syncs = ({ settings }: GateContext): boolean => isSyncOn(settings);
@@ -15,6 +15,7 @@ const send: Handler = (event, { env, project }) => {
 
 export const syncModule = {
 	name: SYNC_MODULE,
+	setup: { command: 'kalfa sync init', isDone: isSetUp },
 	// A harness without turn.end sends at the close of a Section.
 	when: { 'turn.end': syncs, 'section.close': syncs, 'task.close': syncs },
 	handlers: { 'turn.end': send, 'section.close': send, 'task.close': send },

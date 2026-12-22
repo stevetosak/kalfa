@@ -4,8 +4,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { KalfaError } from './errors.ts';
-import { listNotice, machineList, projectList, standIn } from './listed-modules.ts';
-import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleKind } from './module-source.ts';
+import { isDefaultModule, listNotice, machineList, projectList, standIn } from './listed-modules.ts';
+import { loadModuleSource, MODULE_FILE, moduleFolders, type ModuleKind, type ModuleManifest } from './module-source.ts';
 import { type ModuleSwitch, moduleSwitches } from './modules.ts';
 import { PROJECT_FILE, type Project } from './project.ts';
 import type { Settings } from './settings.ts';
@@ -22,14 +22,25 @@ export interface ModuleEntry {
 	summary?: string;
 	/** What turns it on here: `core` alone for a core Module; empty when it is off. */
 	on: ModuleSwitch[];
+	/** Whether it is on by default, so one that is off was turned off by a person. */
+	isDefault: boolean;
+	/** Whether kalfa recommends to turn it on, and why; absent for a core and a default Module, and where its `module.yaml` does not say. */
+	advice?: ModuleManifest['advice'];
 	/** Why kalfa cannot use the Module: a broken `module.yaml` or skill folder, or the name in two Module folders. */
 	problem?: string;
+}
+
+/** A Module name that a list turns on and no Module folder holds. */
+export interface UnknownModule {
+	name: string;
+	by: Extract<ModuleSwitch, 'machine' | 'project'>;
 }
 
 export interface ModuleCatalog {
 	/** Sorted by name. */
 	modules: ModuleEntry[];
-	/** The Module names that the machine settings or the project file turn on and no Module folder holds. */
+	unknown: UnknownModule[];
+	/** `unknown` in words. */
 	problems: string[];
 	/** What to change in those lists: a name that is gone, or one of a core Module. */
 	notice?: string;
@@ -38,13 +49,14 @@ export interface ModuleCatalog {
 const firstSentence = (text: string): string => text.trim().split(/(?<=\.)\s/)[0]!.replace(/\.$/, '');
 
 function entryOf(dirs: readonly string[], name: string, listed: ModuleSwitch[]): ModuleEntry {
+	const isDefault = isDefaultModule(name);
 	const folder = dirs.find((dir) => existsSync(join(dir, name, MODULE_FILE)))!;
 	try {
-		const { kind, description, summary = firstSentence(description) } = loadModuleSource(dirs, name).manifest;
-		return { name, kind, folder, description: description.trim(), summary, on: kind === 'core' ? ['core'] : listed };
+		const { kind, description, advice, summary = firstSentence(description) } = loadModuleSource(dirs, name).manifest;
+		return { name, kind, folder, description: description.trim(), summary, on: kind === 'core' ? ['core'] : listed, isDefault, advice: kind === 'core' || isDefault ? undefined : advice };
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		return { name, folder, on: listed, problem: error.message };
+		return { name, folder, on: listed, isDefault, problem: error.message };
 	}
 }
 
@@ -53,10 +65,12 @@ export function moduleCatalog(dirs: readonly string[], machine: Settings, projec
 	const modules = moduleFolders(dirs).map((name) => entryOf(dirs, name, moduleSwitches(name, project, machine)));
 	const known = new Set(modules.map((module) => module.name));
 	const core = new Set(namesOn({ modules }, 'core'));
-	const unknown = (names: readonly string[], turnsOn: string) => names.filter((name) => !known.has(standIn(name))).map((name) => `${turnsOn} '${name}', and no Module folder holds it`);
+	const unknownIn = (names: readonly string[], by: UnknownModule['by']) => names.filter((name) => !known.has(standIn(name))).map((name) => ({ name, by }));
+	const unknown = [...unknownIn(machine.modules, 'machine'), ...unknownIn(project?.file?.modules ?? [], 'project')];
 	return {
 		modules,
-		problems: [...unknown(machine.modules, 'the machine settings turn on'), ...unknown(project?.file?.modules ?? [], `${PROJECT_FILE} turns on`)],
+		unknown,
+		problems: unknown.map(({ name, by }) => `${by === 'machine' ? 'the machine settings turn on' : `${PROJECT_FILE} turns on`} '${name}', and no Module folder holds it`),
 		notice: listNotice([machineList(machine), projectList(project)], (name) => core.has(name)),
 	};
 }

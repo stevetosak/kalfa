@@ -60,7 +60,7 @@ const OPERATOR_USER_SETTINGS = {
 const HOME_FILES: Record<string, string> = {
 	[USER_SETTINGS]: `${JSON.stringify(OPERATOR_USER_SETTINGS)}\n`,
 	// The machine's own Modules: their approvals go into the user settings.
-	'.config/kalfa/config.yaml': 'schema: 1\nmodules: [smoke]\n',
+	'.config/kalfa/config.yaml': 'schema: 1\nmodules: [smoke]\nmodules-off: [agents, memory, sync]\n',
 };
 
 const SMOKE_MODULE: Record<string, string> = {

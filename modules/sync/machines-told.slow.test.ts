@@ -207,5 +207,5 @@ test('without a sync list the command names this machine alone, in use, and no s
 	assert.deepEqual(JSON.parse((await kalfa(one, there, ['sync', 'machines', '--json'])).out), { schema: 2, syncs: false, machines: [{ name: 'one', here: true, 'in-use': true }], problems: [] });
 	const stdin = JSON.stringify({ session_id: 's', transcript_path: join(there, 'none.jsonl'), cwd: there, hook_event_name: 'SessionStart', source: 'startup' });
 	assert.doesNotMatch((await kalfa(one, there, ['setup', 'hook', 'claude', 'session.start'], { stdin })).out, /Held on|Machine /);
-	assert.match((await kalfa(one, there, ['sync', 'forget', 'two'])).err, /the Module sync is off here/);
+	assert.match((await kalfa(one, there, ['sync', 'forget', 'two'])).err, /this machine does not sync, so it knows no other one/);
 });

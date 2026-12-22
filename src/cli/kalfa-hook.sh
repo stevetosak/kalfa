@@ -6,8 +6,8 @@
 # matches the table's filter for it, if it has one, or the session's context is
 # at least the table's size for it (read by the Adapter's probe).
 # The table: in a repository with kalfa.yaml, its own (the machine's Modules
-# and the project's); elsewhere the machine's, and none at all when the machine
-# settings do not exist. A missing table, or one older than a file it is made
+# and the project's); elsewhere the machine's, which is there without machine
+# settings too, since some Modules are on by default. A missing table, or one older than a file it is made
 # from, starts Node, and Node writes it again (`-nt` compares whole seconds in
 # bash 3.2, the bash of macOS; isTableFresh in core/fast-path.ts does too). The session's wake marker for
 # the event (.kalfa/wake/<event>.<session>, set by a handler) starts Node once;
@@ -95,8 +95,8 @@ if [[ -e $root/.git && -f $root/kalfa.yaml ]]; then
 	table=$root/.kalfa/events
 	[[ $table -nt $root/kalfa.yaml ]] || run "$@"
 else
-	[[ -f $config ]] || exit 0
 	table=${XDG_CACHE_HOME:-$HOME/.cache}/kalfa/events
+	[[ -f $table ]] || run "$@"
 fi
 [[ ! -f $config || $table -nt $config ]] || run "$@"
 # The probe prints the context size, 0 when no Module acts on this session

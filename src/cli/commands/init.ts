@@ -22,16 +22,16 @@ import { requireProject } from '../project.ts';
 const DEFAULT_PLANS = 'docs/**/*.md';
 
 /**
- * The Modules the machine settings turn on in every repository, a chosen one
+ * The Modules that are on in every repository of this machine, a chosen one
  * among them (a personal Module never goes in a committed file), and the
  * others the project can still choose.
  */
 function moduleChoiceLines(catalog: ModuleCatalog, chosen: readonly string[]): string[] {
-	const machine = namesOn(catalog, 'machine');
+	const machine = [...namesOn(catalog, 'machine'), ...namesOn(catalog, 'default')].sort();
 	const others = catalog.modules.filter((module) => module.kind !== 'core').map((module) => module.name).filter((name) => !machine.includes(name) && !chosen.includes(name));
 	return [
-		`On in every repository (machine settings): ${machine.length ? machine.join(', ') : 'none'}`,
-		...chosen.filter((name) => machine.includes(name)).map((name) => `note: the machine settings turn ${name} on already; name it in ${PROJECT_FILE} only to turn it on for everyone who works here`),
+		`On in every repository of this machine: ${machine.length ? machine.join(', ') : 'none'}`,
+		...chosen.filter((name) => machine.includes(name)).map((name) => `note: ${name} is on already on this machine; name it in ${PROJECT_FILE} only to turn it on for everyone who works here`),
 		`You can turn on here: ${others.length ? `${others.join(', ')} (kalfa setup modules says what each does)` : 'none'}`,
 	];
 }

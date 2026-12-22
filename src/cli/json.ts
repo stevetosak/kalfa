@@ -383,19 +383,93 @@ export interface RequestDetailJson extends RequestJson {
 	messages: RequestMessageJson[];
 }
 
-/** `kalfa setup modules --json`: `{ schema, modules: ModuleJson[], problems: string[] }`. */
+/**
+ * `kalfa setup modules --json`: `{ schema, modules: ModuleJson[], unknown:
+ * UnknownModuleJson[], problems: string[] }`; `problems` says `unknown` in words.
+ */
 export interface ModuleJson {
 	name: string;
 	/** The absolute path of the Module folder that holds it. */
 	folder: string;
 	/** Absent when the Module has a problem. */
 	description?: string;
-	/** What turns it on here: `core` for a core Module, which is always on, the machine settings and the project file; empty when it is off. */
+	/** What turns it on here: `core` for a core Module, which is always on, `machine` for the machine settings, `default` where these say nothing of a default Module, and `project` for the project file; empty when it is off. */
 	on: ModuleSwitch[];
+	/** Whether it is a default Module: with an empty `on`, a person turned it off. */
+	default: boolean;
+	/** Whether kalfa recommends to turn it on for the machine, whether it is on or not; absent for a core and a default Module, and for one that does not say. */
+	advice?: { recommended: boolean; why: string };
+	/** Only for a Module that does nothing before a setup of its own, such as sync: whether it was made, and the command that makes it. How well the sync then works is in `kalfa sync machines --json`. */
+	setup?: { done: boolean; command: string };
 	problem?: string;
 }
 
-export const moduleJson = ({ name, folder, description, on, problem }: ModuleEntry): ModuleJson => ({ name, folder, description, on, problem });
+/** A name in a list of Modules that no Module folder holds. */
+export interface UnknownModuleJson {
+	name: string;
+	/** The machine settings or the project file. */
+	by: 'machine' | 'project';
+}
+
+export const moduleJson = ({ name, folder, description, on, isDefault, advice, problem }: ModuleEntry, setup?: ModuleJson['setup']): ModuleJson => ({ name, folder, description, on, default: isDefault, advice, setup, problem });
+
+/** `kalfa setup enable --json` and `kalfa setup disable --json`, the same with `--dry-run`. A refusal is a RefusalJson. */
+export interface ModuleChangeJson {
+	action: 'enable' | 'disable';
+	/** Its name of today, also when it was called by an old one. */
+	module: string;
+	/** Whether the settings differ from what was asked for; false when there was nothing to do. */
+	changes: boolean;
+	/** Whether the change was written: never with `--dry-run`. */
+	written: boolean;
+	/** The absolute path of the machine settings. */
+	settings: string;
+	/** What turns the Module on here after the change, as in ModuleJson; `project` stays, since only the machine settings change. */
+	on: ModuleSwitch[];
+	/** What a person should know, each in one line. */
+	notes: string[];
+	/** The command that has to follow the change; absent when nothing changes. */
+	next?: string;
+}
+
+/** `kalfa agents add --json` and `kalfa agents remove --json`, the same with `--dry-run`. A refusal is a RefusalJson. */
+export interface AgentChangeJson {
+	action: 'add' | 'remove';
+	/** Whether the change was written: never with `--dry-run`. */
+	written: boolean;
+	/** The Agent as it is after `add`, or was before `remove`. */
+	agent: AgentJson;
+	/** The absolute path of the registry that has or had it. */
+	registry: string;
+	/** Whether that registry goes to the Operator's other machines. */
+	shared: boolean;
+	notes: string[];
+}
+
+/** Why one of the four commands above did not do it. A new reason can come, so a reader shows `message` for one it does not know. */
+export type RefusalReason = 'owned' | 'name-taken' | 'no-name' | 'no-repository' | 'no-key' | 'unknown-agent' | 'two-agents' | 'live-threads' | 'unknown-module' | 'core-module' | 'broken-module' | 'other';
+
+/** With the exit code 1: `{ schema, action, written: false, refused: RefusalJson }`. Nothing was written; stderr has the message too. A command line that is wrong has no document: it exits 2 with the usage on stderr. */
+export interface RefusalJson {
+	reason: RefusalReason;
+	/** For a person: the cause, and in further lines what to do. */
+	message: string;
+	/** `live-threads`: the ids of the request threads. */
+	threads?: string[];
+}
+
+/** `kalfa setup doctor --json`: `{ schema, version, harnesses: HarnessJson[] }`. The rest of the check is text only; the Modules are in `kalfa setup modules --json`. */
+export interface HarnessJson {
+	name: string;
+	/** The absolute path of its user settings, which kalfa setup install writes. */
+	settings: string;
+	/** Whether kalfa setup install ran for it and no uninstall since. */
+	installed: boolean;
+	/** What kalfa setup install would change there now, each in one line; empty when it is up to date. */
+	changes: string[];
+	/** Why `changes` is not known. */
+	problem?: string;
+}
 
 const partsJson = (parts: Parts): PartJson[] => [...parts].map(([name, text]) => ({ name, text }));
 

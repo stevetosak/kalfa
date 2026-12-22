@@ -1,7 +1,7 @@
 // Every file kalfa owns carries a schema number, so a newer or older file is
 // named as such instead of failing on a field it does not know.
 import { readFileSync } from 'node:fs';
-import { parse } from 'yaml';
+import { type Document, parse } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from './errors.ts';
 
@@ -38,6 +38,9 @@ export function parseVersioned<T>(text: string, path: string, format: VersionedF
 	}
 	return result.data;
 }
+
+/** The text of a YAML file after a change, in the form that its text `before` has: no line is folded, and a list on one line keeps its blanks. */
+export const yamlText = (document: Document, before: string): string => document.toString({ lineWidth: 0, flowCollectionPadding: !/[[{][^\s\]}]/.test(before) });
 
 /** Reads and checks a versioned file; `undefined` when it does not exist. */
 export function readVersioned<T>(path: string, format: VersionedFormat<T>): T | undefined {

@@ -29,6 +29,7 @@ import type { Io } from '../../src/cli/io.ts';
 import { jsonOption, printJson } from '../../src/cli/json.ts';
 import { firstOf, plural, printDetail, printList, say } from '../../src/cli/output.ts';
 import { goOnHere, heldSide, heldThread, knowsOthers, moveSide } from './elsewhere.ts';
+import { addAgent, removeAgent } from './registry.ts';
 import { closeSessions, type DeliveryDeps, deliverAll, deliveryLine, goOnNudge, leaveEnds, nudgesOf, recordDeliveries, renudgeDue, takeNudge } from './nudge.ts';
 import { listPart, partsList, startOrchestrator, taskPart } from './orchestrator.ts';
 import { applyVerb, checkWritable, heldBy, isLive, newThreadId, noteStep, openThread, readThread, type SessionRef, type Side, scanThreads, type Thread, type Verb, writeThread } from './threads.ts';
@@ -391,12 +392,12 @@ async function show(args: string[], io: Io, hostOf: HostOf): Promise<number> {
 	return 0;
 }
 
-/** The branch of the agents Module: the registry's list, the request threads, the workers and the orchestrators. */
+/** The branch of the agents Module: the registry, the request threads, the workers and the orchestrators. */
 export const agentsCommands = (adapters: ReadonlyMap<string, Adapter>): ModuleCommands =>
 	commandGroup({
 		name: 'agents',
 		summary: 'Who owns which repository, and the requests between them',
-		commands: [listAgents, requestCommand(), workerCommand(adapters), orchestratorCommand()],
+		commands: [listAgents, addAgent, removeAgent, requestCommand(), workerCommand(adapters), orchestratorCommand()],
 	});
 
 export function requestCommand(hostOf: HostOf = agentHostOf): CommandGroup {

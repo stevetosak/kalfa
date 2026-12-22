@@ -70,6 +70,18 @@ export function homeOfKey(env: NodeJS.ProcessEnv, key: string): string {
 	return homes && listShares(homes.list, key) ? homes.shared : memoryHome(env);
 }
 
+/** Every home of this machine: the one there is, or the Shared one and the Local one. */
+export function allHomes(env: NodeJS.ProcessEnv): readonly string[] {
+	const homes = twoHomes(env);
+	return homes ? [homes.shared, homes.local] : [memoryHome(env)];
+}
+
+/** Runs a change that reads every home of this machine and writes to one of them. */
+export function withEveryHomeLocked<T>(env: NodeJS.ProcessEnv, change: () => T, ...sync: T extends PromiseLike<unknown> ? [never] : []): T {
+	const homes = twoHomes(env);
+	return homes ? withHomesLock<T>(homes, change, ...sync) : withHomeLock<T>(memoryHome(env), change, ...sync);
+}
+
 /** Runs a change of both homes under both locks, always taken in this order, so two such changes never wait for each other. */
 export function withHomesLock<T>({ shared, local }: Pick<TwoHomes, 'shared' | 'local'>, change: () => T, ...sync: T extends PromiseLike<unknown> ? [never] : []): T {
 	return withHomeLock<T>(shared, () => withHomeLock<T>(local, change, ...sync), ...sync);

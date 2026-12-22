@@ -9,7 +9,7 @@
 import { fitContext, type ModuleContext } from './context-fit.ts';
 import type { Background, CoreEvent, DispatchResult, HandlerResult } from './events.ts';
 import { BLOCKING_EVENTS, contextText, STOPPING_EVENTS } from './events.ts';
-import { currentNames, listNotice, machineList, projectList } from './listed-modules.ts';
+import { currentNames, defaultsOn, listNotice, machineList, projectList } from './listed-modules.ts';
 import { CORE_MODULE, type HandlerContext, handlesEvent, type ModuleDefinition } from './modules.ts';
 import { isPrivateDirIgnored } from './private-dir.ts';
 import { setWake, takeWake } from './wake.ts';
@@ -18,13 +18,14 @@ const coreNames = (registry: ReadonlyMap<string, ModuleDefinition>) => [...regis
 
 /**
  * The Modules that run in this context, each once: the Core, the core Modules,
- * then the machine's own Modules, then those the project file adds.
+ * then the machine's own Modules, then those the project file adds, then the
+ * default ones that no list names, so a list keeps its order.
  */
 export function activeModules(
 	registry: ReadonlyMap<string, ModuleDefinition>,
 	context: Pick<HandlerContext, 'project' | 'settings'>,
 ): { modules: ModuleDefinition[]; unknown: string[] } {
-	const names = new Set([CORE_MODULE, ...coreNames(registry), ...currentNames([...context.settings.modules, ...(context.project?.file?.modules ?? [])])]);
+	const names = new Set([CORE_MODULE, ...coreNames(registry), ...currentNames([...context.settings.modules, ...(context.project?.file?.modules ?? [])]), ...defaultsOn(context.settings).filter((name) => registry.has(name))]);
 	const modules: ModuleDefinition[] = [];
 	const unknown: string[] = [];
 	for (const name of names) {

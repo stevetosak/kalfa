@@ -68,7 +68,7 @@ test("the machine's name is the setting, else the first label of the hostname, a
 
 	const one = machine('');
 	const out = factLines((await one.ok(one.local, ['doctor'])).out);
-	assert.match(out, /^sync: this machine: box \(machine: in the machine settings; after a change of it, the sessions and Sections written before count as those of another machine\)\n {2}no sync list, so one Memory home and nothing is shared$/m);
+	assert.match(out, /^sync: this machine: box \(machine: in the machine settings; after a change of it, the sessions and Sections written before count as those of another machine\)\n {2}no sync list, so one Memory home and nothing is shared: the sync is not set up \(kalfa sync init\)$/m);
 	assert.match(out, /^Memory home: \S+\/kalfa\/memory \(none yet; the first write makes it\)$/m);
 });
 

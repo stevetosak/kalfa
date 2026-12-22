@@ -6,7 +6,7 @@
 // is the Operator's alone is refused in an agent's shell.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { plannerModule } from '../modules/planner/handlers.ts';
@@ -223,13 +223,15 @@ test("what is the Operator's alone is refused in an agent's shell", async () => 
 	assert.ok(plannerModule.failClosed.includes('command.before'));
 });
 
-test('the shim starts Node for what is refused in every folder, with no settings and no table, and not for other commands', () => {
+test('the shim starts Node for what is refused in every folder, with no settings and an empty table, and not for other commands', () => {
 	const dir = tempDir();
 	const shim = shimIn(dir);
 	const stub = join(dir, 'node-stub');
 	writeFileSync(stub, '#!/bin/sh\necho ran\n');
 	chmodSync(stub, 0o755);
 	const env = { ...process.env, KALFA_NODE: stub, XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache'), XDG_DATA_HOME: join(dir, 'data') };
+	mkdirSync(join(dir, 'cache', 'kalfa'), { recursive: true });
+	writeFileSync(join(dir, 'cache', 'kalfa', 'events'), '');
 	const starts = (cwd: string, command: string) => execFileSync('bash', [shim, 'claude', 'command.before'], { cwd, env, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }) !== '';
 	for (const cwd of [tempDir(), tempRepo()]) {
 		for (const [command] of REFUSED) assert.ok(starts(cwd, command), command);

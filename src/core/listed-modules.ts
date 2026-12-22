@@ -14,6 +14,27 @@ export const standIn = (name: string): string => (Object.hasOwn(GONE_MODULES, na
 /** The Modules that a list turns on, each once and by its name of today. */
 export const currentNames = (listed: readonly string[]): string[] => [...new Set(listed.map(standIn))];
 
+/** The Modules that are on where the machine settings do not say otherwise: the Operator's main way to work. */
+export const DEFAULT_MODULES: readonly string[] = ['agents', 'memory', 'sync'];
+
+export const isDefaultModule = (name: string): boolean => DEFAULT_MODULES.includes(name);
+
+/**
+ * A sync that is set up is on by its name alone, which `kalfa sync init` writes:
+ * where the name is gone, a person took it out, and this Module sends the memory
+ * of the machine to a remote.
+ */
+const isOnByNameAlone = (name: string, machine: Settings): boolean => name === 'sync' && machine.settings?.[name] !== undefined;
+
+/** The default Modules that the machine settings do not turn off. */
+export function defaultsOn(machine: Settings): string[] {
+	const off = currentNames(machine['modules-off'] ?? []);
+	return DEFAULT_MODULES.filter((name) => !off.includes(name) && !isOnByNameAlone(name, machine));
+}
+
+/** The Modules that are on in every repository of this machine, but for the core ones: those the settings name, then the defaults. */
+export const machineModules = (machine: Settings): string[] => [...new Set([...currentNames(machine.modules), ...defaultsOn(machine)])];
+
 /** A list of Modules to turn on, with the words for where it stands. */
 export interface ModuleList {
 	where: string;

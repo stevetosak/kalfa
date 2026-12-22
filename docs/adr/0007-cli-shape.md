@@ -135,3 +135,25 @@ and the check for a Module that is off. The planner of ADR 0006 then adds
 names and the Note together. The new output goes Module by Module beside it, with
 the planner's commands last, so that two branches do not change the same files. With
 the planner first, `note` would have had an old name from its first day.
+
+## Amendment 2026-12-22: the setup without an edited file
+
+The Operator decided that `agents`, `memory` and `sync` are on where the machine
+settings do not say otherwise, because they are the main way of work, and that the
+other Modules are recommended or not, each with a reason in its `module.yaml`
+(`advice`). A list that can only say "on" cannot keep a "no" to such a Module, so
+the settings have a second list, `modules-off`. The settings that exist stay valid.
+One case needed care: a sync that is set up is on by its name alone, since settings
+with a remote and no `sync` in `modules` are those of a person who took it out, and
+an update must not start to send that machine's memory again.
+
+`kalfa setup enable` and `kalfa setup disable` change the machine settings, and
+`kalfa agents add` and `kalfa agents remove` change the Agent registry. Who may call
+them is a right, as for the release of a request: they are the Operator's, with
+booster as the caller after their yes, and an agent's shell is refused them. The
+refusal is in the Core, because the Module `agents` can be off and `setup` has no
+Module folder. For the same reason `agents add` and `agents remove` run with their
+Module off.
+
+With `--json` each of the four gives one document, the same for `--dry-run` and for
+the change, and a refusal is a document too, with a reason that a program can read.

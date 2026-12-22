@@ -75,11 +75,11 @@ test('init names the Modules the machine settings turn on, the ones the project 
 	const out = await run(initCommand(adapters, () => [folder]), gitRepo(), ['--module', 'infra', '--module', 'meter', '--dry-run'], { HOME: home });
 	assert.match(
 		out.out,
-		/\nModules\nOn in every repository \(machine settings\): guardrails, meter\nnote: the machine settings turn meter on already; name it in kalfa\.yaml only to turn it on for everyone who works here\nYou can turn on here: docs \(kalfa setup modules says what each does\)\n\ndry run: nothing was written$/,
+		/\nModules\nOn in every repository of this machine: guardrails, meter\nnote: meter is on already on this machine; name it in kalfa\.yaml only to turn it on for everyone who works here\nYou can turn on here: docs \(kalfa setup modules says what each does\)\n\ndry run: nothing was written$/,
 	);
 
 	const bare = await run(init, gitRepo(), ['--dry-run']);
-	assert.match(bare.out, /\nOn in every repository \(machine settings\): none\nYou can turn on here: guardrails \(kalfa setup modules says what each does\)\n/);
+	assert.match(bare.out, /\nOn in every repository of this machine: none\nYou can turn on here: guardrails \(kalfa setup modules says what each does\)\n/);
 });
 
 test('init offers no core Module and refuses one by name, also by a name of it that is gone', async () => {
@@ -204,8 +204,8 @@ test('doctor lists the Module folders and flags a missing one and a Module in tw
 test('doctor names the Modules that the machine settings turn on', async () => {
 	const doctor = doctorCommand(adapters, () => [modulesDir], () => checkout());
 	const home = tempDir();
-	assert.match(factLines((await run(doctor, tempDir(), [], { HOME: home })).out), /machine settings: .*config\.yaml \(not found, defaults\); Modules: none\n/);
+	assert.match(factLines((await run(doctor, tempDir(), [], { HOME: home })).out), /machine settings: .*config\.yaml \(not found, defaults\); Modules: none; on by default: agents, memory, sync\n/);
 	mkdirSync(join(home, '.config/kalfa'), { recursive: true });
 	writeFileSync(join(home, '.config/kalfa/config.yaml'), 'schema: 1\nmodules: [guardrails, meter]\n');
-	assert.match(factLines((await run(doctor, tempDir(), [], { HOME: home })).out), /machine settings: .*config\.yaml; Modules: guardrails, meter\n/);
+	assert.match(factLines((await run(doctor, tempDir(), [], { HOME: home })).out), /machine settings: .*config\.yaml; Modules: guardrails, meter; on by default: agents, memory, sync\n/);
 });

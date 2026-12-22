@@ -42,7 +42,7 @@ test('a Module that the tree shows as always on is a core Module, or has no Modu
 test('kalfa --help names the Modules by whether they are on, and no command of an agent', async () => {
 	const { code, out } = await run(['--help'], machineWith('memory', 'requests'));
 	assert.equal(code, 0);
-	assert.match(out, /\nAlways on\n {2}planner {3}.*\n {2}setup .*\n {2}rules .*\n\nOn here\n {2}agents .*\n {2}memory .*\n\nOff here\n {2}herdr /);
+	assert.match(out, /\nAlways on\n {2}planner {3}.*\n {2}setup .*\n {2}rules .*\n\nOn here\n {2}agents .*\n {2}memory .*\n {2}sync .*\n\nOff here\n {2}herdr /);
 	assert.match(out, /\n {2}defer list /);
 	assert.doesNotMatch(out, /defer add|\n {2}notes /);
 	assert.match(out, /\nkalfa --help --agent +also what agents and programs run$/);
@@ -78,15 +78,16 @@ test('the help of a command has its usage, with its Module off too', async () =>
 });
 
 test('a command of a Module that is off is refused with the way to turn it on, but for those that say otherwise', async () => {
-	const { code, out, err } = await run(['herdr', 'board']);
+	const off = { HOME: tempRepo({ '.config/kalfa/config.yaml': 'schema: 1\nmodules-off: [agents, memory, sync]\n' }) };
+	const { code, out, err } = await run(['herdr', 'board'], off);
 	assert.deepEqual([code, out], [1, '']);
-	assert.equal(err, 'kalfa herdr board: the Module herdr is off here\nTurn it on: add herdr to modules: in kalfa.yaml, or in the machine settings');
+	assert.equal(err, 'kalfa herdr board: the Module herdr is off here\nTurn it on: kalfa setup enable herdr for this machine, or add herdr to modules: in kalfa.yaml');
 	for (const { name, module, command } of entries.filter((entry) => entry.module && !entry.module.core && !entry.command.runsOff)) {
-		assert.match((await run([...name.split(' '), '--bogus'])).err, new RegExp(`^kalfa ${name}: the Module ${module!.name} is off here\n`), command.summary);
+		assert.match((await run([...name.split(' '), '--bogus'], off)).err, new RegExp(`^kalfa ${name}: the Module ${module!.name} is off here\n`), command.summary);
 	}
 	assert.deepEqual(
 		entries.filter(({ command }) => command.runsOff).map(({ name }) => name),
-		['agents list', 'meter usage', 'meter reset-wait', 'guardrails pre-push', 'sync now', 'sync init', 'sync add', 'sync machines', 'sync drop', 'sync export', 'sync import', 'sync background'],
+		['agents list', 'agents add', 'agents remove', 'meter usage', 'meter reset-wait', 'guardrails pre-push', 'sync now', 'sync init', 'sync add', 'sync machines', 'sync drop', 'sync export', 'sync import', 'sync background'],
 	);
 	assert.equal((await run(['agents', 'list'])).code, 0);
 });

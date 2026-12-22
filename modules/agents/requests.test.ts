@@ -9,6 +9,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { readLine } from '../../src/core/line-of-work.ts';
 import { memoryHome } from '../../src/core/memory/homes.ts';
 import { homeLockPath } from '../../src/core/memory/home-lock.ts';
+import { editSettings, turnOff } from '../../src/core/settings-edit.ts';
 import { readRecord } from '../../src/core/task-store.ts';
 import { resultsDir } from '../../src/core/waiting-results.ts';
 import { gitRepo, otherNames } from '../../test/helpers.ts';
@@ -427,6 +428,7 @@ test("a worker start is refused where its close could not report, or where the w
 test("a worker start is refused when the agents Module is off in the worker's repository", async () => {
 	const { base, app, infra } = machine('[]');
 	for (const dir of [app, infra]) writeFileSync(join(dir, 'kalfa.yaml'), 'schema: 1\nmodules: [agents]\n');
+	editSettings(base, (settings) => turnOff(settings, 'agents'));
 	const repo = cloned();
 	const main = inSession(base, 'i1');
 	const { host } = fakeHost([{ id: 'i1', dir: infra, agent: 'infra', role: 'main' }], { 'github.com/o/infra': repo.main });

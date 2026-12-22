@@ -1,9 +1,11 @@
 // The sync Module's settings, `settings.sync`, and whether this machine syncs.
 // They are read from the machine settings alone: `kalfa.yaml` is in a
 // repository, and none of those may say where this machine's memory goes (ADR
-// 0004). `kalfa sync init` writes them and turns the Module on.
+// 0004). `kalfa sync init` writes them and turns the Module on
+// where the Operator had turned it off; before that it is on and does nothing.
 import { z } from 'zod';
 import { KalfaError } from '../../src/core/errors.ts';
+import { machineModules } from '../../src/core/listed-modules.ts';
 import { loadSettings, type Settings, settingsPath } from '../../src/core/settings.ts';
 import { parseRemote, type Remote } from './remote.ts';
 
@@ -38,11 +40,16 @@ export function configuredTarget(env: NodeJS.ProcessEnv, settings: Settings = lo
 	return { remote: parseRemote(remote), key, ...(idle && { idleMs: idle * 60_000 }) };
 }
 
-/** Whether a machine syncs: the Module is on in the machine settings, with a sync list and settings of its own. It does not check these. */
-export const isSyncOn = (settings: Settings): boolean => settings.modules.includes(SYNC_MODULE) && settings['sync-list'] !== undefined && settings.settings?.[SYNC_MODULE] !== undefined;
+/** Whether `kalfa sync init` made the sync list and the Module's own settings. It does not check these. */
+export const isSetUp = (settings: Settings): boolean => settings['sync-list'] !== undefined && settings.settings?.[SYNC_MODULE] !== undefined;
 
-/** The target of a machine that syncs: the Module is on in the machine settings and has a remote. */
+const isOnHere = (settings: Settings): boolean => machineModules(settings).includes(SYNC_MODULE);
+
+/** Whether a machine syncs: the Module is on for the machine and set up. */
+export const isSyncOn = (settings: Settings): boolean => isOnHere(settings) && isSetUp(settings);
+
+/** The target of a machine that syncs: the Module is on for the machine and has a remote. */
 export function syncTarget(env: NodeJS.ProcessEnv): SyncTarget | undefined {
 	const settings = loadSettings(env);
-	return settings.modules.includes(SYNC_MODULE) ? configuredTarget(env, settings) : undefined;
+	return isOnHere(settings) ? configuredTarget(env, settings) : undefined;
 }
