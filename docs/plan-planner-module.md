@@ -62,7 +62,11 @@ This part changes no file of the Memory home.
 - [x] **kalfa: the Module `planner`** with what `modules/plans/` holds now. A short list of names that are gone maps `plans` to `planner`; the CLI's Plan needs the same list for `requests`, which becomes `agents`, and whichever step comes first builds it. The Dispatcher at a session start, `kalfa doctor`, `kalfa build`, `kalfa install` and `kalfa module list` turn it into the notice.
 - [x] **kalfa: the Plan, Task and Recap parts of the session report go to the Module**, with the continue word, the compaction handlers and the task list. The order of the report and what gives way to the harness's cap stay as they are; a test compares the report before and after. The Core's report takes these parts from the Module instead of a second handler giving them, because the room for the memory follows from their length and the Recap comes first. The count of the deferred items follows the report directly; before, its place was that of `plans` in the list.
 - [x] **kalfa: the terms and the older ADRs.** `CONTEXT.md` gets Core Module, Optional Module and Planner. ADR 0001, 0002 and 0004 point to ADR 0006 where it changes them.
-- [ ] **Operator: `plans` leaves the machine settings** of both machines, once this kalfa runs there, and the links to the three skills in `~/.claude/skills` go from `modules/plans/skills/` to `modules/planner/skills/`. Nothing breaks before that: `modules/plans/skills` stays as a link until then, and goes after it.
+
+`plans` stays in the machine settings, and the links to the three skills in
+`~/.claude/skills` stay on `modules/plans/skills/`, until part 8. The new kalfa accepts
+both, since `modules/plans/skills` is a link to the new folder, and the old kalfa needs
+both on the way back.
 
 ## 3. kalfa reads both forms and writes the new one
 
@@ -91,10 +95,12 @@ start once the JSON shapes of part 3 are merged.
 
 **Done when:** booster's tests run the board against a real kalfa in a place with the form 1 and in one with the form 2, with every action of the board in both; a write that fails or times out loses no text and adds no second Note; a change from outside shows on the board within a second or two; a card that an agent got before the move is not given again after it; booster's checks pass.
 
-- [ ] **booster: read through `kalfa planner note list`.** The folders are watched only as a sign to ask again. A Note without words, one with an id that is a slug, one of the Personal layer and the state `dropped` all have a way to be drawn.
-- [ ] **booster: write through `kalfa planner note apply`** where the form is 2. A change shows at once, a stale base is made again on the current Note, and a text waits in the state folder until kalfa has answered.
-- [ ] **booster: its own block** with its schema number, and the asides and starts where they are now.
-- [ ] **booster: `booster card`** shapes and links through kalfa, with the rights of an agent. What only the board knows (`wait`, the marks, the pull request) stays there. The sort no longer sets a Note to `deferred` by itself; one that it finds no place for stays in the inbox.
+- [x] **booster: read through `kalfa planner note list`.** The folders are watched only as a sign to ask again. A Note without words, one with an id that is a slug, one of the Personal layer and the state `dropped` all have a way to be drawn.
+- [x] **booster: write through `kalfa planner note apply`** where the form is 2. A change shows at once, a stale base is made again on the current Note, and a text waits in the state folder until kalfa has answered.
+- [x] **booster: its own block** with its schema number, and the asides and starts where they are now.
+- [x] **booster: `booster card`** shapes and links through kalfa, with the rights of an agent. What only the board knows (`wait`, the marks, the pull request) stays there. The sort no longer sets a Note to `deferred` by itself; one that it finds no place for stays in the inbox.
+
+All four are on booster's main, the last of them at `23a1cc2`.
 
 ## 6. The releases, and the move
 
@@ -106,29 +112,33 @@ syncs when it is next used.
 
 **Done when:** the machine in use runs the kalfa of parts 2 to 4 and the booster of part 5; the counts after the move equal those before it; no card was given to an agent a second time; and the second machine, once it is used again, shows the same Notes.
 
-- [ ] **The request on the cards that lost their topic is done** (booster, from the memory sync), so the move does not carry an open fault along.
-- [ ] **Operator: kalfa on the machine in use.**
-- [ ] **Operator: booster on the machine in use**, with its core restarted.
-- [ ] **Session with the Operator: the dry run on the live homes.** It counts again, since the 55 cards, 5 topics and 30 items of 2026-12-18 will have changed. The Operator looks at the list by id and title on their own screen.
-- [ ] **Session with the Operator: the move** with `--yes`, while nobody uses the board and no sort runs. Then the count, and a look at the board.
+- [x] **The request on the cards that lost their topic is done** (booster, from the memory sync), so the move does not carry an open fault along. The repair is booster `9533861`.
+- [x] **Operator: kalfa on the machine in use.** `f875d76`, on 2026-12-22. An install of kalfa in its main checkout ends with `kalfa setup build`: git ignores `.claude/` there, so a pull does not renew the project's rules file or the copies of the planner's skills.
+- [x] **Operator: booster on the machine in use**, with its core restarted. The code of `23a1cc2`, built as `0923669`, which differs from it in pages only; the core was restarted on 2026-12-22.
+- [x] **Session with the Operator: the dry run on the live homes.** It counts again, since the 55 cards, 5 topics and 30 items of 2026-12-18 will have changed. The Operator looks at the list by id and title on their own screen.
+- [x] **Session with the Operator: the move** with `--yes`, while nobody uses the board and no sort runs. Then the count, and a look at the board. On 2026-12-22, 65 cards and 31 deferred items became 96 Notes: 34 `inbox`, 36 `deferred`, 2 `ready`, 24 `done`. The 5 topics moved with them. The dry run just before the move and the list after it give the same counts.
 - [ ] **Operator, when the second machine is next used: kalfa and booster there, then a sync**, and `kalfa planner note list --everywhere --all` gives the same ids and states there.
 
 ## 7. The proof
 
 **Done when:** each line below was seen live, and the Task Record names the ids.
 
-- [ ] A Note that the Operator writes in booster shows in `kalfa planner note list`, and one that an agent adds in kalfa shows on the board.
-- [ ] `/defer` gives a Note that stands among the deferred ones on the board, with its condition.
-- [ ] An agent's try to set `ready` is refused; the Operator's move to Ready in booster starts the work once.
+- [x] A Note that the Operator writes in booster shows in `kalfa planner note list`, and one that an agent adds in kalfa shows on the board.
+- [x] `/defer` gives a Note that stands among the deferred ones on the board, with its condition. The Note of the live check was given no condition; a condition on the board is covered by booster's test against a real kalfa.
+- [x] An agent's try to set `ready` is refused; the Operator's move to Ready in booster starts the work once.
 - [ ] A change on one machine shows on the other after a sync, and a Note of a Local project or of no project does not.
+
+The first three were seen on the machine in use on 2026-12-22. The last one waits for
+the second machine.
 
 ## 8. The end of the old forms
 
 After a week or more of use, since `--back` ends here.
 
-**Done when:** no code in kalfa or booster reads or writes a card file or a deferred item in the old form, `kalfa notes` and `kalfa defer` are gone, the rules for a second writer in the Memory home are gone, and both machines run these versions; local checks pass in both repositories.
+**Done when:** no code in kalfa or booster reads or writes a card file or a deferred item in the old form, `kalfa notes` and `kalfa defer` are gone, the rules for a second writer in the Memory home are gone, `plans` is out of the machine settings, and both machines run these versions; local checks pass in both repositories.
 
 - [ ] **booster: the old way of the form 1 goes**, and with it its own reading and writing of files in the homes.
+- [ ] **Operator: `plans` leaves the machine settings** of both machines, once the new kalfa runs on both and no way back is needed, and the links to the three skills in `~/.claude/skills` go from `modules/plans/skills/` to `modules/planner/skills/`. `modules/plans/skills` goes after it.
 - [ ] **kalfa: the old readers, `migrate`, `kalfa notes`, `kalfa defer` and the four rules of ADR 0004** for files that another program writes go. This kalfa is installed after that booster.
 - [ ] **kalfa: the Task, Plan and Recap files go to `src/core/planner/`**, and their commands to `modules/planner/`. It moves files and changes nothing else, in one pull request, at a moment when no other branch works on them.
 - [ ] **kalfa: the glossary.** `CONTEXT.md` gets Note, Words and Topic, and loses Deferred item.
