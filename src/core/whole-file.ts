@@ -1,12 +1,27 @@
 // A file that is put in place in one step: a reader, and a process that is
 // killed, leave the old file or the new one, and never half of it.
-import { mkdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+
+const HALF_A_MICROSECOND = 0.5e-6;
+
+/** When a file was last written, in seconds as utimesSync takes them: a Date would cut off what is below a millisecond. */
+export const timeOf = (path: string): number => statSync(path).mtimeMs / 1000;
+
+/**
+ * Gives a file the time `at`, in seconds. On macOS some versions of Node (24.15)
+ * cut a time to the microsecond below it, and a number can lie just under the one
+ * it stands for: then each copy of a time would lose a microsecond.
+ */
+export function setTime(path: string, at: number): void {
+	utimesSync(path, at, at);
+	if (at - timeOf(path) > HALF_A_MICROSECOND) utimesSync(path, at + HALF_A_MICROSECOND, at + HALF_A_MICROSECOND);
+}
 
 function putInPlace(whole: string, path: string, content: string | Buffer, at?: number): void {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(whole, content);
-	if (at !== undefined) utimesSync(whole, at, at);
+	if (at !== undefined) setTime(whole, at);
 	renameSync(whole, path);
 }
 

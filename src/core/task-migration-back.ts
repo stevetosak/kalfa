@@ -12,10 +12,10 @@ import { filesBelow } from './files-below.ts';
 import { commitHome, homeProblems, type Layer, projectLayerOfKey } from './memory/home.ts';
 import { isShared } from './memory/homes.ts';
 import { stateDir, statePath } from './private-dir.ts';
-import { type Backup, fromCheckout, fromHome, isAsWritten, lastBackup, markUndone, readBackup, RECORD_FOLDERS, timeOf } from './task-backup.ts';
+import { type Backup, fromCheckout, fromHome, isAsWritten, lastBackup, markUndone, readBackup, RECORD_FOLDERS } from './task-backup.ts';
 import { parseRecord, withHeader } from './task-record.ts';
 import { allPlaces, isLive, lastWrite, readPlace, readRecordOf, removePlace, withTasksLock } from './task-store.ts';
-import { writeWholeLocked } from './whole-file.ts';
+import { timeOf, writeWholeLocked } from './whole-file.ts';
 
 /** A file as it goes back into `.kalfa/`. */
 interface FileBack {
