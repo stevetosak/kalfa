@@ -51,7 +51,7 @@ kalfa defer add --layer project --summary "<what>" [--when "<what brings it back
 | You | Command |
 |---|---|
 | add one, in the inbox | `kalfa planner note add --title "<what>"` |
-| shape one: title, goal, Done when, topic | `kalfa planner note change <id> --title … --goal … --done-when … --topic …` |
+| shape one: title, goal, Done when, kind of work, topic | `kalfa planner note change <id> --title … --goal … --done-when … --kind … --topic …` |
 | tie one to its Task | `kalfa planner note change <id> --task <task id>` |
 
 Only on the Operator's word:

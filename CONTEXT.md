@@ -79,6 +79,10 @@ _Avoid_: router, hook runner
 One unit of work with one goal, closed when its Definition of Done holds.
 _Avoid_: ticket, job, chunk
 
+**Kind of work**:
+What a Note or a Task may say of its work, so that the design before the build has a form that fits: small, screen, structure, direction or research. Work of which nobody said it has none.
+_Avoid_: type, category, size
+
 **Section**:
 One logical step inside a Task, recorded when it closes, with the machine it closed on, the commit that was checked out and how many commits were not pushed.
 _Avoid_: chunk, phase, step
