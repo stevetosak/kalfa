@@ -223,12 +223,20 @@ build before stay for an hour, for a process that started with it.
 
 booster on macOS needs kalfa there: its sessions load kalfa's hooks, and its
 views read kalfa's records. So this Part is ready for the go-live in Part 10. It
-needs nothing of the other Parts and can run beside them from now on; from its
-first step on, CI checks their work on macOS too.
+needs nothing of the other Parts and can run beside them.
+
+The checks on macOS run on a Mac and not in CI, since GitHub's macOS runners
+often came late or not at all. `npm run check:macos` is every one of them: the
+types, all tests, the build, and the smoke on both Node versions and in the
+environment of an app. It works on a copy of the tree with a HOME of its own, so
+it is safe in the checkout that the machine runs kalfa from. A change made on the
+Mac passes it before the merge. A change made on Linux merges on the Linux CI
+alone, and the Mac checks it before kalfa is installed there: until then a fault
+that only macOS has can be on main, but in no kalfa that a Mac runs.
 
 **Done when:** the tests and the clean-state smoke pass on macOS in CI, with the system's own bash; every Module either works there or says why it does not.
 
-- [x] A macOS job in CI, after a check that it costs nothing: `test-macos` runs the steps of the Linux job on a standard arm64 runner, which is free for a public repository (GitHub's runners reference, 2026-12-13), with `/bin` and `/usr/bin` first on PATH, so bash is the system's 3.2. Since 2026-12-18 these steps are a workflow of their own, `macos.yml`, which runs after each merge to main and each night.
+- [x] A macOS job in CI, after a check that it costs nothing: `test-macos` runs the steps of the Linux job on a standard arm64 runner, which is free for a public repository (GitHub's runners reference, 2026-12-13), with `/bin` and `/usr/bin` first on PATH, so bash is the system's 3.2. Since 2026-12-18 these steps are a workflow of their own, `macos.yml`, which runs after each merge to main and each night. On 2026-12-22 `npm run check:macos` took its place.
 - [x] The hook shim, the context probe and the status tap under bash 3.2, without `jq` where it is missing. bash 3.2 compares file times in whole seconds, so Node judges an event table the same way. Without `jq` Node starts on more events and no usage limits are saved; `kalfa doctor` says so.
 - [x] The PATH of a hook. A harness that an app started, not a shell, has `/usr/bin:/bin:/usr/sbin:/sbin`, where no Node is, and every hook failed there. `kalfa install` records where Node is, and the hooks take that one when PATH has none. `kalfa link` says when `~/.local/bin` is not on PATH, which is so on a new Mac.
 - [x] One file under two names: the temp folder is behind a symbolic link, and the file system ignores case. Paths from a session host, a link or a settings file are compared as files, in `src/core/same-path.ts`.
@@ -252,7 +260,7 @@ stand-in for booster, share one bare repository, and every act is a process of
 the built kalfa. A Task stops on one and goes on on the other and back, with a
 remote that goes away, a secret in a Section and one Task Record written on both
 sides in between; at the end every object of the remote is read. It takes one
-minute, and CI runs it on Linux and macOS after the build (`npm run test:built`), in a pull request only when the change can reach the sync.
+minute, and CI runs it after the build (`npm run test:built`), in a pull request only when the change can reach the sync.
 What it cannot show is a real host, a real harness and booster itself.
 
 The steps were rehearsed on 2026-12-14 on a copy of a real home of 2,400 files,

@@ -19,6 +19,7 @@ import { memoryHome } from '../src/core/memory/homes.ts';
 import { moduleDirs } from '../src/core/module-dirs.ts';
 import { renderRecord, type TaskHeader, type TaskRecord } from '../src/core/task-record.ts';
 import { readPlace, readRecord, removePlace } from '../src/core/task-store.ts';
+import { setTime, timeOf } from '../src/core/whole-file.ts';
 import { captureIo, factLines, gitRepo, machineNamed } from './helpers.ts';
 import { cloned, git } from './space-fixtures.ts';
 import { oldPlace, putOldRecord } from './task-fixtures.ts';
@@ -219,14 +220,20 @@ test('the way back takes along what was written since the move', async () => {
 	assert.deepEqual(JSON.parse(await ok(on, ['task', 'list', '--json'])).tasks.map((t: { id: string }) => t.id), ['feat-new', 'feat-open', 'feat-same', 'whole']);
 });
 
+/** A copy whose files have the times of the first ones, to the microsecond, which `preserveTimestamps` alone does not give on each Node. */
+function copyWithTimes(from: string, to: string): void {
+	cpSync(from, to, { recursive: true });
+	for (const file of filesBelow(from)) setTime(join(to, file), timeOf(join(from, file)));
+}
+
 /** The states a run leaves when it stops, made from a whole run: `until` says what it had done. */
 async function stoppedAfter(on: World, until: 'backup' | 'commit' | 'place'): Promise<string> {
 	const old = join(dirname(oldPlace(on.root)), 'before');
-	cpSync(oldPlace(on.root), old, { recursive: true, preserveTimestamps: true });
+	copyWithTimes(oldPlace(on.root), old);
 	await migrate(on);
 	const backup = readPlace(on.env, on.root)!.backup!;
 	rmSync(oldPlace(on.root), { recursive: true });
-	cpSync(old, oldPlace(on.root), { recursive: true, preserveTimestamps: true });
+	copyWithTimes(old, oldPlace(on.root));
 	rmSync(old, { recursive: true });
 	if (until !== 'place') removePlace(on.env, on.root);
 	if (until === 'backup') execFileSync('git', ['-C', on.home, 'reset', '-q', '--hard', 'HEAD~1']);

@@ -5,7 +5,7 @@
 // without it is no backup. It stays after the move and after the way back: the
 // Operator removes it.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
@@ -14,7 +14,7 @@ import { isProjectKey } from './memory/home.ts';
 import { MACHINE_NAME } from './settings.ts';
 import { checkoutTag } from './task-store.ts';
 import { readVersioned, type VersionedFormat } from './versioned-file.ts';
-import { writeWholeLocked } from './whole-file.ts';
+import { setTime, timeOf, writeWholeLocked } from './whole-file.ts';
 
 const backupSchema = z.strictObject({
 	schema: z.literal(1),
@@ -50,9 +50,6 @@ export const hashOf = (bytes: string | Buffer): string => createHash('sha256').u
 export const fromCheckout = ({ dir }: Pick<Backup, 'dir'>, file: string): string => join(dir, 'checkout', file);
 export const fromHome = ({ dir }: Pick<Backup, 'dir'>, file: string): string => join(dir, 'home', file);
 
-/** When a file was last written, in seconds as utimesSync takes them: a Date would cut off what is below a millisecond. */
-export const timeOf = (path: string): number => statSync(path).mtimeMs / 1000;
-
 function write({ dir, ...backup }: Backup): void {
 	writeWholeLocked(join(dir, FILE), stringify({ schema: 1, ...backup }));
 }
@@ -66,7 +63,7 @@ export function makeBackup(env: NodeJS.ProcessEnv, from: Omit<Backup, 'dir' | 'u
 	const copy = (source: string, to: string) => {
 		mkdirSync(dirname(to), { recursive: true });
 		copyFileSync(source, to);
-		utimesSync(to, timeOf(source), timeOf(source));
+		setTime(to, timeOf(source));
 	};
 	for (const file of files.checkout) copy(join(files.checkoutDir, file), fromCheckout(backup, file));
 	for (const file of files.home) copy(join(from.home, file), fromHome(backup, file));

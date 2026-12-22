@@ -2,9 +2,10 @@
 // start together.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTime, timeOf } from '../src/core/whole-file.ts';
 import { tempDir } from './helpers.ts';
 
 const MODULE = new URL('../src/core/whole-file.ts', import.meta.url).href;
@@ -32,4 +33,16 @@ test('two processes that write one file at the same moment both succeed, and lea
 	for (const { code, err } of await Promise.all(writers.map(({ end }) => end))) assert.deepEqual([code, err], [0, '']);
 	assert.match(readFileSync(path, 'utf8'), /^(?:a{1000}|b{1000})$/);
 	assert.deepEqual(readdirSync(join(dir, 'folder')), ['file']);
+});
+
+test('a time that goes from file to file stays the same', () => {
+	const [from, to] = ['from', 'to'].map((name) => join(tempDir(), name)) as [string, string];
+	for (const path of [from, to]) writeFileSync(path, '');
+	for (let ms = 0; ms < 1000; ms++) {
+		setTime(from, 1_796_292_000 + ms / 1000);
+		const first = timeOf(from);
+		setTime(to, first);
+		setTime(from, timeOf(to));
+		assert.equal(timeOf(from), first);
+	}
 });
