@@ -52,9 +52,14 @@ Operator has to act.
    - name: two machines have one name.
    - settings: the settings or the Shared home are not right.
    - other: all else.
-6. A block says its reason in one line (`reason`), since when it holds (`since`), and what a person does about it where the reason does not say so (`way-out`). For merge, file and secret it names the `files`.
+6. A block says its reason in one line (`reason`), when it began (`since`), and what a person does about it where the reason does not say so (`way-out`). For merge, file and secret it names the `files`.
+   - It is the same block, with the same `since`, while its kind and its files stay the same. Another kind or other files are a new block.
+   - A run that did not reach the remote proves nothing about a block, so the state stays blocked.
+   - An old-kalfa block ends as soon as a kalfa that knows the format runs, also without the network.
 7. The document also says whether another process is at a sync now (`busy`), when the last sync came to its end (`synced`), when the last one was tried (`tried`), when something was last taken in (`taken`), and how many commits wait (`waiting`). After a run it has the paths that changed here (`changed`) and the commits that went out (`sent`). On a machine that does not sync it says that alone (`syncs: false`).
-8. Another machine whose kalfa is too old for the Shared home is named as such: `"old-kalfa": true` in `kalfa sync machines --json`.
+   - A run without `--limit` that finds another sync at work returns at once, with `busy` and the last document.
+   - A run with `--limit` waits for that one inside the limit and then does its own work, so the run before sleep still sends the code. When the limit ends first, it says `busy`.
+8. The document also names the other machines whose kalfa is too old for the Shared home (`old-kalfa-on`), in a list that is empty when there is none. `kalfa sync machines --json` says the same of each machine, with `"old-kalfa": true`.
 9. With `--code` a run also looks for unfinished code in every checkout of the Shared projects here, so code that was edited by hand goes too. The memory goes first and the code after it, so a short limit loses the code and not the memory.
 10. Continue here goes on with an open Task whose session or code is on another machine. `kalfa agents continue --json` lists these Tasks. `kalfa agents continue <task> --json` goes on with one in a single step: the code comes, the Task moves to this machine, and a session here works on it. The click is the Operator's yes, and the Task's result goes to the Agent's main session here.
 11. A Task comes back to the session that held it here before, when that one is still open and idle in its worktree: it gets the newer code and a prompt to read the new Sections. While it is at work the step is refused. Without such a session a new one starts.
@@ -71,7 +76,7 @@ below does not need becomes a Note or a new Plan, not a new step.
 
 **Done when:** the Operator stops a Task on one machine, opens the other one and goes on with one click in booster, in both directions, with no sync command typed; a blocked sync shows its reason in booster in less than one minute after wake; both are proved on two real machines, with an old kalfa, a session that stayed open and a closed lid; the Operator picked the pictures of the sync's screen before its build and said yes to the result; all pull requests are merged in kalfa and booster with their checks green.
 
-- [ ] **1. kalfa: a run of the sync for a program.** `kalfa sync run` and `kalfa sync state` give the document of statements 3 to 7; `kalfa sync machines` names an old kalfa. Tests reach each state and kind of block.
+- [ ] **1. kalfa: a run of the sync for a program.** `kalfa sync run` and `kalfa sync state` give the document of statements 3 to 8; `kalfa sync machines` names an old kalfa. Tests reach each state and kind of block.
 - [ ] **2. kalfa: a Task that is not here starts one sync.** A command that names it takes in what the others sent, in 4 s at most, and looks again. When nothing came in, its error says why.
 - [ ] **3. booster: the syncs start by themselves.** At the core's start, wake, window focus, network return and card changes, and every 2 minutes while the window is open. A failed one runs again after a short wait.
 - [ ] **4. booster: the state on the screen.** The island shows in step, syncing, offline or blocked with its reason. A notification comes once per block; "Update kalfa" is one click. The Operator picks from pictures first.
