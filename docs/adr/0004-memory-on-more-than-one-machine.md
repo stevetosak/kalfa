@@ -429,7 +429,10 @@ Only what git and ssh say of the remote has to be read, since git ends in the sa
 way for a network that is gone and for a key that is refused
 (`modules/sync/remote.ts`). An answer that kalfa does not know is a block of the
 kind `other`, not a remote that is offline: it is told once too often then, and not
-hidden for weeks.
+hidden for weeks. Unfinished code that cannot go out, such as code with a secret in
+it, stands in a list beside the state (`code-held`) and changes none: the memory goes
+on without it, but `in-step` alone would hide it from a person who is about to
+change machines.
 
 A block belongs to the step it stops: the home here, what comes in, or what goes
 out. It ends when a sync comes past that step, and keeps the time it began while its

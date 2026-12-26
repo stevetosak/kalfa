@@ -9,6 +9,7 @@ import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { settingsPath } from '../../src/core/settings.ts';
 import { branchBlock, reasonLine, stateHere, stopBlock } from './block-here.ts';
+import { codeHeld } from './code-words.ts';
 import { commitOf, homeGit } from './home-git.ts';
 import { oldKalfaOn } from './machines.ts';
 import { syncTarget } from './settings.ts';
@@ -34,7 +35,7 @@ const blockJson = ({ kind, reason, wayOut, files, since }: Block): SyncBlockJson
 
 /** How the sync stands. `isBusy`: the caller knows that another process is at one. */
 export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson {
-	const blockedBySettings = (reason: string): SyncStateJson => ({ syncs: true, state: 'blocked', block: blockJson(ofSettings(env, reason)), busy: false, waiting: 0, 'old-kalfa-on': [] });
+	const blockedBySettings = (reason: string): SyncStateJson => ({ syncs: true, state: 'blocked', block: blockJson(ofSettings(env, reason)), busy: false, waiting: 0, 'code-held': [], 'old-kalfa-on': [] });
 	let home: string | undefined;
 	try {
 		home = syncTarget(env) && twoHomes(env)?.shared;
@@ -63,6 +64,7 @@ export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson
 		tried,
 		taken,
 		waiting,
+		'code-held': codeHeld(env),
 		'old-kalfa-on': oldKalfaOn(env, home),
 	};
 }

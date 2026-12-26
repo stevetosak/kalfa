@@ -2,31 +2,36 @@
 // a checkout where no turn ended, such as one that a person edits in, and what
 // the quick look before it must not miss (glance.ts).
 import assert from 'node:assert/strict';
-import { appendFileSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import type { SyncStateJson } from '../../src/cli/json.ts';
 import { captureIo, tempDir } from '../../test/helpers.ts';
+import { putRecord } from '../../test/task-fixtures.ts';
 import { commit, git } from './bundle-fixtures.ts';
 import { type CheckoutState, noteTurn, storedCheckouts } from './checkout-store.ts';
 import { type Place, twoPlaces } from './code-fixtures.ts';
 import { codeThere } from './code-words.ts';
+import { githubToken } from './made-up-secrets.ts';
 import { glanceAt } from './glance.ts';
 import { lookAtCheckouts } from './look.ts';
-import { run } from './run-command.ts';
+import { run, state } from './run-command.ts';
 import { refusedRead } from './sync-fixtures.ts';
+import { syncView } from './view.ts';
 
 // The session host of the machine that runs the tests is not asked.
 const bin = tempDir();
 writeFileSync(join(bin, 'booster'), "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
-async function runs({ env, app }: Place, ...args: string[]): Promise<SyncStateJson> {
+async function says(command: typeof run, { env, app }: Place, ...args: string[]): Promise<string> {
 	const io = captureIo(tempDir(), env);
-	assert.equal(await run([...args, '--json'], io, { threadsOf: () => [], outsideOf: () => [], sharedCheckouts: () => [app], writeRules: () => [], hostOf: () => undefined, ask: refusedRead }), 0);
+	assert.equal(await command(args, io, { threadsOf: () => [], outsideOf: () => [], sharedCheckouts: () => [app], writeRules: () => [], hostOf: () => undefined, ask: refusedRead }), 0);
 	assert.deepEqual(io.stderr, []);
-	return JSON.parse(io.stdout[0]!);
+	return io.stdout.join('\n');
 }
+const runs = async (place: Place, ...args: string[]): Promise<SyncStateJson> => JSON.parse(await says(run, place, ...args, '--json'));
+const stateOf = async (place: Place): Promise<SyncStateJson> => JSON.parse(await says(state, place, '--json'));
 
 /** The unfinished code that the machine hears of, by its branch. */
 const heard = ({ env }: Place) => codeThere(env).map(({ bundle }) => bundle!.branch).sort();
@@ -122,4 +127,40 @@ test('without the time for a look the code counts as the last look found it, and
 	assert.deepEqual(storedCheckouts(one.home).filter(({ hasTurn }) => hasTurn).map(({ path }) => path).sort(), [fresh, known].sort());
 	assert.deepEqual((await looks()).map(({ manifest }) => manifest!.branch).sort(), ['feat/fresh', 'feat/known']);
 	assert.notDeepEqual(stateIn(one, known)!.has, before.has);
+});
+
+test('code that cannot go out is in the document with its reason, in the words of a session start, until it goes or its checkout is gone', async () => {
+	const { one, two } = await twoPlaces();
+	const [secret, loose, gone, fine] = ['feat/secret', 'feat/loose', 'feat/gone', 'feat/fine'].map((branch) => one.worktree(branch)) as [string, string, string, string];
+	const token = githubToken();
+	writeFileSync(join(secret, 'a.txt'), `one\n${token}\n`);
+	putRecord(secret, { id: 'the-task', header: { schema: 1, goal: 'A goal', status: 'open', started: '2026-12-20', branch: 'feat/secret' }, sections: [] }, one.env);
+	git(loose, 'checkout', '-q', '--detach');
+	for (const path of [loose, gone, fine]) appendFileSync(join(path, 'a.txt'), 'more\n');
+	git(gone, 'checkout', '-q', '--detach');
+	assert.deepEqual((await runs(one))['code-held'], [], 'nobody has looked there yet');
+
+	const { state: standing, block, 'code-held': held } = await runs(one, '--code');
+	assert.deepEqual([standing, block], ['in-step', undefined]);
+	const project = 'github.com/o/app';
+	const ofSecret = { project, path: secret, branch: 'feat/secret', task: 'the-task', reason: 'the secret scan stopped it: a.txt:2 (github)' };
+	const ofLoose = { project, path: loose, reason: 'it is on no branch' };
+	const byPath = (list: SyncStateJson['code-held']) => [...list!].sort((a, b) => a.path.localeCompare(b.path));
+	assert.deepEqual(byPath(held), byPath([ofSecret, ofLoose, { ...ofLoose, path: gone }]));
+	assert.deepEqual((await stateOf(one))['code-held'], held);
+	const text = await says(state, one);
+	for (const line of syncView(one.env).held!) assert.ok(text.includes(line), line);
+	assert.equal(text.split('\n').length, 1 + held!.length);
+	assert.ok(![text, JSON.stringify(held)].some((said) => said.includes(token)));
+	assert.deepEqual((await runs(two))['code-held'], [], 'the others hear of it by themselves');
+
+	git(one.app, 'worktree', 'remove', '--force', gone);
+	assert.deepEqual(byPath((await stateOf(one))['code-held']), byPath([ofSecret, ofLoose]), 'at once, without a look');
+	mkdirSync(gone);
+	assert.equal((await stateOf(one))['code-held']!.length, 2, 'a folder is no checkout');
+	writeFileSync(join(secret, 'a.txt'), 'one\n');
+	git(loose, 'checkout', '-q', '--', 'a.txt');
+	assert.deepEqual((await runs(one))['code-held'], [], 'each run looks again at what it holds');
+	await runs(two);
+	assert.deepEqual(heard(two), ['feat/fine', 'feat/secret']);
 });

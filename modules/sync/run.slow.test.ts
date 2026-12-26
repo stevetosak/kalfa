@@ -70,7 +70,7 @@ test('a machine where nothing waits receives what another one sent, and the docu
 	assert.deepEqual(files(two), files(one));
 	const { synced, tried, taken, ...rest } = got;
 	for (const time of [synced, tried, taken]) assert.match(time!, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
-	assert.deepEqual(rest, { syncs: true, state: 'in-step', busy: false, waiting: 0, 'old-kalfa-on': [], changed: [two.path('new')], sent: 0 });
+	assert.deepEqual(rest, { syncs: true, state: 'in-step', busy: false, waiting: 0, 'code-held': [], 'old-kalfa-on': [], changed: [two.path('new')], sent: 0 });
 
 	const { changed: _, sent: __, ...state } = got;
 	assert.deepEqual(await stateOf(two), state, 'state says the same without a sync');
