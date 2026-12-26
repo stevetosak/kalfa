@@ -13,6 +13,7 @@ import { openRecord, taskId } from '../../src/cli/commands/task.ts';
 import { printList, printText, say } from '../../src/cli/output.ts';
 import { requireProject } from '../../src/cli/project.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import type { HomeSyncOf } from '../../src/core/home-sync.ts';
 import { placeOfProject } from '../../src/core/memory/homes.ts';
 import { loadProject } from '../../src/core/project.ts';
 import { loadSettings } from '../../src/core/settings.ts';
@@ -31,6 +32,8 @@ export const LIMIT_EXIT = 3;
 export interface HerdrCommandDeps {
 	launcher?: (adapter: Adapter, env: NodeJS.ProcessEnv) => Launcher;
 	limits?: (env: NodeJS.ProcessEnv) => LimitVerdict;
+	/** Brings in a Task that only another machine has. */
+	homeSyncOf?: HomeSyncOf;
 }
 
 /** The harness named by --harness, else the one this command runs in. */
@@ -67,7 +70,7 @@ function continueCommand(adapters: ReadonlyMap<string, Adapter>, deps: HerdrComm
 				force: { type: 'boolean' },
 			});
 			const project = requireProject(io);
-			const record = openRecord(project, taskId(project, values.task, io.env), io.env);
+			const record = await openRecord(project, taskId(project, values.task, io.env), io.env, deps.homeSyncOf);
 			const adapter = harness(adapters, io.env, values.harness);
 			const result = continueTask({
 				task: record.id,

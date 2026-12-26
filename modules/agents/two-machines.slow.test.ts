@@ -19,7 +19,7 @@ import { putRecord } from '../../test/task-fixtures.ts';
 import { sendMachine } from '../sync/machine-ref.ts';
 import { openPromptNote } from '../sync/machines.ts';
 import { git, type Machine, overSsh, refusedRead } from '../sync/sync-fixtures.ts';
-import { typedPath } from '../sync/sync-folder.ts';
+import { noteState, typedPath } from '../sync/sync-folder.ts';
 import { sessionStartHandler } from './handlers.ts';
 import { takeText } from './nudge.ts';
 import { readThread, type Thread, threadPath, writeThread } from './threads.ts';
@@ -47,7 +47,7 @@ interface Place {
 	thread(id: string): Thread;
 }
 
-async function twoPlaces(): Promise<{ one: Place; two: Place; bare: string }> {
+async function twoPlaces(): Promise<{ one: Place; two: Place; bare: string; mode: (mode: string) => void }> {
 	const world = await overSsh();
 	for (const name of ['app', 'infra']) {
 		const seed = gitRepo({ 'kalfa.yaml': 'schema: 1\n', '.gitignore': '.kalfa/\n' });
@@ -87,7 +87,7 @@ async function twoPlaces(): Promise<{ one: Place; two: Place; bare: string }> {
 	one.machine.write({ [registryPath('').replace(/^\//, '')]: REGISTRY });
 	await one.sync();
 	await two.sync();
-	return { one, two, bare: world.bare };
+	return { one, two, bare: world.bare, mode: world.mode };
 }
 
 /** Makes the thread as old as if it were written `minutes` ago. */
@@ -273,6 +273,37 @@ test("an orchestrator's Task goes on here with --here, and its record names both
 	assert.match(here.out, /it goes on here\.[^]*Task both exists from an earlier start/);
 	const { header } = readRecord(two.app, 'both', two.env)!;
 	assert.deepEqual([header.starter, header.session, header.goal], [named('m2', 'two'), named('new0', 'two'), 'Both']);
+});
+
+test('a Task that this machine has not heard of goes on here with --here after one sync; when that brings nothing in, a start without a goal says why and one with a goal goes on', async () => {
+	const { one, two, mode } = await twoPlaces();
+	const asMain = (place: Place, id: string) => {
+		place.sessions.push({ id, dir: place.app, agent: 'work', role: 'main' });
+		return { ...inSession(place.env, id), KALFA_AGENT: 'work', KALFA_AGENT_ROLE: 'main' };
+	};
+	const [m1, m2] = [asMain(one, 'm1'), asMain(two, 'm2')];
+	const later = () => noteState(two.machine.home, { tried: new Date(Date.now() - 11_000).toISOString() });
+	assert.equal((await worker(one.app, m1, START, one.host)).error, undefined);
+	assert.equal((await orchestrator(one.app, m1, ['--name', 'both', 'Both', '--done-when', 'it works'], one.host)).error, undefined);
+	await one.sync();
+	assert.equal(readRecord(two.app, 'feat-own', two.env), undefined);
+	later();
+	const here = await worker(two.app, m2, ['--branch', 'feat/own', '--here'], two.host);
+	assert.equal(here.error, undefined);
+	assert.match(here.out, /^Task 'feat-own' was held by booster session m1 on one; it goes on here\./);
+	assert.equal((await orchestrator(two.app, m2, ['--name', 'both', '--here'], two.host)).error, undefined, 'the same sync brought it');
+
+	assert.equal((await worker(one.app, m1, ['--name', 'look', 'Look', '--done-when', 'it is known'], one.host)).error, undefined);
+	await one.sync();
+	mode('gone');
+	later();
+	two.calls.length = 0;
+	const why = /no Task Record 'look' on this machine, and another one can have it, .* Shared home: .*Network is unreachable/;
+	assert.match((await worker(two.app, m2, ['--name', 'look', '--here'], two.host)).error!, why);
+	assert.deepEqual(two.calls, []);
+	const anew = await worker(two.app, m2, ['--name', 'look', 'Look', '--done-when', 'it is known', '--here'], two.host);
+	assert.equal(anew.error, undefined, 'no other machine holds up the work here');
+	assert.match(anew.out, new RegExp(`^${why.source}[^]*\\nTask look started`));
 });
 
 test('a worker of a thread that went on here is not started twice without a word, when the other machine still has one at its Task', async () => {

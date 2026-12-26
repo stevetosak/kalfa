@@ -19,6 +19,7 @@ import { loadProject } from '../src/core/project.ts';
 import { loadSettings } from '../src/core/settings.ts';
 import { readRecord } from '../src/core/task-store.ts';
 import { coreModule } from '../src/modules/core.ts';
+import { loadHomeSync } from '../src/modules/index.ts';
 import { plannerModule } from '../modules/planner/handlers.ts';
 import { fakeAdapter, registry } from './fakes.ts';
 import { captureIo, gitRepo, tempRepo } from './helpers.ts';
@@ -83,7 +84,7 @@ export async function request(cwd: string, env: NodeJS.ProcessEnv, args: string[
 	const io = captureIo(cwd, env, stdin);
 	try {
 		const [word, id = '', ...rest] = args;
-		const code = word === 'worker' ? await workerCommand(adapters, () => host).run(['--for', id, ...rest], io) : await requestCommand(() => host).run(args, io);
+		const code = word === 'worker' ? await workerCommand(adapters, () => host, loadHomeSync).run(['--for', id, ...rest], io) : await requestCommand(() => host).run(args, io);
 		return { code, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: undefined as string | undefined };
 	} catch (error) {
 		if (error instanceof KalfaError) return { code: 1, out: io.stdout.join('\n'), err: io.stderr.join('\n'), error: error.message };
@@ -108,8 +109,8 @@ const starts = (command: (hostOf: HostOf) => Command) => async (cwd: string, env
 };
 
 /** `kalfa agents worker` and `kalfa agents orchestrator`, run in `cwd`. */
-export const worker = starts((hostOf) => workerCommand(adapters, hostOf));
-export const orchestrator = starts(orchestratorCommand);
+export const worker = starts((hostOf) => workerCommand(adapters, hostOf, loadHomeSync));
+export const orchestrator = starts((hostOf) => orchestratorCommand(hostOf, loadHomeSync));
 
 export const ownArgs = (branch = 'feat/own') => ['--branch', branch, 'Make', 'my change', '--done-when', 'it is merged'];
 

@@ -17,6 +17,6 @@ export function plannerCommands(adapters: ReadonlyMap<string, Adapter>, registry
 		name: PLANNER,
 		core: registry.get(PLANNER)?.kind === 'core',
 		summary: 'Tasks, Plans, and where the work stands',
-		commands: [recapCommand, taskCommand(adapters, registry, nameThreads, homeSyncOf), planCommand, sectionCommand(adapters, registry), noteCommand],
+		commands: [recapCommand, taskCommand(adapters, registry, nameThreads, homeSyncOf), planCommand, sectionCommand(adapters, registry, homeSyncOf), noteCommand],
 	});
 }

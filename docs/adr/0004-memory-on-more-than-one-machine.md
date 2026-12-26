@@ -468,6 +468,19 @@ bundles of the other machines, and the threads that a session there holds. The
 time alone is not enough: an old one can mean a machine that was closed with
 nothing left to send, and a worker in work there means that more may come.
 
+A Task can also start elsewhere after the last sync here. A command that names a
+Task which is not on this machine therefore takes in once what the others sent,
+within the limit of a session start, and looks again: `kalfa planner task show`,
+`close` and `reconciled`, `kalfa planner section close`, `kalfa herdr continue`,
+and a start with `--here`. It sends nothing, and tries of the last 10 seconds
+count, also the ones that failed, so the commands of one step share a try. When
+not all came in, the error gives the line of the session start with the reason
+and the way out, and it does not propose to start a Task of that name, since the
+two would have to be joined. A start with `--here` that has a goal goes on with a
+new Task and says the same, because no other machine holds up work. Nothing waits
+where a sync can bring no Task: on a machine that does not sync, in a Local
+project, for a Task in the archive, and in a hook.
+
 **What belongs to a running session stays on its machine.** The transcripts of a
 harness, the live sessions, the lines of work and the results that wait do not
 travel, so a Task goes on elsewhere only from what its Sections, Checkpoints and

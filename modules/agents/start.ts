@@ -4,13 +4,15 @@
 import { type Agent, aRole, type TaskRole } from '../../src/core/agents.ts';
 import type { AgentHost } from '../../src/core/agent-host.ts';
 import { KalfaError } from '../../src/core/errors.ts';
+import type { HomeSyncOf } from '../../src/core/home-sync.ts';
 import { type HostSession, sameSession, sessionWords } from '../../src/core/host-session.ts';
 import type { Place } from '../../src/core/memory/homes.ts';
 import { isModuleOn } from '../../src/core/modules.ts';
 import { mainCheckout } from '../../src/core/private-dir.ts';
 import { loadProject } from '../../src/core/project.ts';
 import type { Settings } from '../../src/core/settings.ts';
-import type { TaskRecord } from '../../src/core/task-record.ts';
+import { findTask } from '../../src/core/task-arrival.ts';
+import { type TaskRecord, taskIdOf } from '../../src/core/task-record.ts';
 import { changeRecord, checkTaskHome } from '../../src/core/task-store.ts';
 import type { WorkKind } from '../../src/core/work-kind.ts';
 import type { GitRun } from '../../src/core/worktree.ts';
@@ -75,4 +77,20 @@ export function reportingCheckout(agent: Agent, who: TaskRole, { host, settings,
 		throw new KalfaError(`the ${MODULE} Module is not on in ${main}, so the ${who}'s Task close could not report; turn it on (modules: in its kalfa.yaml, or in the machine settings)`);
 	}
 	return main;
+}
+
+/**
+ * Before a start that goes on here with a Task of another machine (`here`):
+ * brings that Task in when it is not on this machine yet. Gives the line that
+ * says why it can still be missing. A start with a goal makes a new Task then,
+ * since no other machine holds up the work here; one without has none to go on
+ * with, and is refused with that line.
+ */
+export async function bringTask(agent: Agent, who: TaskRole, order: Work & ({ branch: string } | { name: string }), deps: StartDeps, homeSyncOf: HomeSyncOf | undefined): Promise<string[]> {
+	if (!deps.here) return [];
+	const task = taskIdOf('branch' in order ? order.branch : order.name);
+	const { missing } = await findTask(reportingCheckout(agent, who, deps), task, deps.env, homeSyncOf);
+	if (!missing) return [];
+	if (!(order.goal && order.doneWhen)) throw new KalfaError(missing);
+	return [missing];
 }
