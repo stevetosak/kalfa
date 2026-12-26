@@ -66,13 +66,16 @@ function machineAt(root: string, name: string, remote: string, settings: string)
 	};
 }
 
+/** git's upkeep after a commit runs in the background and holds this lock for a moment, also between the list of the files and the read of one. */
+const UPKEEP_LOCK = '.git/objects/maintenance.lock';
+
 /** Every file below a folder but git's own, by its path. */
 export const filesOf = (dir: string): Record<string, string> =>
 	Object.fromEntries(
 		readdirSync(dir, { recursive: true, withFileTypes: true })
 			.filter((entry) => entry.isFile())
 			.map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1))
-			.filter((path) => !path.startsWith('.git/'))
+			.filter((path) => !path.startsWith('.git/') && !path.endsWith(UPKEEP_LOCK))
 			.sort()
 			.map((path) => [path, readFileSync(join(dir, path), 'utf8')]),
 	);
