@@ -1,17 +1,20 @@
-// How the sync of this machine stands, from its own files alone, and the sync
-// of a session start, which the Core asks for before it reads the Shared home
+// How the sync of this machine stands, from its own files alone, and the syncs
+// that only take in: the one of a session start, which the Core asks for before
+// it reads the Shared home, and the one of a command that misses something here
 // (src/core/home-sync.ts).
 import { existsSync } from 'node:fs';
+import type { Adapter } from '../../src/adapters/adapter.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { HomeSync, SyncView } from '../../src/core/home-sync.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { oneLine } from '../../src/core/one-line.ts';
 import { ago } from '../../src/core/recap.ts';
+import { refreshEachHarness } from '../../src/core/rules/session.ts';
 import { codeElsewhere, codeLine, codeThere, type CodeThere, heldHere } from './code-words.ts';
 import { machinesLines, machinesOf, openPromptNote } from './machines.ts';
 import { closedElsewhere } from './news.ts';
 import { syncTarget } from './settings.ts';
-import { syncHome, waitingCommits } from './sync.ts';
+import { syncHome, type SyncResult, waitingCommits } from './sync.ts';
 import { readOwnRef, readState, readStop, type Stop } from './sync-folder.ts';
 
 /**
@@ -21,6 +24,8 @@ import { readOwnRef, readState, readStop, type Stop } from './sync-folder.ts';
  */
 export const ARRIVE_MS = 4_000;
 export const ARRIVE_GAP_MS = 2 * 60_000;
+/** The same gap for a command that misses something here: short, since the Operator has just come from the machine that has it, and one try for the commands of one step. */
+export const RECEIVE_GAP_MS = 10_000;
 
 /** A reason can name every file that cannot be read. */
 const REASON_MAX = 300;
@@ -105,19 +110,37 @@ function newsOf(env: NodeJS.ProcessEnv, home: string, project: string): string[]
 	}
 }
 
-export const homeSync = (env: NodeJS.ProcessEnv): HomeSync => ({
+/** Takes in what the other machines sent, in the time of a session start; none on a fault of kalfa itself, which is in the state of the sync too and must not take the work of the caller with it. */
+async function takeIn(env: NodeJS.ProcessEnv, gapMs: number): Promise<SyncResult | undefined> {
+	try {
+		return await syncHome(env, { limitMs: ARRIVE_MS, waitMs: ARRIVE_MS, gapMs, send: false });
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether the last try, by whichever process, had all of the remote here. */
+function tookAll(env: NodeJS.ProcessEnv): boolean {
+	const { tried, taken } = readState(twoHomes(env)!.shared);
+	return tried !== undefined && taken !== undefined && taken >= tried;
+}
+
+/** `harnesses`: those whose files have to follow a Rule pack that `receive` changed. */
+export const homeSync = (env: NodeJS.ProcessEnv, harnesses: readonly Adapter[] = []): HomeSync => ({
 	async arrive({ project, withOperator }) {
 		const home = twoHomes(env)?.shared;
 		// From the first session on, a prompt that the Operator types here moves the mark.
 		if (home && existsSync(home)) openPromptNote(home);
-		let busy = false;
-		try {
-			busy = (await syncHome(env, { limitMs: ARRIVE_MS, waitMs: ARRIVE_MS, gapMs: ARRIVE_GAP_MS, send: false })).outcome === 'busy';
-		} catch {
-			// A fault of kalfa itself is in the state of the sync too, and it must not take the report of the session with it.
-		}
+		const busy = (await takeIn(env, ARRIVE_GAP_MS))?.outcome === 'busy';
 		const closed = home && project && withOperator ? newsOf(env, home, project) : [];
 		return { ...syncView(env, { busy, project }), ...(closed.length && { closed }) };
+	},
+	async receive() {
+		const result = await takeIn(env, RECEIVE_GAP_MS);
+		// The next session start finds no changed rule any more, so the files follow here. One that cannot be written is told there.
+		if (result?.changed.length) refreshEachHarness(env, harnesses);
+		const isAllHere = result?.outcome === 'synced' || (result?.outcome === 'recent' && tookAll(env));
+		return isAllHere ? undefined : ownView(env, new Date(), result?.outcome === 'busy').line;
 	},
 	view: () => syncView(env),
 });

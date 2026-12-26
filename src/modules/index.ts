@@ -2,6 +2,7 @@ import { moduleFolders } from '../core/module-source.ts';
 import { type MachineStep, machineStepOf } from '../core/machine-step.ts';
 import type { ModuleDefinition } from '../core/modules.ts';
 import type { Adapter } from '../adapters/adapter.ts';
+import { adapters } from '../adapters/index.ts';
 import type { CommandGroup, ModuleCommands } from '../cli/command.ts';
 import { agentsCommands } from '../../modules/agents/command.ts';
 import { agentsModule } from '../../modules/agents/handlers.ts';
@@ -32,7 +33,7 @@ import { coreModule } from './core.ts';
 export const modules: ReadonlyMap<string, ModuleDefinition> = new Map([coreModule, plannerModule, agentsModule, docsModule, guardrailsModule, herdrModule, memoryModule, meterModule, syncModule].map((m) => [m.name, m]));
 
 /** The branch of each Module in the tree of commands, `kalfa <module> …`; the dispatcher runs its commands only where the Module is on. */
-export const moduleCommands: readonly ((adapters: ReadonlyMap<string, Adapter>) => ModuleCommands)[] = [agentsCommands, () => memoryCommand(), herdrCommand, meterCommand, () => docsCommand(), () => guardrailsCommand()];
+export const moduleCommands: readonly ((adapters: ReadonlyMap<string, Adapter>) => ModuleCommands)[] = [(harnesses) => agentsCommands(harnesses, loadHomeSync), () => memoryCommand(), (harnesses) => herdrCommand(harnesses, { homeSyncOf: loadHomeSync }), meterCommand, () => docsCommand(), () => guardrailsCommand()];
 
 /** Commands that stand without a Module until `kalfa planner note` takes their place (ADR 0006). */
 export const apartCommands: readonly CommandGroup[] = [deferCommand()];
@@ -54,8 +55,8 @@ export const syncLoaders = {
 	pickup: async () => (await import('../../modules/sync/pickup.ts')).pickup,
 };
 
-/** The sync of a machine that has one, for its session starts and `kalfa setup doctor`; loaded only there, for the same reason. */
-export const loadHomeSync: HomeSyncOf = async (env, settings) => (isSyncOn(settings) ? (await import('../../modules/sync/view.ts')).homeSync(env) : undefined);
+/** The sync of a machine that has one, for its session starts, `kalfa setup doctor` and a command that names a Task which is not here; loaded only there, for the same reason. */
+export const loadHomeSync: HomeSyncOf = async (env, settings) => (isSyncOn(settings) ? (await import('../../modules/sync/view.ts')).homeSync(env, [...adapters.values()]) : undefined);
 
 /** What has to follow a command that wrote to a home. */
 export { followWrite };
