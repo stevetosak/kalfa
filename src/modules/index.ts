@@ -48,6 +48,8 @@ export const syncLoaders = {
 	commands: async () => (await import('../../modules/sync/command.ts')).syncCommands,
 	/** Of its own, since booster asks it often and it needs no scanner. */
 	machines: async () => (await import('../../modules/sync/machines-command.ts')).machines,
+	/** Of its own too: another program calls them every few minutes. */
+	program: async () => await import('../../modules/sync/run-command.ts'),
 	away: async () => (await import('../../modules/sync/away.ts')).away,
 	pickup: async () => (await import('../../modules/sync/pickup.ts')).pickup,
 };

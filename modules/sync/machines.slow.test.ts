@@ -73,6 +73,7 @@ test('a machine says of itself when it last synced and when the Operator typed; 
 test('it goes out only when the prompt or the work changed or the branch went out, as one commit that its own machine replaces', async () => {
 	const { one, two, bare } = await twoMachines();
 	const first = types(one, 10);
+	await one.synced();
 	assert.equal(await send(one), 'sent');
 	const commit = commitAt(bare, 'one');
 	assert.equal(await send(one), 'same');
@@ -151,7 +152,8 @@ test('two machines with one name do not replace what the other says: the second 
 	types(two);
 	const held = await sendMachine(two.env, { hostOf: none });
 	assert.equal(held.outcome, 'held');
-	assert.match(held.reason!, /another machine has the same name.*machine: in the settings of one of them/);
+	assert.match(held.reason!, /another machine has the same name/);
+	assert.match(held.wayOut!, /machine: in the settings of one of them/);
 	assert.equal((state(bare, 'one') as { id: string }).id, readOwnRef(one.home)!.id);
 	const known = machinesOf(two.env)!;
 	assert.equal(known.twin!.name, 'one');

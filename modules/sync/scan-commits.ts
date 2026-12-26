@@ -6,6 +6,8 @@ import type { ScanText, SecretFinding, SecretScanner } from './secret-scan.ts';
 /** What one commit adds to a file, or its message. */
 interface CommitText extends ScanText {
 	commit: string;
+	/** None for a message. */
+	path?: string;
 }
 
 /** What the patches of some commits add, and the files for which git itself keeps only a pointer. */
@@ -39,7 +41,7 @@ function addedText(log: string, nameCommit: (hash: string) => string): AddedText
 	const endFile = () => {
 		if (submodule) added.submodules.push(path);
 		else if (LFS_POINTER.test(text[0] ?? '')) added.lfs.push(path);
-		if (text.length) added.texts.push({ file: `${path}${nameCommit(commit)}`, text: text.join('\n'), lines, commit });
+		if (text.length) added.texts.push({ file: `${path}${nameCommit(commit)}`, path, text: text.join('\n'), lines, commit });
 		[path, submodule, columns, text, lines] = ['', false, 0, [], []];
 	};
 	for (const row of log.split('\n')) {
@@ -105,7 +107,7 @@ export async function scanCommits(git: Git, { tips, not = [], edits, max }: Comm
 			return { file: `the message${nameCommit(commit)}`, text: entry.slice(commit.length + 1), commit };
 		});
 	const texts = [...added.texts, ...messages];
-	const findings = await scan(texts);
-	const commitOf = new Map(texts.map(({ file, commit }) => [file, commit]));
-	return { ...added, findings, found: new Set(findings.map(({ file }) => commitOf.get(file)!)) };
+	const textOf = new Map(texts.map((text) => [text.file, text]));
+	const findings = (await scan(texts)).map((finding) => ({ ...finding, ...(textOf.get(finding.file)!.path && { path: textOf.get(finding.file)!.path }) }));
+	return { ...added, findings, found: new Set(findings.map(({ file }) => textOf.get(file)!.commit)) };
 }

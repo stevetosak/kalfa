@@ -20,10 +20,10 @@ import { stringify } from 'yaml';
 import { z } from 'zod';
 import { KalfaError } from '../../src/core/errors.ts';
 import { hostSessionSchema } from '../../src/core/host-session.ts';
-import { machineName } from '../../src/core/machine-name.ts';
+import { machineName, thisMachine } from '../../src/core/machine-name.ts';
 import { isProjectKey } from '../../src/core/memory/home.ts';
-import { newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
-import { FORMAT_FILE, KNOWN_MACHINES } from '../../src/core/memory/home-raise.ts';
+import { homeFormat, newerFormat, parseFormat } from '../../src/core/memory/home-format.ts';
+import { FORMAT_FILE, KNOWN_MACHINES, machinesBehind } from '../../src/core/memory/home-raise.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { recordId } from '../../src/core/memory/record.ts';
 import { oneLine } from '../../src/core/one-line.ts';
@@ -218,6 +218,13 @@ export function machinesOf(env: NodeJS.ProcessEnv): Machines | undefined {
 	const prompt = lastPrompt(home);
 	const last = others.reduce<{ name: string; prompt?: string }>((best, { name, state }) => (isNewer(state?.prompt, best.prompt) ? { name, prompt: state!.prompt } : best), { name: here, prompt });
 	return { here, prompt, others, ...(twin && { twin }), inUse: last.name };
+}
+
+/** The other machines whose kalfa is too old for the Shared home as it is here: they take nothing in before they are updated. None while the number of the home cannot be read. */
+export function oldKalfaOn(env: NodeJS.ProcessEnv, home: string): string[] {
+	const here = thisMachine(env);
+	const format = orProblem(() => ({ number: homeFormat(home) }));
+	return 'number' in format && format.number !== undefined ? machinesBehind(home, format.number).filter((name) => name !== here) : [];
 }
 
 // In words.

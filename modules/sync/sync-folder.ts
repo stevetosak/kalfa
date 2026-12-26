@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { waitingMergeDir } from '../../src/core/memory/home-conflict.ts';
+import { blockSchema, blocksSchema, type Found, foundOf, passingSchema, type Trouble } from './trouble.ts';
 
 const folder = (home: string): string => `${home}.sync`;
 
@@ -57,6 +58,10 @@ const stateSchema = z.object({
 	unsent: z.string().optional(),
 	/** What a person does about `unsent`, where it does not say so. */
 	wayOut: z.string().optional(),
+	/** The same for a program: what waits for a person, by the step of a sync that it stops, until a sync comes past that step. A merge that waits has its own file. */
+	blocks: blocksSchema.optional(),
+	/** Why the last one did not come to its end, when the next one goes on by itself. */
+	passing: passingSchema.optional(),
 });
 export type SyncState = z.infer<typeof stateSchema>;
 
@@ -69,6 +74,9 @@ const ownSchema = z.object({
 	id: z.string().min(1),
 	/** Why the state of this machine did not go out at the last try. */
 	fault: z.string().optional(),
+	/** The same for a program: what waits for a person until a send comes to its end, and what the next one goes on with by itself. */
+	block: blockSchema.optional(),
+	passing: passingSchema.optional(),
 });
 /** What this machine keeps of its own ref on the remote. */
 export type OwnRef = z.infer<typeof ownSchema>;
@@ -128,7 +136,15 @@ export function ownRef(home: string): OwnRef {
 	writeJson(ownPath(home), made);
 	return made;
 }
-export const noteOwnRef = (home: string, fault: string | undefined): void => writeJson(ownPath(home), { ...ownRef(home), fault });
+/** Notes what came of the last send: nothing stood in the way, or `fault` did. */
+export function noteOwnRef(home: string, fault?: { trouble: Trouble; reason: string; wayOut?: string }): void {
+	const { id, block: before } = ownRef(home);
+	if (!fault) return writeJson(ownPath(home), { id });
+	const { trouble, reason, wayOut } = fault;
+	const { block = before, passing }: Found = foundOf(trouble, { reason, wayOut }, [before]);
+	const own: OwnRef = { id, fault: [reason, wayOut].filter(Boolean).join(' '), block, passing };
+	writeJson(ownPath(home), own);
+}
 /** Whether there is one yet, without making it. */
 export const readOwnRef = (home: string): OwnRef | undefined => readJson(ownPath(home), ownSchema);
 

@@ -14,6 +14,7 @@ import { type Fault, faultsOf } from './home-files.ts';
 import { type Change, changesBetween, commitOf, contains, homeGit, readBlobs } from './home-git.ts';
 import type { Git } from './git-run.ts';
 import { mergeDir, type Stop, type StoppedFile, writeStop } from './sync-folder.ts';
+import { SyncFault } from './trouble.ts';
 
 /** The files among `changes`, which led to the commit or tree `to`, that cannot be used, whatever their content says they are. */
 export function faultsIn(git: Git, to: string, changes: readonly Change[]): Fault[] {
@@ -83,7 +84,8 @@ export function mergeCommits(home: string, ours: string, theirs: string, message
 	const unmerged = unmergedIn(there);
 	if (!ok && !unmerged.length) {
 		clearMerge(home);
-		throw new KalfaError(/unrelated histories/.test(said) ? 'the two sides have no beginning in common: another machine started a Shared home of its own, and nothing joins the two (see kalfa sync init)' : `git could not merge: ${said}`);
+		if (/unrelated histories/.test(said)) throw new SyncFault({ kind: 'settings' }, 'the two sides have no beginning in common: another machine started a Shared home of its own, and nothing joins the two (see kalfa sync init)');
+		throw new KalfaError(`git could not merge: ${said}`);
 	}
 	const at = { at: now.toISOString(), ours, theirs };
 	if (unmerged.length) return stopWith(home, { ...at, files: unmerged.map((path) => conflict(path, there)) });

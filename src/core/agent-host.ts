@@ -7,7 +7,7 @@
 // its request sessions go through it. booster is the only such host: Herdr knows
 // no Agents, so a session in Herdr gets its threads at its session start instead.
 import { type Role, ROLES } from './agents.ts';
-import { type BoosterExec, boosterCli, boosterProjects } from './booster.ts';
+import { type BoosterExec, boosterCli, boosterProjects, boosterWithin } from './booster.ts';
 import { KalfaError } from './errors.ts';
 import type { HostName } from './host-session.ts';
 import { projectKey } from './memory/home.ts';
@@ -128,5 +128,10 @@ export function boosterAgentHost(exec: BoosterExec = boosterCli): AgentHost {
 /** Finds the Agent host of a machine; the tests give a fake one. */
 export type HostOf = (env: NodeJS.ProcessEnv) => AgentHost | undefined;
 
-/** The Agent host of this machine: booster, when its program is on PATH. */
-export const agentHostOf: HostOf = (env) => (onPath(env, 'booster') ? boosterAgentHost() : undefined);
+/** The Agent host of this machine: booster, when its program is on PATH. For a caller that has no time to wait for it, each question to it ends after `timeout` ms. */
+export const hostWithin =
+	(timeout?: number): HostOf =>
+	(env) =>
+		onPath(env, 'booster') ? boosterAgentHost(boosterWithin(timeout)) : undefined;
+
+export const agentHostOf: HostOf = hostWithin();

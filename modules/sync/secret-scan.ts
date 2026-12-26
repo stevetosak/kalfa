@@ -17,6 +17,8 @@ export interface ScanText {
 
 export interface SecretFinding {
 	file: string;
+	/** The path of the file, where the text is from one. */
+	path?: string;
 	/** From 1. */
 	line: number;
 	rule: string;

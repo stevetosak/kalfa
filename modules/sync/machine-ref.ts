@@ -14,14 +14,15 @@ import { hasTurns } from './checkout-store.ts';
 import type { Git } from './git-run.ts';
 import { commitOf, homeGit } from './home-git.ts';
 import { sessionsInWork } from './in-work.ts';
-import type { Deadline } from './limited-git.ts';
-import { lookAtCheckouts } from './look.ts';
+import { type Deadline, timeLeft } from './limited-git.ts';
+import { lookAtCheckouts, PUSH_MS } from './look.ts';
 import { KNOWN_MACHINES, knownMachines, lastPrompt, type MachineState, openPromptNote, type OtherMachine, readMachine, twinHelp, twinLine } from './machines.ts';
 import { type AskWithoutLogin, provePrivate } from './private-remote.ts';
 import { Late, type RefChange, RemoteHome } from './remote-home.ts';
 import { type Refs, SentRefs } from './sent-refs.ts';
 import { type SyncTarget, syncTarget } from './settings.ts';
 import { knownHostsPath, machineLockPath, noteOwnRef, type OwnRef, ownRef, readState } from './sync-folder.ts';
+import { type Trouble, troubleOf } from './trouble.ts';
 
 export interface MachineSend {
 	/** Who knows the sessions of this machine (in-work.ts). */
@@ -32,16 +33,22 @@ export interface MachineSend {
 	fetch?: boolean;
 	/** Look at every checkout that is stored here, not only at those with unfinished code or a turn since the last look. */
 	all?: boolean;
-	/** How long it may take as a whole, but for large code, and how long it waits for another send. */
+	/** How long it may take as a whole, and how long it waits for another send. */
 	limitMs?: number;
 	waitMs?: number;
+	/** How long large code may take beyond that (default CODE_MS). */
+	codeMs?: number;
 	ask?: AskWithoutLogin;
 }
 
 export interface MachineSent {
 	/** `off`: this machine does not sync. `same`: the remote has it. `busy`: another process is at it. `held`: it did not go out. */
 	outcome: 'off' | 'same' | 'busy' | 'sent' | 'held';
+	/** Why it did not, in words and for a program. */
 	reason?: string;
+	/** What a person does about it, where the reason does not say so. */
+	wayOut?: string;
+	trouble?: Trouble;
 }
 
 /** How often a send starts again because the remote had another commit than the one known here. */
@@ -56,8 +63,13 @@ async function machineLock(home: string, waitMs: number) {
 	}
 }
 
-/** Whether the two say the same of the mark and of the work; the time of the last sync alone is no news. */
-const isSame = (a: MachineState, b: MachineState): boolean => a.prompt === b.prompt && isDeepStrictEqual(a.sessions, b.sessions);
+/** How much newer the last sync has to be than the one that the others know, to be news of its own. A machine that nobody works on syncs every few minutes, and without this it would look closed from the day of its last work; a push for each sync would say nothing more. */
+const SYNCED_MS = 30 * 60_000;
+
+/** Whether what the others know of the mark, the work and about the time of the last sync is still so. */
+const isSame = (known: MachineState, now: MachineState): boolean => known.prompt === now.prompt && isDeepStrictEqual(known.sessions, now.sessions) && !isLater(known.synced, now.synced);
+
+const isLater = (known: string | undefined, now: string | undefined): boolean => now !== undefined && (known === undefined || Date.parse(now) - Date.parse(known) >= SYNCED_MS);
 
 /** Sends what this machine says of itself when the remote has something else. It throws only on a fault of kalfa's own. */
 export async function sendMachine(env: NodeJS.ProcessEnv, options: MachineSend): Promise<MachineSent> {
@@ -65,19 +77,23 @@ export async function sendMachine(env: NodeJS.ProcessEnv, options: MachineSend):
 	if (!home || !commitOf(homeGit(home), 'HEAD')) return { outcome: 'off' };
 	const deadline = options.limitMs === undefined ? Infinity : Date.now() + options.limitMs;
 	openPromptNote(home);
-	const lock = await machineLock(home, options.waitMs ?? 0);
+	const free = await machineLock(home, 0);
+	const lock = free ?? (await machineLock(home, options.waitMs ?? 0));
 	if (!lock) return { outcome: 'busy' };
 	try {
 		let sent = await new MachineRun(env, home, deadline, options).run();
 		// A long send can outlast the wait of the turns that ended meanwhile: each left its mark, and their work goes out here.
-		for (let round = 1; round < ROUNDS && sent.outcome === 'sent' && hasTurns(home); round++) sent = await new MachineRun(env, home, deadline, options).run();
-		noteOwnRef(home, sent.reason);
+		for (let round = 1; round < ROUNDS && sent.outcome === 'sent' && hasTurns(home) && timeLeft(deadline) > PUSH_MS; round++) sent = await new MachineRun(env, home, deadline, options).run();
+		noteOwnRef(home, sent.trouble && { trouble: sent.trouble, reason: sent.reason!, wayOut: sent.wayOut });
 		return sent;
 	} catch (error) {
-		if (!(error instanceof KalfaError)) throw error;
-		const reason = error instanceof Late ? 'the remote did not answer in time' : error.message;
-		noteOwnRef(home, reason);
-		return { outcome: 'held', reason };
+		// The time went to the send before this one, and that says nothing of the remote.
+		if (error instanceof Late && !free) return { outcome: 'busy' };
+		const isOwn = !(error instanceof KalfaError);
+		const held = { trouble: troubleOf(error), reason: isOwn ? `a fault of kalfa itself: ${(error as Error).message}` : error.message };
+		noteOwnRef(home, held);
+		if (isOwn) throw error;
+		return { outcome: 'held', ...held };
 	} finally {
 		lock.release();
 	}
@@ -129,14 +145,14 @@ class MachineRun {
 		const { hostOf, fetch, ask, all } = this.options;
 		if (fetch) await this.remote.fetchMachines();
 		try {
-			const checkouts = await lookAtCheckouts(this.home, this.env, knownMachines(this.git).filter(({ name }) => name !== this.name), all);
+			const checkouts = await lookAtCheckouts(this.home, this.env, knownMachines(this.git).filter(({ name }) => name !== this.name), { all, until: this.deadline });
 			const state: MachineState = { schema: 1, machine: this.name, id: this.own.id, ...optional({ synced: readState(this.home).synced, prompt: lastPrompt(this.home), sessions: sessionsInWork(this.env, hostOf) }) };
 			const bundles = this.refs.bundlesTree(checkouts);
 			const code = this.refs.codeCommits(checkouts);
 			const isStateNew = this.isStateNew(state);
 			if (!isStateNew && !this.isCodeNew(bundles, code)) return { outcome: 'same' };
 			const open = await provePrivate(this.home, this.target.remote, { ask, deadline: this.deadline });
-			if (open) return { outcome: 'held', reason: open.reason };
+			if (open) return { outcome: 'held', reason: open.reason, trouble: open.trouble };
 			return await this.sendBoth(state, bundles, code, isStateNew);
 		} finally {
 			this.refs.clean();
@@ -180,7 +196,7 @@ class MachineRun {
 			if (first.outcome !== 'sent') return first;
 		}
 		const wanted = new Map([...code, [machineRef, this.refs.stateCommit(state, bundles)]]);
-		return this.send(() => wanted, isLarge ? Math.max(this.deadline, Date.now() + CODE_MS) : this.deadline);
+		return this.send(() => wanted, isLarge ? Math.max(this.deadline, Date.now() + (this.options.codeMs ?? CODE_MS)) : this.deadline);
 	}
 
 	/** Brings the remote to what `wanted` makes of the refs it has. */
@@ -195,10 +211,10 @@ class MachineRun {
 			}
 			// The answer to an earlier send was lost, someone took the refs away, or another machine has this name.
 			await this.remote.fetchMachines();
-			if (!this.isOwnThere()) return { outcome: 'held', reason: `${twinLine(this.there()!)} ${twinHelp(this.name)}` };
+			if (!this.isOwnThere()) return { outcome: 'held', reason: twinLine(this.there()!), wayOut: twinHelp(this.name), trouble: { kind: 'name' } };
 			this.known = await this.remote.refsOf(this.name);
 		}
-		return { outcome: 'held', reason: 'the remote moved during each try; the next one goes on' };
+		return { outcome: 'held', reason: 'the remote moved during each try; the next one goes on', trouble: { kind: 'offline' } };
 	}
 }
 

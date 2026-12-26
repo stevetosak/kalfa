@@ -6,7 +6,7 @@
 // The other subcommands are the Module's (modules/sync/command.ts), loaded when
 // one of them runs.
 import type { Adapter } from '../../adapters/adapter.ts';
-import { type BoosterProject, boosterProjects } from '../../core/booster.ts';
+import { type BoosterExec, type BoosterProject, boosterProjects, boosterWithin } from '../../core/booster.ts';
 import { KalfaError } from '../../core/errors.ts';
 import { projectKey } from '../../core/memory/home.ts';
 import { isShared, type TwoHomes, twoHomes, withHomesLock } from '../../core/memory/homes.ts';
@@ -118,7 +118,7 @@ function add(threadsToShare: ThreadsToShare) {
 interface SyncDeps {
 	threadsOf: ThreadsToShare;
 	outsideOf: (list: readonly string[]) => string[];
-	sharedCheckouts: () => string[];
+	sharedCheckouts: (hostMs?: number) => string[];
 	writeRules: () => string[];
 	project?: string;
 	prompter?: Prompter;
@@ -128,12 +128,15 @@ interface SyncDeps {
 /** A command of the sync Module. */
 type SyncRun = (args: string[], io: Io, deps: SyncDeps) => Promise<number>;
 
-async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsOf: ThreadsToShare, projects: () => BoosterProject[] | undefined): Promise<SyncDeps> {
+/** The session host's Project list, asked through `exec` where one is given. */
+type Projects = (exec?: BoosterExec) => BoosterProject[] | undefined;
+
+async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsOf: ThreadsToShare, projects: Projects): Promise<SyncDeps> {
 	const project = loadProject(io.cwd);
 	return {
 		threadsOf,
 		outsideOf: (list) => outsideOf(io, project?.root, projects, list),
-		sharedCheckouts: () => sharedMains(io, project?.root, projects),
+		sharedCheckouts: (hostMs) => sharedMains(io, project?.root, hostMs === undefined ? projects : () => projects(boosterWithin(hostMs))),
 		writeRules: () => refreshEachHarness(io.env, adapters.values()).problems,
 		project: project && projectKey(project.root),
 		adapters,
@@ -145,6 +148,8 @@ async function syncDeps(io: Io, adapters: ReadonlyMap<string, Adapter>, threadsO
 export interface SyncLoaders {
 	commands: () => Promise<Record<string, SyncRun>>;
 	machines: () => Promise<SyncRun>;
+	/** `run` and `state`, for a program. */
+	program: () => Promise<{ run: SyncRun; state: SyncRun }>;
 	away: () => Promise<SyncRun>;
 	pickup: () => Promise<SyncRun>;
 }
@@ -153,7 +158,7 @@ export interface SyncLoaders {
  * The branch of the sync Module. With the Module off, the commands that need no
  * remote still run: they share a project, carry the home in a file, or turn the Module on.
  */
-export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, load: SyncLoaders, projects: () => BoosterProject[] | undefined = boosterProjects): ModuleCommands {
+export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToShare: ThreadsToShare, load: SyncLoaders, projects: Projects = boosterProjects): ModuleCommands {
 	const run = (loadRun: () => Promise<SyncRun>): Run => async (args, io) => (await loadRun())(args, io, await syncDeps(io, adapters, threadsToShare, projects));
 	const ofModule = (name: string): Run => run(async () => (await load.commands())[name]!);
 	return commandGroup({
@@ -178,6 +183,13 @@ export function syncCommand(adapters: ReadonlyMap<string, Adapter>, threadsToSha
 			{ name: 'drop', audience: 'person', summary: 'Take the repair of a merge back', usage: '', about: 'The next sync merges again.', runsOff: true, sends: true, run: ofModule('drop') },
 			{ name: 'export', audience: 'person', summary: 'Write the Shared home into a git bundle', usage: '<file>', runsOff: true, sends: true, run: ofModule('export') },
 			{ name: 'import', audience: 'person', summary: 'Merge a git bundle into the Shared home', usage: '<file>', runsOff: true, sends: true, run: ofModule('import') },
+			{ name: 'run', audience: 'program', summary: 'Receive and send once, and say how the sync stands', usage: '[--code] [--limit <seconds>] [--json]',
+				about: 'It leaves what waits for a person as it is: kalfa sync now finishes a repair. The exit code is 0 when a person has to act, too.',
+				options: [
+					['--code', 'sends unfinished code of every checkout of the Shared projects, edited by hand too'],
+					['--limit', 'how long it takes at the most, and waits for another sync; without it that one is not waited for'],
+				], runsOff: true, sends: true, run: run(async () => (await load.program()).run) },
+			{ name: 'state', audience: 'program', summary: 'How the sync stands, without a network', usage: '[--json]', runsOff: true, run: run(async () => (await load.program()).state) },
 			{ name: 'background', audience: 'program', summary: 'Send what waits, in a process of its own', usage: '[--idle]', runsOff: true, sends: true, run: ofModule('background') },
 		],
 	});

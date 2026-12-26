@@ -51,17 +51,24 @@ function hasMarker(path: string): boolean {
 }
 const names = (files: readonly ChangedFile[]) => files.map((f) => f.path).join(', ');
 
+/** What a person has to end in a home, in words and with the files, by their paths there. */
+export interface HomeConflict {
+	text: string;
+	files: string[];
+}
+
 /**
  * Why nothing may be written to the home now, with the way out; none when it is
  * free. Only the changed files are searched for markers: one that is committed
  * holds them because someone meant them, such as a record on git.
  */
-export function conflictIn(home: string, changed: readonly ChangedFile[]): string | undefined {
+export function conflictIn(home: string, changed: readonly ChangedFile[]): HomeConflict | undefined {
+	const say = (text: string, files: readonly ChangedFile[]): HomeConflict => ({ text: `${home} ${text}`, files: files.map(({ path }) => path) });
 	const unmerged = changed.filter((f) => UNMERGED.test(f.code));
 	const stopped = stoppedIn(join(home, '.git'));
-	if (stopped) return `${home} has an unfinished ${stopped}${unmerged.length ? ` (in conflict: ${names(unmerged)})` : ''}; end it there with git ${stopped} --continue or git ${stopped} --abort`;
-	if (unmerged.length) return `${home} has files that git could not merge: ${names(unmerged)}; join the texts and git add each file there`;
+	if (stopped) return say(`has an unfinished ${stopped}${unmerged.length ? ` (in conflict: ${names(unmerged)})` : ''}; end it there with git ${stopped} --continue or git ${stopped} --abort`, unmerged);
+	if (unmerged.length) return say(`has files that git could not merge: ${names(unmerged)}; join the texts and git add each file there`, unmerged);
 	const marked = changed.filter(({ path }) => hasMarker(join(home, path)));
-	if (marked.length) return `${home} has conflict markers in ${names(marked)}; join the texts there, or git commit the file by hand when the lines are meant`;
+	if (marked.length) return say(`has conflict markers in ${names(marked)}; join the texts there, or git commit the file by hand when the lines are meant`, marked);
 	return undefined;
 }
