@@ -22,6 +22,7 @@ import { run } from './run-command.ts';
 import { syncLock } from './sync.ts';
 import { git, inProject, type Machine, overSsh, recordText, refusedRead, twoMachines } from './sync-fixtures.ts';
 import { machineLockPath, mergeDir, noteState, readState } from './sync-folder.ts';
+import { homeSync, syncView } from './view.ts';
 
 const BIN = fileURLToPath(new URL('../../src/cli/bin.ts', import.meta.url));
 
@@ -229,6 +230,18 @@ test('two machines with one name block the second one, with the way out', async 
 
 const gitWith = (env: NodeJS.ProcessEnv, dir: string, ...args: string[]): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).trim();
 
+/** What a person hears of the block of the document: the line of a session start, and the error of a command whose Task is not here. */
+async function assertToldAlike(machine: Machine): Promise<void> {
+	const { block } = await stateOf(machine);
+	noteState(machine.home, { tried: new Date(Date.now() - 60_000).toISOString() });
+	const inError = await homeSync(machine.env).receive();
+	for (const line of [syncView(machine.env).line, ...(inError === undefined ? [] : [inError])]) {
+		for (const text of [block!.reason, block!['way-out']]) if (text) assert.ok(line.includes(text.replace(/\.$/, '')), `${line}\n${text}`);
+		assert.equal(line.split(block!.reason).length, 2, 'told once');
+	}
+	assert.deepEqual((await stateOf(machine)).block, block, 'the same block after the try');
+}
+
 /** What a newer kalfa does to the home of `machine`: a commit with a higher number. */
 function raise(machine: Machine): string {
 	const before = git(machine.home, 'rev-parse', 'HEAD');
@@ -253,6 +266,35 @@ test('a home in a newer format blocks as an old kalfa, over runs without a netwo
 	git(two.home, 'update-ref', REMOTE_REF, before);
 	const updated = await stateOf(two);
 	assert.deepEqual([updated.block, updated.state], [undefined, 'offline']);
+});
+
+test('a block has one reason and one way out, in the words of the document, at a session start and in the error of a missing Task', async () => {
+	const { one, mode } = await overSsh();
+	await runs(one);
+	mode('refused');
+	await runs(one);
+	await assertToldAlike(one);
+	mode('gone');
+	await assertToldAlike(one);
+	assert.match(syncView(one.env).line, /the last try did not come to its end: .*Network is unreachable.* A person has to act, since .*: the remote refused the key/);
+	assert.equal(syncView(one.env).short, undefined);
+	mode('');
+	await runs(one);
+	one.write({ [one.path('key')]: recordText('A key', githubToken()) });
+	await runs(one);
+	await assertToldAlike(one);
+	mode('gone');
+	await assertToldAlike(one);
+	mode('');
+
+	const { one: newer, two, bare } = await overSsh();
+	await runs(two);
+	const before = raise(newer);
+	git(newer.home, 'push', '-q', bare, 'HEAD:memory');
+	await runs(two);
+	await assertToldAlike(two);
+	git(two.home, 'update-ref', REMOTE_REF, before);
+	assert.deepEqual([(await stateOf(two)).state, /upgrade kalfa/.test(syncView(two.env).line)], ['waiting', false], 'after the update neither asks for one');
 });
 
 test('the document and kalfa sync machines name the machines whose kalfa is too old for the home', async () => {

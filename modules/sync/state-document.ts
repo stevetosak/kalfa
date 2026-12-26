@@ -5,42 +5,21 @@
 import { statSync } from 'node:fs';
 import type { SyncBlockJson, SyncStateJson } from '../../src/cli/json.ts';
 import { KalfaError } from '../../src/core/errors.ts';
-import { homeFormat, newerFormat } from '../../src/core/memory/home-format.ts';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
-import { oneLine } from '../../src/core/one-line.ts';
 import { settingsPath } from '../../src/core/settings.ts';
-import type { Git } from './git-run.ts';
+import { branchBlock, reasonLine, stateHere, stopBlock } from './block-here.ts';
 import { commitOf, homeGit } from './home-git.ts';
 import { oldKalfaOn } from './machines.ts';
-import { newerAt } from './merge.ts';
-import { REMOTE_REF } from './remote-home.ts';
 import { syncTarget } from './settings.ts';
-import { NO_HOME, stopWords, waitingCommits } from './sync.ts';
-import { lockPath, machineLockPath, readOwnRef, readState, readStop, type Stop } from './sync-folder.ts';
-import { type Block, firstBlock, type Passing } from './trouble.ts';
-
-/** A reason can hold what git said, or name every file. */
-const REASON_MAX = 500;
-
-const JOIN = 'kalfa sync now shows both texts and what to do; an agent joins them with you';
-
-const ofStop = (stop: Stop): Block => ({ kind: 'merge', reason: stopWords(stop), wayOut: JOIN, files: stop.files.map(({ path }) => path).sort(), since: stop.at });
+import { NO_HOME, waitingCommits } from './sync.ts';
+import { lockPath, machineLockPath, readOwnRef, readStop } from './sync-folder.ts';
+import type { Block, Passing } from './trouble.ts';
 
 /** A block that no sync could note, since its place is not known or not there: it began when the settings became what they are. */
 function ofSettings(env: NodeJS.ProcessEnv, reason: string): Block {
 	const changed = statSync(settingsPath(env), { throwIfNoEntry: false })?.mtime ?? new Date();
 	return { kind: 'settings', reason, since: changed.toISOString() };
-}
-
-/** Whether the home here, or the one on the remote as it was last seen, is still in a format that is too new for this kalfa: an update ends that without a sync. */
-function isTooNew(home: string, git: Git): boolean {
-	try {
-		return newerFormat(homeFormat(home)) !== undefined || (commitOf(git, REMOTE_REF) !== undefined && newerAt(git, REMOTE_REF) !== undefined);
-	} catch (error) {
-		if (error instanceof KalfaError) return true;
-		throw error;
-	}
 }
 
 function isAtWork(home: string): boolean {
@@ -51,16 +30,7 @@ function isAtWork(home: string): boolean {
 	});
 }
 
-const blockJson = ({ kind, reason, wayOut, files, since }: Block): SyncBlockJson => ({ kind, reason: oneLine(reason, REASON_MAX), 'way-out': wayOut, since, files });
-
-/** What waits for a person here, the thing that holds up the most first. */
-function blockOf(home: string, git: Git): Block | undefined {
-	const { blocks } = readState(home);
-	const stop = readStop(home);
-	const found = stop ? ofStop(stop) : firstBlock(blocks);
-	if (found?.kind === 'old-kalfa' && !isTooNew(home, git)) return firstBlock({ send: blocks?.send });
-	return found ?? readOwnRef(home)?.block;
-}
+const blockJson = ({ kind, reason, wayOut, files, since }: Block): SyncBlockJson => ({ kind, reason: reasonLine(reason), 'way-out': wayOut, since, files });
 
 /** How the sync stands. `isBusy`: the caller knows that another process is at one. */
 export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson {
@@ -73,14 +43,16 @@ export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson
 		return blockedBySettings(error.message);
 	}
 	if (!home) return { syncs: false };
-	const git = homeGit(home);
-	if (!commitOf(git, 'HEAD')) return blockedBySettings(NO_HOME);
+	if (!commitOf(homeGit(home), 'HEAD')) return blockedBySettings(NO_HOME);
 
-	const { tried, taken, synced, passing: ofBranch } = readState(home);
+	const state = stateHere(home);
+	const { tried, taken, synced } = state;
+	const stop = readStop(home);
+	const own = readOwnRef(home);
 	const busy = isBusy || isAtWork(home);
 	const waiting = waitingCommits(home);
-	const block = blockOf(home, git);
-	const passing = ofBranch ?? readOwnRef(home)?.passing;
+	const block = stop ? stopBlock(stop) : (branchBlock(state) ?? own?.block);
+	const passing = state.passing ?? own?.passing;
 	// One that was stopped half-way left no reason; one at work has not come to its end yet.
 	const isCutOff = !busy && (!synced || (tried !== undefined && tried > synced));
 	return {
@@ -96,4 +68,4 @@ export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson
 }
 
 const standing = (passing: Passing | undefined, isWaiting: boolean): Pick<SyncStateJson, 'state' | 'reason'> =>
-	passing ? { state: passing.kind === 'offline' ? 'offline' : 'waiting', reason: oneLine(passing.reason, REASON_MAX) } : { state: isWaiting ? 'waiting' : 'in-step' };
+	passing ? { state: passing.kind === 'offline' ? 'offline' : 'waiting', reason: reasonLine(passing.reason) } : { state: isWaiting ? 'waiting' : 'in-step' };

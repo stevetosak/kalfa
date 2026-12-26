@@ -7,9 +7,9 @@ import type { Adapter } from '../../src/adapters/adapter.ts';
 import { KalfaError } from '../../src/core/errors.ts';
 import type { HomeSync, SyncView } from '../../src/core/home-sync.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
-import { oneLine } from '../../src/core/one-line.ts';
 import { ago } from '../../src/core/recap.ts';
 import { refreshEachHarness } from '../../src/core/rules/session.ts';
+import { branchBlock, JOIN, reasonLine, stateHere } from './block-here.ts';
 import { codeElsewhere, codeLine, codeThere, type CodeThere, heldHere } from './code-words.ts';
 import { machinesLines, machinesOf, openPromptNote } from './machines.ts';
 import { closedElsewhere } from './news.ts';
@@ -27,20 +27,18 @@ export const ARRIVE_GAP_MS = 2 * 60_000;
 /** The same gap for a command that misses something here: short, since the Operator has just come from the machine that has it, and one try for the commands of one step. */
 export const RECEIVE_GAP_MS = 10_000;
 
-/** A reason can name every file that cannot be read. */
-const REASON_MAX = 300;
 /** The files of a stop that the line names; kalfa sync now shows them all. */
 const FILES_SHOWN = 5;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A reason as the end of a sentence. */
-const reason = (text: string): string => oneLine(text, REASON_MAX).replace(/\.$/, '');
+const reason = (text: string): string => reasonLine(text).replace(/\.$/, '');
 
 function stopLine({ at, files }: Stop, now: Date): string {
 	const named = files.slice(0, FILES_SHOWN).map(({ path, why }) => `${path} (${why})`);
 	const more = files.length > named.length ? ` and ${files.length - named.length} more` : '';
-	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: kalfa sync now shows both texts and what to do.`;
+	return `Shared home: a merge waits for a person since ${ago(new Date(at), now)}: ${named.join(', ')}${more}. Until it is repaired this machine neither sends nor receives; every session goes on reading and writing. Tell the Operator, and repair it together: ${JOIN}.`;
 }
 
 /** How the sync of this machine stands and what the others last said, without a sync. `busy`: another process is at one that this session did not wait for. `project`: the one of the session, whose code is named first. */
@@ -87,18 +85,23 @@ function ownView(env: NodeJS.ProcessEnv, now: Date, busy: boolean): SyncView {
 		home = twoHomes(env)!.shared;
 	} catch (error) {
 		if (!(error instanceof KalfaError)) throw error;
-		return { line: `Shared home: this machine does not sync before its settings are right: ${error.message}` };
+		return { line: `Shared home: this machine does not sync before its settings are right: ${reason(error.message)}` };
 	}
-	const { synced, fault, unsent, wayOut } = readState(home);
+	const state = stateHere(home);
+	const { synced, fault, unsent, wayOut } = state;
 	const stop = readStop(home);
 	if (stop) return { line: stopLine(stop, now) };
 	const last = synced ? `last synced ${ago(new Date(synced), now)}` : 'never synced yet';
 	const waiting = waitingCommits(home);
 	const held = waiting > 0 && unsent !== undefined;
 	const waits = waiting ? `${plural(waiting, 'commit')} ${waiting === 1 ? 'waits' : 'wait'} here${held ? `, because the last push did not go through: ${reason(unsent)}${wayOut ? `. ${wayOut}` : ''}` : ''}` : 'nothing waits here';
-	if (busy) return { line: `Shared home: ${last}; ${waits}. Another sync is still at work, so what another machine sent since can be missing here.` };
-	if (fault) return { line: `Shared home: ${last}; ${waits}. What another machine sent since is not here, because the last try did not come to its end: ${reason(fault)}. kalfa sync now tries again at once.` };
-	return { line: `Shared home: ${last}; ${waits}.`, short: held ? undefined : `Shared home ${last}${waiting ? `, ${waits}` : ''}` };
+	// A try that did not reach the remote says nothing of what waits for a person, so that is told beside it.
+	const block = branchBlock(state);
+	const isTold = !block || block.reason === fault || (held && block.reason === unsent);
+	const act = isTold ? '' : ` A person has to act, since ${ago(new Date(block.since), now)}: ${[block.reason, block.wayOut].flatMap((text) => (text ? reason(text) : [])).join('. ')}.`;
+	if (busy) return { line: `Shared home: ${last}; ${waits}. Another sync is still at work, so what another machine sent since can be missing here.${act}` };
+	if (fault) return { line: `Shared home: ${last}; ${waits}. What another machine sent since is not here, because the last try did not come to its end: ${reason(fault)}. kalfa sync now tries again at once.${act}` };
+	return { line: `Shared home: ${last}; ${waits}.${act}`, short: held || act ? undefined : `Shared home ${last}${waiting ? `, ${waits}` : ''}` };
 }
 
 function newsOf(env: NodeJS.ProcessEnv, home: string, project: string): string[] {

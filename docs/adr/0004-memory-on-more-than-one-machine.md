@@ -438,6 +438,9 @@ it. Without that rule a laptop would be offline for a moment after each wake, an
 the same block would be new each time. A block for a format that is too new is
 checked against the kalfa that runs, so it is over with the update. For a merge the
 time is the one at which it began to wait, also when a part of its files is joined.
+The session start, and the error of a command whose Task is not here, tell the same
+block in the same words (`modules/sync/block-here.ts`), also when the last try only
+failed for the network.
 
 A run without a limit does not wait for another sync, since that one does the work.
 With a limit it waits inside it and then does its own, which is what a machine needs
