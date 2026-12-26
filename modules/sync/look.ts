@@ -102,19 +102,22 @@ async function stateOf(dir: string, root: string, project: string, machine: Mach
 	}
 }
 
-function isBundleThere(dir: string): boolean {
+/** Whether something holds; not where its files cannot be read, since only a full look says why. */
+function holds(check: () => boolean): boolean {
 	try {
-		return readCodeBundle(dir) !== undefined;
+		return check();
 	} catch (error) {
 		if (error instanceof KalfaError) return false;
 		throw error;
 	}
 }
 
+const isBundleThere = (dir: string): boolean => holds(() => readCodeBundle(dir) !== undefined);
+
 /** Whether what the last look left is still all there is to say: nothing changed in the checkout since, nor the Task that it works on. */
 function isAsLeft({ dir, path, state }: StoredCheckout, project: string, { mark, branch, isFinished }: Glance, machine: Machine): boolean {
 	if (state?.mark !== mark || state.project !== project || (state.code === 'bundle' && !isBundleThere(dir))) return false;
-	return isFinished || state.code === 'done' || state.task === machine.taskOn(path, branch);
+	return isFinished || state.code === 'done' || holds(() => state.task === machine.taskOn(path, branch));
 }
 
 /** What a push needs at the least, so no look begins with less time than this left. */

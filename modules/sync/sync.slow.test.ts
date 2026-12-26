@@ -576,6 +576,7 @@ test('a write that holds the home does not make a sync with a limit wait longer'
 	assert.ok(Date.now() - start < 1_600, `it took ${Date.now() - start} ms`);
 	assert.equal(outcome, 'failed');
 	assert.match(reason!, /the lock .* cannot be taken/);
+	assert.equal(readState(two.home).passing?.kind, 'moment', 'no fault of the remote, and nothing for a person');
 	assert.deepEqual(two.state(), before);
 	holder.kill('SIGKILL');
 	await new Promise((resolve) => holder.once('exit', resolve));

@@ -207,6 +207,8 @@ test('settings that are wrong block; a machine that does not sync says only that
 		assert.deepEqual([document.syncs, document.state, document.block!.kind], [true, 'blocked', 'settings']);
 		assert.match(document.block!.reason, /is not a remote for the Shared home/);
 	}
+	writeFileSync(settings, text.replace(/remote: .*/, 'nothing: true'));
+	assert.ok(!(await stateOf(one)).block!.reason.includes('\n'), 'one line, whatever the check of the settings says');
 	writeFileSync(settings, text.replace('modules: [sync]', 'modules: []').replace('schema: 1', 'schema: 1\nmodules-off: [sync]'));
 	for (const document of [await stateOf(one), await kalfa(one, 'run'), await kalfa(one, 'run', '--code', '--limit', '4')]) assert.deepEqual(document, { syncs: false });
 });

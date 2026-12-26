@@ -21,6 +21,8 @@ import { syncHome } from './sync.ts';
 const RUN_MS = 2 * 60_000;
 /** What the start of kalfa and the answer take, inside the limit. */
 const ANSWER_MS = 400;
+/** How long a run without a limit waits for a lock: a look at it, as `kalfa sync state` takes, is over by then, and a sync is not. */
+const LOOK_MS = 100;
 /** The most that the session host has for an answer. */
 const HOST_MS = 2_000;
 
@@ -44,7 +46,7 @@ type Did = Required<Pick<SyncStateJson, 'changed' | 'sent' | 'busy'>>;
 async function runOnce(io: Io, { ask, writeRules, sharedCheckouts, hostOf }: SyncDeps, { code, limitMs }: Asked): Promise<Did> {
 	const until = Date.now() + (limitMs === undefined ? RUN_MS : limitMs - ANSWER_MS);
 	const left = () => Math.max(1, until - Date.now());
-	const waitMs = () => (limitMs === undefined ? 0 : left());
+	const waitMs = () => (limitMs === undefined ? LOOK_MS : left());
 	const result = await syncHome(io.env, { limitMs: left(), waitMs: waitMs(), ask });
 	followRules(result, io, writeRules);
 	const { outcome, trouble, changed, sent } = result;

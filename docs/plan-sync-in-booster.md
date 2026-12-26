@@ -76,7 +76,7 @@ below does not need becomes a Note or a new Plan, not a new step.
 
 **Done when:** the Operator stops a Task on one machine, opens the other one and goes on with one click in booster, in both directions, with no sync command typed; a blocked sync shows its reason in booster in less than one minute after wake; both are proved on two real machines, with an old kalfa, a session that stayed open and a closed lid; the Operator picked the pictures of the sync's screen before its build and said yes to the result; all pull requests are merged in kalfa and booster with their checks green.
 
-- [ ] **1. kalfa: a run of the sync for a program.** `kalfa sync run` and `kalfa sync state` give the document of statements 3 to 8; `kalfa sync machines` names an old kalfa. Tests reach each state and kind of block.
+- [x] **1. kalfa: a run of the sync for a program.** `kalfa sync run` and `kalfa sync state` give the document of statements 3 to 8; `kalfa sync machines` names an old kalfa. Tests reach each state and kind of block.
 - [ ] **2. kalfa: a Task that is not here starts one sync.** A command that names it takes in what the others sent, in 4 s at most, and looks again. When nothing came in, its error says why.
 - [ ] **3. booster: the syncs start by themselves.** At the core's start, wake, window focus, network return and card changes, and every 2 minutes while the window is open. A failed one runs again after a short wait.
 - [ ] **4. booster: the state on the screen.** The island shows in step, syncing, offline or blocked with its reason. A notification comes once per block; "Update kalfa" is one click. The Operator picks from pictures first.
@@ -84,7 +84,7 @@ below does not need becomes a Note or a new Plan, not a new step.
   - [ ] kalfa: `kalfa agents continue`, proved in both directions with two simulated machines.
   - [ ] booster: the list, the click, and the mark on a session whose Task moved.
 - [ ] **6. Nothing stays behind at sleep.** What waits goes out before the machine sleeps, and so does code that was edited by hand, with no turn of an agent.
-  - [ ] kalfa: `--code` and `--limit`, which holds also with a remote that hangs.
+  - [x] kalfa: `--code` and `--limit`, which holds also with a remote that hangs.
   - [ ] booster: the signal before sleep on Linux and macOS, and a run that holds the sleep until it ends.
 - [ ] **7. The proof on two real machines.** First two simulated machines, then an install on each real one and the Done when line above. Each install and each step on a machine in use has the Operator's yes.
 

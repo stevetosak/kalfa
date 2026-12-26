@@ -8,6 +8,7 @@ import { KalfaError } from '../../src/core/errors.ts';
 import { homeFormat, newerFormat } from '../../src/core/memory/home-format.ts';
 import { tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
+import { oneLine } from '../../src/core/one-line.ts';
 import { settingsPath } from '../../src/core/settings.ts';
 import type { Git } from './git-run.ts';
 import { commitOf, homeGit } from './home-git.ts';
@@ -18,6 +19,9 @@ import { syncTarget } from './settings.ts';
 import { NO_HOME, stopWords, waitingCommits } from './sync.ts';
 import { lockPath, machineLockPath, readOwnRef, readState, readStop, type Stop } from './sync-folder.ts';
 import { type Block, firstBlock, type Passing } from './trouble.ts';
+
+/** A reason can hold what git said, or name every file. */
+const REASON_MAX = 500;
 
 const JOIN = 'kalfa sync now shows both texts and what to do; an agent joins them with you';
 
@@ -47,7 +51,7 @@ function isAtWork(home: string): boolean {
 	});
 }
 
-const blockJson = ({ kind, reason, wayOut, files, since }: Block): SyncBlockJson => ({ kind, reason, 'way-out': wayOut, since, files });
+const blockJson = ({ kind, reason, wayOut, files, since }: Block): SyncBlockJson => ({ kind, reason: oneLine(reason, REASON_MAX), 'way-out': wayOut, since, files });
 
 /** What waits for a person here, the thing that holds up the most first. */
 function blockOf(home: string, git: Git): Block | undefined {
@@ -92,4 +96,4 @@ export function syncState(env: NodeJS.ProcessEnv, isBusy = false): SyncStateJson
 }
 
 const standing = (passing: Passing | undefined, isWaiting: boolean): Pick<SyncStateJson, 'state' | 'reason'> =>
-	passing ? { state: passing.kind === 'offline' ? 'offline' : 'waiting', reason: passing.reason } : { state: isWaiting ? 'waiting' : 'in-step' };
+	passing ? { state: passing.kind === 'offline' ? 'offline' : 'waiting', reason: oneLine(passing.reason, REASON_MAX) } : { state: isWaiting ? 'waiting' : 'in-step' };

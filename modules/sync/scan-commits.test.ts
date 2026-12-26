@@ -14,9 +14,9 @@ test("the scan of a whole history names each place, also under the Operator's ow
 	const found = await scanCommits(gitIn(one), { tips: ['HEAD'] }, scanForSecrets);
 	const base = git(one, 'rev-parse', 'origin/main');
 	assert.deepEqual(found.findings, [
-		{ file: `b/with blank ü.txt in commit ${inOne.slice(0, 10)}`, line: 7, rule: 'github' },
-		{ file: `b/with blank ü.txt in commit ${inOne.slice(0, 10)}`, line: 8, rule: 'github' },
-		{ file: `base.txt in commit ${base.slice(0, 10)}`, line: 2, rule: 'github' },
+		{ file: `b/with blank ü.txt in commit ${inOne.slice(0, 10)}`, path: 'b/with blank ü.txt', line: 7, rule: 'github' },
+		{ file: `b/with blank ü.txt in commit ${inOne.slice(0, 10)}`, path: 'b/with blank ü.txt', line: 8, rule: 'github' },
+		{ file: `base.txt in commit ${base.slice(0, 10)}`, path: 'base.txt', line: 2, rule: 'github' },
 	]);
 	assert.deepEqual((await scanCommits(gitIn(one), { tips: ['HEAD'], not: [inOne] }, scanForSecrets)).findings, []);
 	assert.equal((await scanCommits(gitIn(one), { tips: [spread] }, scanForSecrets)).findings.length, 1);
@@ -32,5 +32,5 @@ test('a merge: the text that no parent has is scanned, with its line in the resu
 	assert.throws(() => git(one, 'merge', '-q', 'other'));
 	const merge = commit(one, { 'a.txt': `one\nmine\ntheirs\n${githubToken()}\nthree\n` });
 	const { findings } = await scanCommits(gitIn(one), { tips: ['HEAD'], not: ['origin/main'] }, scanForSecrets);
-	assert.deepEqual(findings, [{ file: `a.txt in commit ${merge.slice(0, 10)}`, line: 4, rule: 'github' }]);
+	assert.deepEqual(findings, [{ file: `a.txt in commit ${merge.slice(0, 10)}`, path: 'a.txt', line: 4, rule: 'github' }]);
 });
