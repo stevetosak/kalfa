@@ -381,6 +381,9 @@ the map of its layer on each of them. A name that no machine has is not refused,
 because a machine cannot know the names of all the others; `kalfa doctor` counts
 the records and rules for each name instead.
 
+The Plan for [the sync in booster](../plan-sync-in-booster.md) adds to what follows:
+booster starts syncs too, by events and a timer of its own.
+
 **The sync runs when a turn ends.** A sync that waits for a command gets
 forgotten, and a timer does not run on a machine that was just closed, which is
 the moment the Operator leaves it. Idle compaction cannot carry the sync either:
