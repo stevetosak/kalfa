@@ -19,8 +19,9 @@ import type { Project } from '../../core/project.ts';
 import { checkDoneWhen, closeParts, LISTED_MAX, type Section, sectionParts, type TaskRecord, taskIdOf, type WorkPart } from '../../core/task-record.ts';
 import type { NameThreadSessions } from '../../core/task-migration.ts';
 import { loadSettings } from '../../core/settings.ts';
+import { findTask } from '../../core/task-arrival.ts';
 import { missingBranches } from '../../core/task-branches.ts';
-import { changeRecord, readRecord, scanRecords } from '../../core/task-store.ts';
+import { changeRecord, scanRecords } from '../../core/task-store.ts';
 import { handoffOf, partsOf } from '../../modules/parts.ts';
 import type { WorkKind } from '../../core/work-kind.ts';
 import { type Command, type CommandGroup, commandGroup, parseCommandArgs, type Run, UsageError } from '../command.ts';
@@ -41,11 +42,25 @@ export function taskId(project: Project, flag: string | undefined, env: NodeJS.P
 	throw new KalfaError(`this ${env[ROLE_ENV]} session has no Task in this repository; run the command in its main checkout, or name the Task with --task <id> (kalfa planner task list)`);
 }
 
-export const openRecord = (project: Project, id: string, env: NodeJS.ProcessEnv): TaskRecord => requireOpen(readRecord(project.root, id, env), id);
+/** The record of the Task that a command names, also when only another machine had it until now. */
+async function namedRecord(project: Project, id: string, env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<TaskRecord> {
+	const { record, missing } = await findTask(project.root, id, env, homeSyncOf);
+	if (!record) throw new KalfaError(missing ?? noRecord(id));
+	return record;
+}
+
+/** The same for a command that works on an open Task. */
+export async function openRecord(project: Project, id: string, env: NodeJS.ProcessEnv, homeSyncOf: HomeSyncOf | undefined): Promise<TaskRecord> {
+	const { record, missing } = await findTask(project.root, id, env, homeSyncOf);
+	if (missing) throw new KalfaError(missing);
+	return requireOpen(record, id);
+}
+
+const noRecord = (id: string): string => `no Task Record '${id}'`;
 
 /** The record as it was read, when it is there and open. */
 function requireOpen(record: TaskRecord | undefined, id: string): TaskRecord {
-	if (!record) throw new KalfaError(`no Task Record '${id}'; start one with: kalfa planner task start "<goal>" --done-when "<finish line>"`);
+	if (!record) throw new KalfaError(`${noRecord(id)}; start one with: kalfa planner task start "<goal>" --done-when "<finish line>"`);
 	if (record.header.status !== 'open') throw new KalfaError(`Task '${id}' is closed`);
 	return record;
 }
@@ -112,7 +127,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			// --wait made the Reset wait for the Operator until 2026-12-11; it still parses for sessions started before then.
 			const { values } = parseCommandArgs(args, { ...taskOption, wait: { type: 'boolean' } });
 			const project = requireProject(io);
-			const { id } = openRecord(project, taskId(project, values.task, io.env), io.env);
+			const { id } = await openRecord(project, taskId(project, values.task, io.env), io.env, homeSyncOf);
 			const text = await io.stdin();
 			const close = text.trim() ? closeParts(text, project.file?.modules ?? []) : undefined;
 			const now = new Date();
@@ -129,10 +144,10 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 		async reconciled(args, io) {
 			const { values } = parseCommandArgs(args, taskOption);
 			const project = requireProject(io);
-			const id = taskId(project, values.task, io.env);
+			const { id } = await namedRecord(project, taskId(project, values.task, io.env), io.env, homeSyncOf);
 			let before: string | undefined;
 			const { path } = changeRecord(project.root, id, io.env, 'reconciled', (record) => {
-				if (!record) throw new KalfaError(`no Task Record '${id}'`);
+				if (!record) throw new KalfaError(noRecord(id));
 				if (record.header.status !== 'closed') throw new KalfaError(`Task '${id}' is open; close it with kalfa planner task close, then do its Cleanup`);
 				before = record.header.reconciled;
 				return before ? record : { ...record, header: { ...record.header, reconciled: localDay(new Date()) } };
@@ -144,9 +159,7 @@ export function taskCommand(adapters: ReadonlyMap<string, Adapter>, registry: Re
 			const { values } = parseCommandArgs(args, { ...taskOption, ...jsonOption, handoff: { type: 'boolean' } });
 			if (values.handoff && values.json) throw new UsageError('--handoff is text; give --handoff or --json');
 			const project = requireProject(io);
-			const id = taskId(project, values.task, io.env);
-			const record = readRecord(project.root, id, io.env);
-			if (!record) throw new KalfaError(`no Task Record '${id}'`);
+			const record = await namedRecord(project, taskId(project, values.task, io.env), io.env, homeSyncOf);
 			if (values.json) {
 				printJson(io, { task: taskDetailJson(record, partsOf(record, project.root, io.env)) });
 				return 0;
@@ -191,7 +204,7 @@ export const NO_DECISIONS = 'kalfa: this Section has no **Decisions:** part. If 
 /** The characters of a Section's title in the home's history. */
 const TITLE_IN_HISTORY = 80;
 
-export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>): CommandGroup {
+export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry: ReadonlyMap<string, ModuleDefinition>, homeSyncOf?: HomeSyncOf): CommandGroup {
 	const close: Command = {
 		name: 'close',
 		audience: 'agent',
@@ -207,7 +220,7 @@ export function sectionCommand(adapters: ReadonlyMap<string, Adapter>, registry:
 			const title = positionals.join(' ').trim();
 			if (!title) throw new UsageError('give the Section title');
 			const project = requireProject(io);
-			const { id } = openRecord(project, taskId(project, values.task, io.env), io.env);
+			const { id } = await openRecord(project, taskId(project, values.task, io.env), io.env, homeSyncOf);
 			const parts = sectionParts(await io.stdin(), project.file?.modules ?? []);
 			const section: Section = { title, closedAt: new Date().toISOString(), machine: thisMachine(io.env), ...headCommit(project.root), parts };
 			const { path } = changeRecord(project.root, id, io.env, `section "${oneLine(title, TITLE_IN_HISTORY)}"`, (current) => {
