@@ -379,11 +379,29 @@ export interface SyncStateJson {
 	taken?: string;
 	/** The commits that the remote has not yet. */
 	waiting?: number;
+	/**
+	 * The checkouts here whose unfinished code does not go to the other machines,
+	 * whatever `state` says. It is as new as the last look at each one: a run that
+	 * reaches the remote looks again at those in the list, and one with `--code` at
+	 * every checkout.
+	 */
+	'code-held'?: CodeHeldJson[];
 	/** The names of the other machines whose kalfa is too old for this Shared home. */
 	'old-kalfa-on'?: string[];
 	/** Only after `run`: the paths in the Shared home that it changed, and the commits it sent. */
 	changed?: string[];
 	sent?: number;
+}
+
+export interface CodeHeldJson {
+	/** The project by its key, and the root of the checkout. */
+	project: string;
+	path: string;
+	branch?: string;
+	/** The open Task on that branch. */
+	task?: string;
+	/** Why it stays, as a line; of a secret the file and the rule, never the text. */
+	reason: string;
 }
 
 /** What waits for a person. A new kind can come, so a reader takes one that it does not know as `other`. */

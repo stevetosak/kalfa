@@ -2,9 +2,13 @@
 // machines that is not here yet, with the command that brings it, and of the code
 // here that could not go out, with the reason. All of it comes from this
 // machine's own files, so a session start asks no remote for it.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CodeHeldJson } from '../../src/cli/json.ts';
 import type { CodeElsewhere } from '../../src/core/home-sync.ts';
 import { isShared, twoHomes } from '../../src/core/memory/homes.ts';
 import { ago } from '../../src/core/recap.ts';
+import { reasonLine } from './block-here.ts';
 import { type CheckoutState, storedCheckouts } from './checkout-store.ts';
 import { type CodeBundle, hasCode, isSameCode } from './code-bundle.ts';
 import { type Machines, machinesOf, type OtherCode } from './machines.ts';
@@ -64,6 +68,11 @@ export function codeLine({ machine, bundle, held, problem }: CodeThere, now: Dat
 	return `Unfinished code on ${machine}: ${placeWords(bundle)}: ${codeWords(bundle)}, as of ${ago(new Date(bundle.made), now)}${leftThere(bundle)}. To go on with it here: ${command}`;
 }
 
-/** The unfinished code of this machine that did not go out at the last look, a line each. */
-export const heldHere = (env: NodeJS.ProcessEnv): string[] =>
-	statesHere(env).flatMap((state) => (state.code === 'stopped' ? [`Unfinished code here that does not go to the other machines: ${placeWords(state)}, in ${state.path}: ${state.why}.`] : []));
+/** The checkouts here whose unfinished code could not go out at the last look. One that is gone since has none. */
+export const codeHeld = (env: NodeJS.ProcessEnv): CodeHeldJson[] =>
+	statesHere(env).flatMap(({ code, project, path, branch, task, why }) => (code === 'stopped' && existsSync(join(path, '.git')) ? [{ project, path, branch, task, reason: reasonLine(why!) }] : []));
+
+export const heldLine = (held: CodeHeldJson): string => `Unfinished code here that does not go to the other machines: ${placeWords(held)}, in ${held.path}: ${held.reason}.`;
+
+/** The same as a line each. */
+export const heldHere = (env: NodeJS.ProcessEnv): string[] => codeHeld(env).map(heldLine);

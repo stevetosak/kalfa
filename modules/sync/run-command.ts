@@ -12,6 +12,7 @@ import { hostWithin } from '../../src/core/agent-host.ts';
 import { checkoutsOf } from '../../src/core/git.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import { noteTurn } from './checkout-store.ts';
+import { heldLine } from './code-words.ts';
 import { followRules, type Run, type SyncDeps } from './command.ts';
 import { sendMachine } from './machine-ref.ts';
 import { syncState } from './state-document.ts';
@@ -63,7 +64,7 @@ async function runOnce(io: Io, { ask, writeRules, sharedCheckouts, hostOf }: Syn
 
 function print(io: Io, isJson: boolean | undefined, state: SyncStateJson): number {
 	if (isJson) printJson(io, { ...state });
-	else say(io, words(state));
+	else say(io, [words(state), ...(state['code-held'] ?? []).map(heldLine)].join('\n'));
 	return 0;
 }
 

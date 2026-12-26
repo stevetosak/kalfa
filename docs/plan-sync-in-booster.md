@@ -57,6 +57,7 @@ Operator has to act.
    - A run that did not reach the remote proves nothing about a block, so the state stays blocked.
    - An old-kalfa block ends as soon as a kalfa that knows the format runs, also without the network.
 7. The document also says whether another process is at a sync now (`busy`), when the last sync came to its end (`synced`), when the last one was tried (`tried`), when something was last taken in (`taken`), and how many commits wait (`waiting`). After a run it has the paths that changed here (`changed`) and the commits that went out (`sent`). On a machine that does not sync it says that alone (`syncs: false`).
+   - It lists the checkouts here whose unfinished code cannot go to the other machines (`code-held`), each with its reason, in a list that is empty when there is none. This changes no state: the memory can be in step while such code stays.
    - A run without `--limit` that finds another sync at work returns at once, with `busy` and the last document.
    - A run with `--limit` waits for that one inside the limit and then does its own work, so the run before sleep still sends the code. When the limit ends first, it says `busy`.
 8. The document also names the other machines whose kalfa is too old for the Shared home (`old-kalfa-on`), in a list that is empty when there is none. `kalfa sync machines --json` says the same of each machine, with `"old-kalfa": true`.
