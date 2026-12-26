@@ -105,12 +105,12 @@ export function knownMachineNames(home: string): string[] {
 	return refs.status === 0 ? refs.stdout.split('\n').filter(Boolean).map((ref) => ref.slice(KNOWN_MACHINES.length)) : [];
 }
 
-/** The machines that share this home and whose kalfa did not say that it reads Notes, this one too: for a notice, since none of them holds work up. */
-export function machinesBehind(home: string): string[] {
+/** The machines that share this home and whose kalfa did not say that it reads a home with the number `needs`, this one too: for a notice, since none of them holds work up. One that says no number is from before the Notes. */
+export function machinesBehind(home: string, needs = NOTES_FORMAT): string[] {
 	const isBehind = (name: string): boolean => {
 		const file = git(home, 'cat-file', 'blob', `${KNOWN_MACHINES}${name}:${FORMAT_FILE}`);
 		try {
-			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? 0) < NOTES_FORMAT;
+			return file.status !== 0 || (parseKnown(file.stdout, FORMAT_FILE) ?? BEFORE_NOTES) < needs;
 		} catch {
 			return true;
 		}

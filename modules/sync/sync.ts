@@ -7,7 +7,7 @@ import { chmodSync, closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { KalfaError } from '../../src/core/errors.ts';
 import { machineName } from '../../src/core/machine-name.ts';
-import { commitHandEdits, homeProblems } from '../../src/core/memory/home.ts';
+import { commitHandEdits, type HomeProblem, problemsIn } from '../../src/core/memory/home.ts';
 import { LOCK_WAIT_MS, tryFileLock } from '../../src/core/memory/home-lock.ts';
 import { twoHomes } from '../../src/core/memory/homes.ts';
 import type { Git } from './git-run.ts';
@@ -20,6 +20,7 @@ import { type AskWithoutLogin, provePrivate } from './private-remote.ts';
 import { Late, REMOTE_REF, RemoteHome } from './remote-home.ts';
 import { type SyncTarget, syncTarget } from './settings.ts';
 import { exportDir, knownHostsPath, lockPath, mergeDir, noteState, readState, readStop, type Stop, type SyncState } from './sync-folder.ts';
+import { blocksAt, foundOf, type Step, type Trouble, troubleOf } from './trouble.ts';
 
 /** A merge that a person repaired, and a bundle that was imported: each is merged into the home like what a fetch brings. */
 const REPAIRED_REF = 'refs/kalfa/repaired';
@@ -57,6 +58,8 @@ export interface SyncResult {
 	reason?: string;
 	/** What a person does about it, where the reason does not say so. */
 	wayOut?: string;
+	/** What kind of thing it is, for a program. */
+	trouble?: Trouble;
 	/** How many commits this sync made into one, since the secret scan found something in them. */
 	joined?: number;
 	/** The paths in the home that this sync changed, also when it did not come to its end. */
@@ -74,11 +77,13 @@ export interface SyncResult {
 /** Ends a sync before its end. */
 export class Halt extends Error {
 	readonly outcome: 'failed' | 'refused' | 'stopped';
+	readonly trouble: Trouble;
 	readonly stop?: Stop;
 	readonly wayOut?: string;
-	constructor(outcome: 'failed' | 'refused' | 'stopped', reason: string, { stop, wayOut }: { stop?: Stop; wayOut?: string } = {}) {
+	constructor(outcome: 'failed' | 'refused' | 'stopped', trouble: Trouble, reason: string, { stop, wayOut }: { stop?: Stop; wayOut?: string } = {}) {
 		super(reason);
 		this.outcome = outcome;
+		this.trouble = trouble;
 		this.stop = stop;
 		this.wayOut = wayOut;
 	}
@@ -88,6 +93,9 @@ export class Halt extends Error {
 const ROUNDS = 4;
 /** How long a command that a person typed waits for a sync in the background. */
 export const OTHER_SYNC_MS = 15_000;
+
+/** What a machine is told whose sync is set up and whose Shared home is not there. */
+export const NO_HOME = 'this machine has no Shared home yet: kalfa sync init makes it';
 
 /** How many commits of the home the remote has not yet. */
 export function waitingCommits(home: string): number {
@@ -106,7 +114,7 @@ export async function syncHome(env: NodeJS.ProcessEnv, options: SyncOptions = {}
 		target = syncTarget(env);
 		home = target || options.offline ? twoHomes(env)?.shared : undefined;
 	} catch (error) {
-		return { outcome: 'refused', reason: kalfaReason(error), changed: [], sent: 0, waiting: 0 };
+		return { outcome: 'refused', trouble: { kind: 'settings' }, reason: kalfaReason(error), changed: [], sent: 0, waiting: 0 };
 	}
 	if (!home) return { outcome: 'off', changed: [], sent: 0, waiting: 0 };
 	const run = new SyncRun(env, home, target, options, deadline);
@@ -214,7 +222,10 @@ export async function dropRepair(env: NodeJS.ProcessEnv): Promise<boolean> {
 	});
 }
 
-type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'wayOut' | 'stop'>;
+type Outcome = Pick<SyncResult, 'outcome' | 'reason' | 'wayOut' | 'trouble' | 'stop'>;
+
+/** What a problem of the home here is to a sync. */
+const HOME_TROUBLE = { conflict: 'merge', newer: 'old-kalfa', unreadable: 'file' } as const satisfies Record<HomeProblem['kind'], Trouble['kind']>;
 
 class SyncRun {
 	readonly changed = new Set<string>();
@@ -222,8 +233,10 @@ class SyncRun {
 	joined = 0;
 	/** The last commit that the secret scan had nothing to say of, with those before it that the remote has not. */
 	private clean?: string;
-	/** Whether the home has all of the remote, so what goes wrong now is the push. */
-	private pushing = false;
+	/** How far it is. Once the home has all of the remote, what goes wrong is the push. */
+	private step: Step = 'home';
+	/** Whether another sync had the lock first, so this one has less time than its limit says. */
+	private hasWaited = false;
 	readonly env: NodeJS.ProcessEnv;
 	readonly home: string;
 	readonly target?: SyncTarget;
@@ -253,7 +266,9 @@ class SyncRun {
 		const { waitMs, send = true } = this.options;
 		if (this.recent(true)) return { outcome: 'recent' };
 		for (let round = 1; ; round++) {
-			const lock = await syncLock(this.home, waitMs, () => round === 1 && this.recent(true));
+			const free = await syncLock(this.home);
+			this.hasWaited ||= !free;
+			const lock = free ?? (await syncLock(this.home, waitMs, () => round === 1 && this.recent(true)));
 			if (!lock) return { outcome: this.recent(true) ? 'recent' : 'busy' };
 			let result: Outcome;
 			try {
@@ -269,13 +284,27 @@ class SyncRun {
 
 	private async once(): Promise<Outcome> {
 		const note = (change: Partial<SyncState>) => this.remote && noteState(this.home, change);
+		const { tried, blocks = {} } = readState(this.home);
 		try {
-			if ((await this.steps()) === 'idle') return { outcome: 'idle' };
-			note({ synced: new Date().toISOString(), fault: undefined, ...(this.options.send !== false && { unsent: undefined, wayOut: undefined }) });
+			if ((await this.steps()) === 'idle') {
+				if (blocks.home) note({ blocks: blocksAt('take', blocks, undefined) });
+				return { outcome: 'idle' };
+			}
+			const isSent = this.options.send !== false;
+			note({ synced: new Date().toISOString(), fault: undefined, passing: undefined, ...(isSent && { unsent: undefined, wayOut: undefined }), blocks: isSent ? undefined : blocksAt('send', blocks, undefined) });
 			return { outcome: 'synced' };
 		} catch (error) {
-			const why = error instanceof Halt && error.stop ? undefined : this.reasonOf(error);
-			note(this.pushing ? { fault: undefined, unsent: why, wayOut: error instanceof Halt ? error.wayOut : undefined } : { fault: why });
+			// The time went to the sync before this one, and that says nothing of the remote.
+			if (error instanceof Late && this.hasWaited) {
+				note({ tried });
+				return { outcome: 'busy' };
+			}
+			const stop = error instanceof Halt ? error.stop : undefined;
+			const wayOut = error instanceof Halt ? error.wayOut : undefined;
+			const reason = this.reasonOf(error);
+			const { block, passing } = stop ? {} : foundOf(troubleOf(error), { reason, wayOut }, Object.values(blocks));
+			const why = stop ? undefined : reason;
+			note({ blocks: blocksAt(this.step, blocks, block), passing, ...(this.step === 'send' ? { fault: undefined, unsent: why, wayOut } : { fault: why }) });
 			return this.halted(error);
 		}
 	}
@@ -286,8 +315,9 @@ class SyncRun {
 	}
 
 	private halted(error: unknown): Outcome {
-		if (error instanceof Halt) return { outcome: error.outcome, reason: error.message, ...(error.wayOut && { wayOut: error.wayOut }), ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
-		if (error instanceof Late || error instanceof KalfaError) return { outcome: 'failed', reason: this.reasonOf(error) };
+		const why = { reason: this.reasonOf(error), trouble: troubleOf(error) };
+		if (error instanceof Halt) return { outcome: error.outcome, ...why, ...(error.wayOut && { wayOut: error.wayOut }), ...(error.stop && { stop: { ...error.stop, dir: mergeDir(this.home) } }) };
+		if (error instanceof KalfaError) return { outcome: 'failed', ...why };
 		throw error;
 	}
 
@@ -298,10 +328,11 @@ class SyncRun {
 	}
 
 	private async steps(): Promise<'done' | 'idle'> {
-		if (!commitOf(this.git, 'HEAD')) throw new Halt('refused', 'this machine has no Shared home yet: kalfa sync init makes it');
+		this.step = 'home';
+		if (!commitOf(this.git, 'HEAD')) throw new Halt('refused', { kind: 'settings' }, NO_HOME);
 		this.repaired();
-		const [problem] = homeProblems(this.home);
-		if (problem) throw new Halt('refused', problem);
+		const [problem] = problemsIn(this.home);
+		if (problem) throw new Halt('refused', { kind: HOME_TROUBLE[problem.kind], files: problem.files }, problem.text);
 		commitHandEdits(this.home, this.lockWait());
 		for (const ref of [REPAIRED_REF, IMPORTED_REF]) {
 			this.take(ref);
@@ -313,15 +344,15 @@ class SyncRun {
 		if (this.options.ifNeeded && !this.isNeeded()) return 'idle';
 		noteState(this.home, { tried: new Date().toISOString() });
 		for (let round = 0; round < ROUNDS; round++) {
-			this.pushing = false;
+			this.step = 'take';
 			const first = !(await this.remote.fetch());
 			this.take(REMOTE_REF);
 			noteState(this.home, { taken: new Date().toISOString() });
-			this.pushing = true;
+			this.step = 'send';
 			if (this.options.send === false) return 'done';
 			if ((await this.push(this.remote, this.target, first)) === 'sent') return 'done';
 		}
-		throw new Halt('failed', 'the remote moved during each try; the next sync goes on');
+		throw new Halt('failed', { kind: 'offline' }, 'the remote moved during each try; the next sync goes on');
 	}
 
 	/** A merge that waits for a person: it stays, or its repair becomes a commit to merge. What a killed sync left goes. */
@@ -359,17 +390,17 @@ class SyncRun {
 				return;
 			}
 		}
-		throw new Halt('failed', 'the Shared home was written to during each try; the next sync goes on');
+		throw new Halt('failed', { kind: 'moment' }, 'the Shared home was written to during each try; the next sync goes on');
 	}
 
 	/** A home in a newer format is not for this kalfa; it stays where it is. */
 	private refuseNewer(commit: string): void {
 		const problem = newerAt(this.git, commit);
-		if (problem) throw new Halt('refused', problem);
+		if (problem) throw new Halt('refused', { kind: 'old-kalfa' }, problem);
 	}
 
 	private ownFault(faults: readonly Fault[]): Halt {
-		return new Halt('refused', `a file in ${this.home} cannot be read, so it is not sent: ${faultLines(faults)}; put it right there`);
+		return new Halt('refused', { kind: 'file', files: faults.map(({ path }) => path) }, `a file in ${this.home} cannot be read, so it is not sent: ${faultLines(faults)}; put it right there`);
 	}
 
 	/** Sends what the remote has not yet; `moved` when it has something new itself. `first`: it has no branch yet. */
@@ -380,9 +411,9 @@ class SyncRun {
 		const faults = faultsIn(this.git, head, changesBetween(this.git, known, head));
 		if (faults.length) throw this.ownFault(faults);
 		const open = await provePrivate(this.home, target.remote, { first, ask: this.options.ask, deadline: this.deadline });
-		if (open) throw new Halt(open.outcome, open.reason);
+		if (open) throw new Halt(open.outcome, open.trouble, open.reason);
 		const held = await this.scan(head, known);
-		if (held) throw new Halt('refused', secretsFound(held.findings), { wayOut: held.wayOut });
+		if (held) throw new Halt('refused', { kind: 'secret', files: held.findings.flatMap(({ path }) => path ?? []) }, secretsFound(held.findings), { wayOut: held.wayOut });
 		const commits = commitsBeyond(this.git, head, known);
 		const pushed = await remote.push(head);
 		if (pushed === 'sent') this.sent += commits;
@@ -410,8 +441,10 @@ class SyncRun {
 			this.joined = joined.commits;
 			return;
 		}
-		throw new Halt('failed', 'the Shared home was written to during each try; run it again');
+		throw new Halt('failed', { kind: 'moment' }, 'the Shared home was written to during each try; run it again');
 	}
 }
 
-const stopped = (stop: Stop): Halt => new Halt('stopped', `a merge waits for a person: ${stop.files.map(({ path, why }) => `${path} (${why})`).join('; ')}`, { stop });
+export const stopWords = ({ files }: Stop): string => `a merge waits for a person: ${files.map(({ path, why }) => `${path} (${why})`).join('; ')}`;
+
+const stopped = (stop: Stop): Halt => new Halt('stopped', { kind: 'merge' }, stopWords(stop), { stop });

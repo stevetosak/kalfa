@@ -29,7 +29,7 @@ export class NoBundle extends Error {
 }
 
 /** git-lfs copies the content of each file that git compares into the checkout's .git; its files are left out anyway, so it does not run. */
-const NO_LFS = {
+export const NO_LFS = {
 	GIT_CONFIG_COUNT: '3',
 	GIT_CONFIG_KEY_0: 'filter.lfs.clean',
 	GIT_CONFIG_VALUE_0: '',

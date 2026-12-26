@@ -199,6 +199,8 @@ const CARRIES: Record<string, string[][]> = {
 	// What a machine says of itself with the sessions of both sides is in modules/sync/machines.slow.test.ts.
 	'sync machines': [['sync', 'machines'], ['sync', 'machines', '--json']],
 	'sync forget': [['sync', 'forget', 'gone']],
+	'sync run': [['sync', 'run', '--code', '--json'], ['sync', 'run']],
+	'sync state': [['sync', 'state', '--json'], ['sync', 'state']],
 };
 
 const everyCommand = (): string[] => entriesOf(commands).map(({ name }) => name).sort();

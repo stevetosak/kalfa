@@ -11,7 +11,7 @@ import { KalfaError } from '../errors.ts';
 import { dropEmptyFolders } from '../files-below.ts';
 import { sleepSync } from '../sleep.ts';
 import { type ChangedFile, conflictIn } from './home-conflict.ts';
-import { formatFile, formatWrites, homeFormat, newerFormat } from './home-format.ts';
+import { formatFile, formatPath, formatWrites, homeFormat, newerFormat } from './home-format.ts';
 import { changeWithin, LOCK_WAIT_MS, withHomeLock } from './home-lock.ts';
 import { type Brought, isHeld, raisedTo, strayOldFiles, type WorkFolder } from './home-raise.ts';
 import { type MemoryRecord, parseMemoryRecord, renderMemoryRecord } from './record.ts';
@@ -251,19 +251,40 @@ function changedFiles(home: string): ChangedFile[] {
 		.map((entry) => ({ code: entry.slice(0, 2), path: entry.slice(3) }));
 }
 
-/** What stands in the way of this kalfa in the home: a conflict that stops every write, or a format that is newer. For the session start and `kalfa setup doctor`. */
+/** What stands in the way of this kalfa in a home. */
+export interface HomeProblem {
+	/** `conflict`: a person has to end something there before anything is written. `newer`: the home has a newer format. `unreadable`: its format file cannot be read. */
+	kind: 'conflict' | 'newer' | 'unreadable';
+	text: string;
+	files?: string[];
+}
+
+/** The problems of a home; what git itself refuses to say is thrown. */
+export function problemsIn(home: string): HomeProblem[] {
+	const conflict = existsSync(join(home, '.git')) ? conflictIn(home, changedFiles(home)) : undefined;
+	const format = formatProblem(home);
+	return [...(conflict ? [{ kind: 'conflict' as const, text: `nothing can be written: ${conflict.text}`, files: conflict.files }] : []), ...(format ? [format] : [])];
+}
+
+function formatProblem(home: string): HomeProblem | undefined {
+	try {
+		const text = newerFormat(homeFormat(home));
+		return text === undefined ? undefined : { kind: 'newer', text };
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		return { kind: 'unreadable', text: error.message, files: [basename(formatPath(home))] };
+	}
+}
+
+/** The same in words: a conflict that stops every write, or a format that is newer. For the session start and `kalfa setup doctor`. */
 export function homeProblems(home: string): string[] {
-	const problemOf = (check: () => string | undefined): string | undefined => {
-		try {
-			return check();
-		} catch (error) {
-			if (!(error instanceof KalfaError)) throw error;
-			return error.message;
-		}
-	};
-	const conflict = problemOf(() => (existsSync(join(home, '.git')) ? conflictIn(home, changedFiles(home)) : undefined));
-	const format = problemOf(() => newerFormat(homeFormat(home)));
-	return [conflict && `nothing can be written: ${conflict}`, format].filter((problem) => problem !== undefined);
+	try {
+		return problemsIn(home).map(({ text }) => text);
+	} catch (error) {
+		if (!(error instanceof KalfaError)) throw error;
+		const format = formatProblem(home);
+		return [error.message, ...(format ? [format.text] : [])];
+	}
 }
 
 /** Puts the file that `make` writes at `path` in one step, so a read, which takes no lock, and a process that is killed leave no half file. The caller holds the home's lock. */
@@ -346,7 +367,7 @@ function handEdits(home: string): ChangedFile[] {
 	freeIndex(home);
 	const changed = changedFiles(home);
 	const conflict = conflictIn(home, changed);
-	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict}`);
+	if (conflict) throw new KalfaError(`Memory home: this change was not written: ${conflict.text}`);
 	return changed;
 }
 

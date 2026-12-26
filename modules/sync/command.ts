@@ -46,8 +46,8 @@ export interface SyncDeps {
 	outsideOf: (list: readonly string[]) => string[];
 	/** The project the command runs in; none outside a repository. */
 	project?: string;
-	/** The main checkouts of the Shared projects that kalfa knows here. */
-	sharedCheckouts: () => string[];
+	/** The main checkouts of the Shared projects that kalfa knows here; the session host has `hostMs` for its part of them. */
+	sharedCheckouts: (hostMs?: number) => string[];
 	/** Brings the harnesses' rule files to the Personal layer as it is now; gives what went wrong. */
 	writeRules: () => string[];
 	/** Asks the Operator for what the options do not say; none without a terminal. */
@@ -148,7 +148,7 @@ export async function sendState({ outcome, sent }: SyncResult, io: Io, { hostOf,
 	// A remote that was not reached a moment ago is not tried again: the next end of a turn does it.
 	if (outcome === 'failed') return false;
 	const state = await sendMachine(io.env, { hostOf, ask, branchSent: sent > 0, fetch: outcome !== 'synced', waitMs: OTHER_SYNC_MS });
-	if (state.outcome === 'held') io.err(`What this machine says of itself did not go to the others: ${state.reason}`);
+	if (state.outcome === 'held') io.err(`What this machine says of itself did not go to the others: ${[state.reason, state.wayOut].filter(Boolean).join(' ')}`);
 	if (state.outcome === 'busy') io.err('Another process sends what this machine says of itself, so this one left it to that');
 	return state.outcome === 'sent' || state.outcome === 'same';
 }

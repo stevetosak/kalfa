@@ -47,6 +47,12 @@ const writeNote = (gitDir: string, note: PickupNote): void => writeWhole(notePat
 /** What pickup last put on the branch here. */
 export const pickedOn = (gitDir: string, branch: string): Picked | undefined => readNote(gitDir).branches[branch];
 
+/** Whether anything of another machine is on a branch of this checkout, or on its way there. */
+export function hasPicked(gitDir: string): boolean {
+	const { move, branches } = readNote(gitDir);
+	return !!move || Object.keys(branches).length > 0;
+}
+
 /** The move that began in this checkout and did not end. One that the branch went away from by hand is over: the files are the Operator's again. */
 export function moveIn(gitDir: string, at: { branch?: string; head: string }): Move | undefined {
 	const { move } = readNote(gitDir);

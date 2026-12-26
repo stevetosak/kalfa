@@ -48,6 +48,12 @@ export function removeHomeLock(home: string): void {
 	rmSync(homeLinePath(home), { recursive: true, force: true });
 }
 
+/** Other changes held the home for longer than this one could wait; the same change can go through a moment later. */
+export class HomeBusy extends KalfaError {}
+
+/** The wait for a lock is over. */
+class StillHeld extends Error {}
+
 /** SQLite's result code for a lock another process holds. */
 const SQLITE_BUSY = 5;
 
@@ -116,7 +122,8 @@ function takeInLine(home: string, waitMs: number): DatabaseSync {
 		}
 		return takeLock(path, end, waitMs);
 	} catch (error) {
-		throw new KalfaError(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}`);
+		const Refused = error instanceof StillHeld ? HomeBusy : KalfaError;
+		throw new Refused(`Memory home: this change was not written, because the lock ${path} cannot be taken: ${(error as Error).message}`);
 	} finally {
 		place?.close();
 	}
@@ -127,7 +134,7 @@ function takeLock(path: string, end: number, waitMs: number): DatabaseSync {
 	const lock = openLock(path);
 	try {
 		while (!tryLock(lock)) {
-			if (Date.now() >= end) throw new Error(`another kalfa process has held it for ${waitMs / 1000} s`);
+			if (Date.now() >= end) throw new StillHeld(`another kalfa process has held it for ${waitMs / 1000} s`);
 			sleepSync(1 + Math.random() * POLL_MS);
 		}
 		return lock;

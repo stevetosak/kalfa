@@ -4,7 +4,6 @@
 // refs of this home with each fetch, and the code only when `kalfa sync pickup` asks
 // for it. The remote is named by its URL in each command, so the home's own git
 // settings hold nothing of it.
-import { KalfaError } from '../../src/core/errors.ts';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Git } from './git-run.ts';
@@ -13,6 +12,7 @@ import { type Deadline, gitUntil, type RemoteRun } from './limited-git.ts';
 import { remoteFault, sshCommand } from './remote.ts';
 import { CODE, KNOWN_MACHINES, MACHINES } from './machines.ts';
 import type { SyncTarget } from './settings.ts';
+import { SyncFault } from './trouble.ts';
 
 /** The branch that every machine shares. It is not a name that a rule protects. */
 export const BRANCH = 'memory';
@@ -34,9 +34,9 @@ export interface RefChange {
 }
 
 /** The remote did not answer in the time a sync has. */
-export class Late extends KalfaError {
+export class Late extends SyncFault {
 	constructor() {
-		super('the remote did not answer in time');
+		super({ kind: 'offline' }, 'the remote did not answer in time');
 	}
 }
 
@@ -70,7 +70,7 @@ export class RemoteHome {
 	/** The names of its branches. */
 	async branches(): Promise<string[]> {
 		const run = await this.run(['ls-remote', '--heads', this.target.remote.url]);
-		if (run.code !== 0) throw new KalfaError(remoteFault(run.err));
+		if (run.code !== 0) throw remoteFault(run.err);
 		return run.out.split('\n').flatMap((line) => line.split('\trefs/heads/')[1] ?? []);
 	}
 
@@ -78,7 +78,7 @@ export class RemoteHome {
 	async fetch(): Promise<boolean> {
 		const run = await this.run([...FETCH, this.target.remote.url, `+refs/heads/${BRANCH}:${REMOTE_REF}`, ALL_MACHINES]);
 		if (run.code === 0) return true;
-		if (!/couldn't find remote ref/i.test(run.err)) throw new KalfaError(remoteFault(run.err));
+		if (!/couldn't find remote ref/i.test(run.err)) throw remoteFault(run.err);
 		this.git.run(['update-ref', '-d', REMOTE_REF]);
 		return false;
 	}
@@ -86,7 +86,7 @@ export class RemoteHome {
 	/** Reads what each machine says of itself, and leaves the branch. */
 	async fetchMachines(): Promise<void> {
 		const run = await this.run([...FETCH, this.target.remote.url, ALL_MACHINES]);
-		if (run.code !== 0) throw new KalfaError(remoteFault(run.err));
+		if (run.code !== 0) throw remoteFault(run.err);
 	}
 
 	private async pushRef(...args: string[]): Promise<'sent' | 'moved'> {
@@ -94,7 +94,7 @@ export class RemoteHome {
 		if (run.code === 0) return 'sent';
 		const said = `${run.out}\n${run.err}`;
 		if (MOVED.test(said)) return 'moved';
-		throw new KalfaError(remoteFault(said));
+		throw remoteFault(said);
 	}
 
 	/** Sends the commit `head`; `moved` when the remote has something new itself. */
@@ -115,7 +115,7 @@ export class RemoteHome {
 	/** The refs of the machine `name` on the remote with the commit of each: what it says of itself, and its code. */
 	async refsOf(name: string): Promise<Map<string, string>> {
 		const run = await this.run(['ls-remote', this.target.remote.url, `${MACHINES}${name}`, `${CODE}${name}/*`]);
-		if (run.code !== 0) throw new KalfaError(remoteFault(run.err));
+		if (run.code !== 0) throw remoteFault(run.err);
 		return new Map(run.out.split('\n').filter(Boolean).map((line) => line.split('\t').reverse() as [string, string]));
 	}
 
@@ -125,6 +125,6 @@ export class RemoteHome {
 		const run = await this.run([...FETCH, this.target.remote.url, ...refs.map((ref) => `+${ref}:${ref}`)]);
 		if (run.code === 0) return true;
 		if (/couldn't find remote ref/i.test(run.err)) return false;
-		throw new KalfaError(remoteFault(run.err));
+		throw remoteFault(run.err);
 	}
 }

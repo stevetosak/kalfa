@@ -11,7 +11,7 @@ import { twoHomes } from '../../src/core/memory/homes.ts';
 import { ago } from '../../src/core/recap.ts';
 import type { Run } from './command.ts';
 import { sessionsInWork } from './in-work.ts';
-import { heardWords, type Machines, machinesOf, twinHelp, twinLine, workWords, type WorkSession } from './machines.ts';
+import { heardWords, type Machines, machinesOf, oldKalfaOn, twinHelp, twinLine, workWords, type WorkSession } from './machines.ts';
 import { readOwnRef, readState } from './sync-folder.ts';
 
 /** This machine, as it would say it of itself now. */
@@ -40,9 +40,9 @@ function machineItems({ here, prompt, others, inUse }: Machines, { synced, sessi
 	];
 }
 
-const machinesJson = ({ here, prompt, others, inUse }: Machines, { synced, sessions }: Here): MachineJson[] => [
+const machinesJson = ({ here, prompt, others, inUse }: Machines, { synced, sessions }: Here, old: readonly string[]): MachineJson[] => [
 	{ name: here, here: true, 'in-use': inUse === here, synced, prompt, sessions },
-	...others.map(({ name, at, state, problem }) => ({ name, here: false, 'in-use': inUse === name, synced: state?.synced, prompt: state?.prompt, said: at, sessions: state?.sessions, problem })),
+	...others.map(({ name, at, state, problem }) => ({ name, here: false, 'in-use': inUse === name, synced: state?.synced, prompt: state?.prompt, said: at, sessions: state?.sessions, problem, ...(old.includes(name) && { 'old-kalfa': true as const }) })),
 ];
 
 export const machines: Run = async (args, io, { hostOf = agentHostOf }) => {
@@ -58,7 +58,7 @@ export const machines: Run = async (args, io, { hostOf = agentHostOf }) => {
 	const own: Here = { synced: readState(home).synced, sessions: sessionsInWork(io.env, hostOf), fault: readOwnRef(home)?.fault };
 	const problems = [...(known.twin ? [`${twinLine(known.twin)} ${twinHelp(known.twin.name)}`] : []), ...(own.fault && !known.twin ? [`what this machine says of itself did not go to the others at the last try: ${own.fault}`] : [])];
 	if (values.json) {
-		printJson(io, { syncs: true, machines: machinesJson(known, own), problems });
+		printJson(io, { syncs: true, machines: machinesJson(known, own, oldKalfaOn(io.env, home)), problems });
 		return 0;
 	}
 	printList(io, { title: ['Machines', `${known.others.length + 1}`, `${known.inUse} is in use`], groups: [{ items: machineItems(known, own, new Date()) }] });

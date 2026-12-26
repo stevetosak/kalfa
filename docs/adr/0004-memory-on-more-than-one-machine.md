@@ -285,7 +285,10 @@ grows. It holds the format number and one file with the last sync, the time of t
 last typed prompt, and the worker, request and orchestrator sessions in work with
 their Tasks or threads. Of a Local project it holds nothing, also no count. It goes
 out at the end of a turn when one of these changed or the branch went out, also
-while a conflict holds the branch, and it comes in with the fetch of the branch. A
+while a conflict holds the branch, and it comes in with the fetch of the branch.
+The time of the last sync alone is news once it is half an hour newer than the one
+the others know: without that, a machine that syncs all day with nothing to say
+would look closed since its last work, and a push for each sync would say no more. A
 state in a newer format is named and left alone. Two machines with one name would
 replace each other's ref, so each has a random word of its own in it, and the
 second one sends nothing and says why. `kalfa sync forget <name>` takes away the
@@ -406,6 +409,54 @@ that does not sync the shim finds no Module for the event and starts no Node.
 Nothing in the background can tell a person what went wrong, so the sync notes
 it, and the next session start and `kalfa doctor` say it: why nothing came in,
 and, apart from that, why nothing went out.
+
+**Another program can run the sync and read how it stands.** What follows the
+turns of sessions does nothing on a machine that wakes with its sessions open, and
+the end of a turn asks the remote only when something waits here. booster is there
+at those moments, so it starts syncs of its own
+([Plan](../plan-sync-in-booster.md)), through two commands that print one JSON
+document (`SyncStateJson` in `src/cli/json.ts`). `kalfa sync run` receives and
+sends once, and always asks the remote. `kalfa sync state` gives the same document
+from the files of this machine, without a network. A run is as careful as the sync
+in the background: a merge that was repaired and commits with a secret that is out
+of the files wait for `kalfa sync now`.
+
+The document says whether the machine is in step, has something that waits, is
+offline, or is blocked, which means that a person has to act. The kind of a block is
+said where the sync stops, and is kept beside the words. A reader of the words would
+break with the next better sentence, and could not tell an old kalfa from a secret.
+Only what git and ssh say of the remote has to be read, since git ends in the same
+way for a network that is gone and for a key that is refused
+(`modules/sync/remote.ts`). An answer that kalfa does not know is a block of the
+kind `other`, not a remote that is offline: it is told once too often then, and not
+hidden for weeks.
+
+A block belongs to the step it stops: the home here, what comes in, or what goes
+out. It ends when a sync comes past that step, and keeps the time it began while its
+kind and files stay the same. A sync that did not reach the remote says nothing of
+it. Without that rule a laptop would be offline for a moment after each wake, and
+the same block would be new each time. A block for a format that is too new is
+checked against the kalfa that runs, so it is over with the update. For a merge the
+time is the one at which it began to wait, also when a part of its files is joined.
+The session start, and the error of a command whose Task is not here, tell the same
+block in the same words (`modules/sync/block-here.ts`), also when the last try only
+failed for the network.
+
+A run without a limit does not wait for another sync, since that one does the work.
+With a limit it waits inside it and then does its own, which is what a machine needs
+that is about to sleep. The limit holds for the whole program, with a remote that
+hangs too: the memory goes first, then the code, and large code gets no extra time.
+Time that went to the wait is no fault of the remote, so such a run says that
+another sync is at work and notes nothing.
+
+With `--code` a run also takes the code that was edited where no turn ended. A full
+look at a checkout takes about 0.16 s, so forty of them took 6.6 s on 2026-12-26. A
+quick look comes before it now, for every send (`modules/sync/glance.ts`): git says
+what is changed and what `origin` does not have, and a mark of that, with the times
+of the changed files, tells whether anything is new since the last full look. A run
+with `--code` over 41 checkouts then took 1.3 s on two busy cores, against 0.4 s
+without any code. To watch the files instead was rejected, because it needs a
+process that stays, for a gain of one second in two minutes.
 
 **Unfinished code travels as a Code bundle.** A Task whose code stays on the
 machine that was closed cannot go on elsewhere. A push of unfinished work to the

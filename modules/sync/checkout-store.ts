@@ -33,6 +33,8 @@ const stateSchema = z.object({
 	has: codeSchema.optional(),
 	/** What `kalfa sync pickup` last put on that branch. */
 	picked: pickedSchema.optional(),
+	/** What the quick look before it found (glance.ts); none when it has to be looked at in full again. */
+	mark: z.string().optional(),
 });
 /** What came of the last look at a checkout. */
 export type CheckoutState = z.infer<typeof stateSchema>;

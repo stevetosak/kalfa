@@ -167,7 +167,7 @@ test('a sync that no session waits for brings the rule files of the harnesses up
 	await install(two);
 	const file = join(two.env.HOME!, '.claude/rules/kalfa-personal/always.md');
 	assert.match(readFileSync(file, 'utf8'), /The old text/);
-	for (const [text, args] of [['By kalfa sync now.', ['sync', 'now']], ['By the background.', ['sync', 'background']], ['By kalfa sync away.', ['sync', 'away']]] as const) {
+	for (const [text, args] of [['By kalfa sync now.', ['sync', 'now']], ['By the background.', ['sync', 'background']], ['By kalfa sync away.', ['sync', 'away']], ['By kalfa sync run.', ['sync', 'run', '--json']]] as const) {
 		commitPack([{ layer: personalLayer(one.home), write: [rule('a-rule', text)] }], 'rules');
 		await one.synced();
 		// The background asks the remote only when something waits to go.

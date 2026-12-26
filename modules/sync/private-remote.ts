@@ -4,6 +4,7 @@
 import { type Deadline, timeLeft } from './limited-git.ts';
 import type { Remote } from './remote.ts';
 import { dropProof, noteProof, readProof } from './sync-folder.ts';
+import type { Trouble } from './trouble.ts';
 
 /** What the host said to a read without a login. */
 export type OpenAnswer = 'refused' | 'open' | 'none';
@@ -31,6 +32,7 @@ const ASK_MS = 10_000;
 export interface NotPrivate {
 	outcome: 'refused' | 'failed';
 	reason: string;
+	trouble: Trouble;
 }
 
 /**
@@ -51,7 +53,7 @@ export async function provePrivate(home: string, { web, url }: Remote, { first =
 	}
 	if (answer === 'open') {
 		dropProof(home);
-		return { outcome: 'refused', reason: `${web} answers a read without a login, so it is not private, and nothing is sent: make it private` };
+		return { outcome: 'refused', trouble: { kind: 'remote' }, reason: `${web} answers a read without a login, so it is not private, and nothing is sent: make it private` };
 	}
-	return known ? undefined : { outcome: 'failed', reason: `kalfa could not show that the remote is private, since ${web} gave no clear answer to a read without a login; nothing is sent before it does` };
+	return known ? undefined : { outcome: 'failed', trouble: { kind: 'offline' }, reason: `kalfa could not show that the remote is private, since ${web} gave no clear answer to a read without a login; nothing is sent before it does` };
 }
