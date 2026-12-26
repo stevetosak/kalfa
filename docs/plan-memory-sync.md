@@ -285,3 +285,6 @@ booster's work is the Booster Agent's and runs beside this Plan. Its window on
 macOS is wanted at the go-live, but the sync does not depend on it: until booster
 is there, a session on that machine does its work itself, and until the notes
 have moved they stay on the machine they were written on.
+
+The syncs that booster starts by itself, their state on its screen and going on here
+with one click have a Plan of their own: [the sync in booster](plan-sync-in-booster.md).
